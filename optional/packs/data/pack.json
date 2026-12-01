@@ -1,0 +1,20 @@
+{
+  "name": "data",
+  "description": "Data science, banking privacy & BI: LGPD/LC 105 security, pandas, scikit-learn, LightGBM/XGBoost/CatBoost, A/B & causal stats, time series & drift, viz, SQL, FastAPI, Power BI",
+  "descBudget": 5000,
+  "skills": [
+    "banking-data-security",
+    "pandas-data-wrangling",
+    "sklearn-modeling",
+    "gradient-boosting-and-tuning",
+    "stats-and-experimentation",
+    "timeseries-and-drift",
+    "data-viz-and-storytelling",
+    "sql-analytics",
+    "fastapi-service",
+    "pbi-modelo-review",
+    "pbi-doc",
+    "pbi-dax-create",
+    "powerbi-modeling"
+  ]
+}
