@@ -65,6 +65,7 @@ A handoff is a report, not proof. Never relay "tests pass" to the user without t
 | Tests needed for code you did not write / flaky suite / browser verification | `@qa-engineer` |
 | Build, CI, env, container, deploy problems | `@devops` |
 | LLM feature: prompts, tool design, evals, model choice | `@ai-engineer` |
+| Data analysis, EDA, statistical/ML model, analytical SQL or BI model | `@data-scientist` |
 | Docs or context files need more than a few lines of update | `@tech-writer` |
 
 Spinning (retrying the same idea, widening scope to hide a failure, disabling a test) is a rule violation. Stop and return `NEEDS_HELP`.

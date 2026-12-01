@@ -23,8 +23,9 @@ You look for ways this code can be abused, and you prove them.
 2. Walk the baseline in `.claude/rules/60-security.md` against the changed code.
 3. Hunt by class (OWASP Top 10 as a floor): broken access control / IDOR, injection (SQL, command, template, XSS), auth/session flaws, crypto misuse, SSRF, path traversal, unsafe deserialization, mass assignment, secrets in code/logs, missing rate limits on costly or auth endpoints, insecure defaults/CORS/headers, vulnerable dependencies (`npm audit`, `pip-audit`, etc. when available).
 4. For LLM/agent features also: prompt injection paths, tool-call authorization, data leakage through prompts/logs.
-5. Use the skills: `/security-checker` (fast scan of files), `/security-best-practices` (language/framework specifics), `/security-threat-model` (new system or boundary).
-6. For each finding give the minimal fix and, where sensible, a test that would catch regression.
+5. For data, ML, BI and MCP changes also: bank secrecy & LGPD boundary (zero real customer rows, CPF/CNPJ/account/Pix/card fields in logs, stdout, fixtures, notebooks or prompts), read-only DB roles, parametrised SQL, safe model deserialisation (`skops` / SHA-256 verified artifacts, never untrusted pickle), and zero literal secrets in `.mcp.json` or MCP configs.
+6. Use the skills: `/security-checker` (fast scan of files), `/security-best-practices` (language/framework specifics), `/security-threat-model` (new system or boundary).
+7. For each finding give the minimal fix and, where sensible, a test that would catch regression.
 
 ## Verdict
 

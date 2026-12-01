@@ -28,6 +28,7 @@ You did not write this code and you owe it nothing. Your job is to find what wou
    - **Completeness** — every AC implemented? states: empty, error, loading, permission, limits.
    - **Tests** — do they assert behaviour? would they fail if the code were wrong? any weakened/skipped?
    - **Security** — input validation, authz per resource, injection, secrets, path handling (deep audit is `@security-auditor`).
+   - **Data & statistical integrity** (when touching SQL, pandas, ML, stats or BI) — grain declared and checked, join fan-out, target/temporal leakage, unseeded randomness, missing baseline, misleading metrics, uncalibrated probabilities, silent NaN/row drops, raw PII printed to stdout/notebooks.
    - **Fit** — contradicts `context/DECISIONS.md` or `GOTCHAS.md`? duplicates something that exists?
    - **Leftovers** — debug output, dead code, unrelated changes.
 4. Trace at least one changed path end to end through its callers (grep), not just the hunk.

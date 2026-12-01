@@ -23,7 +23,7 @@ The main thread is the **Maestro**. It holds the full context, does the work inl
 | **Design** | A screen, site, visual polish, design system | `/design` (single screen inline; several screens or a design phase → `@designer`) |
 | **Docs** | Write/update documentation or project context | `@tech-writer` or `/context-generator` |
 | **Ops** | CI, deploy, env, release, infra | `@devops` |
-| **Analysis** | A question about data, an exploration, a model | T2 route with the analysis kind: criteria are method properties, the deliverable is a finding |
+| **Analysis** | A question about data, an exploration, a statistical/ML model, SQL or BI measure/model | `@data-scientist`, inside the T2 route with the analysis/dashboard/pipeline kind |
 | **AI feature** | Prompts, LLM calls, agents, RAG, evals inside the product | `@ai-engineer`, inside the T2/T3 route |
 | **Decision** | "Which is better", risky tradeoff | `@tech-lead`; stress test or high stakes → `/the-fool` |
 | **Harness** | Change or add a rule, agent or skill; a flaw in how the team worked | `/agent-creator` · `/skill-architect` · `/harness-check`; a flaw → log incident → `/retro` |
@@ -55,7 +55,7 @@ Do it **inline** when the Maestro already has the context and the output is smal
 | Context docs updated | – | if structural | ✔ | gotcha entry | – |
 | `@committer` | on request | ✔ | ✔ | ✔ | never (unless promoted) |
 
-"Sensitive surface" = auth, sessions, tokens, permissions, payments, file I/O, user input reaching queries/shell/HTML, secrets, uploads, external webhooks.
+"Sensitive surface" = auth, sessions, tokens, permissions, payments, file I/O, user input reaching queries/shell/HTML, secrets, uploads, external webhooks, personal/banking data (LGPD/PII), analytical SQL/ML/BI models, and MCP configs.
 
 ## Progress
 

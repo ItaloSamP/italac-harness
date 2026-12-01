@@ -17,7 +17,7 @@ Auto-loaded from `.claude/rules/`, lower number wins: `00-core.md` · `10-orches
 
 ## Team (details in `AGENTS.md`)
 
-`@explorer` · `@researcher` · `@product-manager` · `@tech-lead` · `@developer` · `@ai-engineer` · `@designer` · `@qa-engineer` · `@code-reviewer` · `@security-auditor` · `@debugger` · `@tech-writer` · `@devops` · `@committer`
+`@explorer` · `@researcher` · `@product-manager` · `@tech-lead` · `@developer` · `@data-scientist` · `@ai-engineer` · `@designer` · `@qa-engineer` · `@code-reviewer` · `@security-auditor` · `@debugger` · `@tech-writer` · `@devops` · `@committer`
 
 Stack-specific skills (React, NestJS, Rails, React Native, deploy targets, AWS…) are added per project: `npx @tech-leads-club/agent-skills`. Design engines (`design-taste-frontend`, `ui-ux-pro-max`) are installed once per machine and Figma skills per project: `optional/README.md` in the harness repository.
 

@@ -477,15 +477,18 @@ describe('Harness Hub S1 — Store, State Machine & Atomic Locks', () => {
   });
 
   describe('Read-only repository readers (real workspace)', () => {
-    it('reads 14 agents from AGENTS.md, incidents.jsonl, and gates from CLAUDE.md', () => {
+    it('reads 15 agents from AGENTS.md, incidents.jsonl, and gates from CLAUDE.md', () => {
       const repoStore = createStore(REPO_ROOT);
 
       const roster = repoStore.readRoster();
-      assert.equal(roster.length, 14);
+      assert.equal(roster.length, 15);
       const explorer = roster.find((a) => a.name === '@explorer');
       assert.ok(explorer);
       assert.equal(explorer.readOnly, true);
       assert.equal(explorer.fileExists, true);
+      const ds = roster.find((a) => a.name === '@data-scientist');
+      assert.ok(ds);
+      assert.equal(ds.fileExists, true);
 
       const incidents = repoStore.readIncidents();
       assert.ok(Array.isArray(incidents.open));

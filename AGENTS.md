@@ -14,6 +14,7 @@ The roster of this repository's agents. How they work is defined once, in the ru
 | `@product-manager` | WHAT and WHY — PRD / feature requirement with testable ACs | `.specs/docs/` | inherit |
 | `@tech-lead` | HOW — architecture, decisions, slicing; specs, ADRs, RFCs | `.specs/docs/`, `context/DECISIONS.md` | inherit |
 | `@developer` | Implements one task file or slice, with tests, proven | product code + tests in scope | inherit |
+| `@data-scientist` | Data analysis, EDA, statistics, ML models (pandas/scikit-learn), SQL and BI models | analysis code, SQL, models, `.specs/docs/research-*` | inherit |
 | `@ai-engineer` | LLM features — prompts, tool design, RAG, evals, agent architecture, model choice | product code, prompts, evals | inherit |
 | `@designer` | UI/UX, design system, prototypes, Figma implementation | frontend code, `context/DESIGN.md` | inherit |
 | `@qa-engineer` | Verifies ACs for real (API/CLI/browser), writes and repairs tests | test files, `.specs/logs/` | sonnet |

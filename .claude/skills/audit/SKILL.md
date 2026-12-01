@@ -17,6 +17,7 @@ First, produce the diff the panel will read: `node scripts/task-diff.mjs <task-f
 | `@security-auditor` | Sensitive surface touched (auth, tokens, permissions, payments, file I/O, uploads, input → query/shell/HTML, secrets, webhooks), or T3 |
 | `@qa-engineer` | User-facing behaviour changed, or T3, or ACs that need a real run (API/CLI/browser) |
 | `@designer` (review brief) | UI is the deliverable: runs the UI gate from `/design` step 6 against the built screens |
+| `@data-scientist` (review brief) | Analysis, pipeline, ML, SQL or BI deliverable not authored by `@data-scientist` (fresh eyes on grain, leakage, baselines, metrics and reconciliation) |
 
 Dispatch the whole panel **in one message** (parallel). Each brief:
 
