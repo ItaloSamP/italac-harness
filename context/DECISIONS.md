@@ -84,4 +84,18 @@ Registro das decisões técnicas estruturais do projeto. Cada ADR compara 2–3 
   2. **Symlinks apontando para `.claude/rules/`**: falha frequentemente no Windows sem privilégios de Administrador/Developer Mode e não resolve formatos diferentes (ex.: frontmatter `.mdc` do Cursor).
   3. **Manter cópias manuais por ferramenta**: inevitavelmente gera drift silencioso entre IAs.
 - **Decisão:** Adotar projeções geradas deterministicamente com verificação SHA-256 em `.specs/hub/adapters-manifest.json` e validação automática via `scripts/validate-harness.mjs` após cada sincronização.
-- **Consequências:** Paridade 4/4 verificável e idempotente sem tocar no orçamento de contexto do Claude Code.
+- **Atualização (2026-12-01):** A projeção de Antigravity/Gemini foi consolidada junto ao Codex em `.agents/rules/harness.md` (eliminando a pasta duplicada `.gemini/`), mantendo `.cursor/rules/harness.mdc` para o Cursor e paridade 4/4.
+- **Consequências:** Paridade 4/4 verificável e idempotente sem tocar no orçamento de contexto do Claude Code e sem duplicação de arquivos na raiz.
+
+---
+
+## ADR-007: Packs Opcionais por Domínio, Fronteira Bancária (LC 105/LGPD/CMN 4.893) e MCPs Sem Segredos
+
+- **Data:** 2026-12-01
+- **Status:** Aceita
+- **Contexto:** A entrada do usuário na área de Ciência de Dados em instituição bancária (BRB / Nação BRB FLA) exige profundidade técnica (pandas, scikit-learn, LightGBM/XGBoost/CatBoost, estatística/causalidade, séries temporais/drift, visualização, SQL multi-dialeto, FastAPI e Power BI), gestão de MCPs (Power BI, Microsoft Learn, n8n, Supabase, SQL, DuckDB, Figma, etc.) e proteção rígida contra vazamento de dados pessoais/sigilo bancário (LC 105/2001, LGPD, CMN 4.893) sem estourar o orçamento de contexto de projetos web/mobile.
+- **Decisão:**
+  1. **Agente no core + skills em pack opt-in (`optional/packs/data/`):** `@data-scientist` e as travas de segurança/revisão adversarial vivem no core; as 13 skills de domínio vivem em `optional/packs/data/` com manifesto `pack.json` (`descBudget`), instaláveis via CLI (`-Pack data` / `--pack data`) ou 1-clique no Harness Hub. O `validate-harness.mjs` valida os packs no repositório e soma `descBudget` apenas quando `.claude/packs/<pack>.json` existe no projeto alvo.
+  2. **Fronteira técnica contra vazamento de dados bancários:** `.claude/settings.json` e `settings.harness.json` exigem `ask` para leitura de `*.csv`/`*.tsv`/`*.xlsx`/`*.xls`/`*.parquet` e aplicam `deny` em `.env*`, chaves/certificados, `*credentials*.json`, `.mcp.local.json`, `data/raw/**` e `dados/**`, acompanhados de receitas de *Safe Handoff* (schema-only SQL, resumo sintético local, `$env:VAR`, sanitizador de stacktrace).
+  3. **Gestão unificada de MCPs sem segredos (`hub/lib/mcp.mjs` + `scripts/mcp.mjs` + aba `MCPs & Packs`):** catálogo em `optional/mcp/catalog.json`, escrita atômica em `.mcp.json` e `.cursor/mcp.json`, rejeição automática (HTTP 422 / `LITERAL_SECRET_FORBIDDEN`) de qualquer token/senha literal, e exposição apenas booleana de variáveis de ambiente na UI.
+- **Consequências:** Projetos não-dados pagam 0 caracteres de descrição extra; projetos de dados/BI ganham 13 skills + MCPs com 1 comando ou 1 clique e barreira técnica contra exposição de segredos ou linhas reais de clientes.

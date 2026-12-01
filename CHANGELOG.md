@@ -2,6 +2,12 @@
 
 One line per harness change: date · incident key (when it came from one) · what changed. Rule: `.claude/rules/85-self-improvement.md`.
 
+## 2026-12-01
+- Core agent `@data-scientist` added (15 agents total); wired into `AGENTS.md`, `CLAUDE.md`, `10-orchestration.md` (Analysis route + PII/banking/SQL/ML/BI/MCP added to sensitive surfaces) and `20-delegation.md`.
+- Banking security & adversarial review hardened: `60-security.md` (LC 105/2001, LGPD, CMN 4.893 + safe-handoff recipes), `@code-reviewer` (data & statistical integrity checks), `@security-auditor` (bank secrecy, safe deserialisation & MCP secret checks), `/audit` (`@data-scientist` review panel), and unified `.claude/settings.json` / `.claude/templates/settings.harness.json` (`ask` on raw dataset reads, `deny` on `.env*`/keys/certs/`data/raw/**`/`dados/**`, 0 permission-syntax warnings).
+- New opt-in pack `optional/packs/data/` (13 skills: `banking-data-security`, `pandas-data-wrangling`, `sklearn-modeling`, `gradient-boosting-and-tuning`, `stats-and-experimentation`, `timeseries-and-drift`, `data-viz-and-storytelling`, `sql-analytics`, `fastapi-service`, plus vendored `pbi-modelo-review`, `pbi-doc`, `pbi-dax-create`, `powerbi-modeling`), validated by `scripts/validate-harness.mjs` and installed via `-Pack data` / `--pack data` or Harness Hub.
+- Curated secret-free MCP management (`optional/mcp/catalog.json`, `hub/lib/mcp.mjs`, `scripts/mcp.mjs`, `-Mcp` / `--mcp` flags, and Harness Hub `MCPs & Packs` view + New Workspace toggles) supporting Power BI Modeling, Microsoft Learn, SQL Read-Only (DBHub), DuckDB, Supabase (read-only), n8n, Figma, GitHub, Playwright and Context7. Ceilings adjusted to 33,500 B / 19,700 ch (core) + installed pack `descBudget`.
+
 ## 2026-11-11
 - `eval-measures-stale-snapshot` — in-session routing evals read rules cached at session start; two rows marked invalid, procedure now requires a fresh session. Fresh run pending.
 - `solo-delivery-default` — user-approved (ADR Q1): gated work lands on the local main line, one commit per task, no question; branch + PR and layered commits are collaboration mode. Push, PR, tag and branch deletion stay Level C. Ceiling re-measured to 33000.
