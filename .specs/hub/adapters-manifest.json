@@ -1,31 +1,31 @@
 {
   "version": 1,
-  "canonicalHash": "efc258ff996101a399c1034dbc9cf5e3d52dc9b5c6c5a9c6cff3b0facc96711b",
-  "updatedAt": "2026-11-23T21:53:26.795Z",
+  "canonicalHash": "4a5e78f7157aa6969d38bb312d758da861e897412e2a5a1cb4003313666fabd7",
+  "updatedAt": "2026-12-01T23:52:42.823Z",
   "files": {
     ".gemini/rules/harness.md": {
       "platform": "antigravity",
-      "sha256": "6e2fbaf3bad5e5b131150aead2fd1ca11f09b41061d60b71a43658a79fb09bb9",
-      "canonicalHash": "efc258ff996101a399c1034dbc9cf5e3d52dc9b5c6c5a9c6cff3b0facc96711b",
+      "sha256": "3241b8dd6479c3baf1dd141ca7f879cb563d5398ba45df7e63712c54cfc4f4dd",
+      "canonicalHash": "4a5e78f7157aa6969d38bb312d758da861e897412e2a5a1cb4003313666fabd7",
       "ruleCount": 12,
       "promptAmplifierIncluded": true,
-      "syncedAt": "2026-11-23T21:53:26.795Z"
+      "syncedAt": "2026-12-01T23:32:55.357Z"
     },
     ".agents/rules/harness.md": {
-      "platform": "codex",
-      "sha256": "8445e0793ec1d81787816f2b2aa71985dd4efc0e82f17de3e5981349d24795e3",
-      "canonicalHash": "efc258ff996101a399c1034dbc9cf5e3d52dc9b5c6c5a9c6cff3b0facc96711b",
+      "platform": "antigravity",
+      "sha256": "6e5ed71ff94edb1ce607de69809317ab6ba242ab4ef179f27bdd6b5bb03dc471",
+      "canonicalHash": "4a5e78f7157aa6969d38bb312d758da861e897412e2a5a1cb4003313666fabd7",
       "ruleCount": 12,
       "promptAmplifierIncluded": true,
-      "syncedAt": "2026-11-23T21:53:26.795Z"
+      "syncedAt": "2026-12-01T23:52:42.823Z"
     },
     ".cursor/rules/harness.mdc": {
       "platform": "cursor",
-      "sha256": "e586eac0abaa3be4cfff1ade7088ef77e9615ed653e2b675b99f05cd6d67ac18",
-      "canonicalHash": "efc258ff996101a399c1034dbc9cf5e3d52dc9b5c6c5a9c6cff3b0facc96711b",
+      "sha256": "6e971654de57752e8e5393b6369ecdaa506ae565ed2ceccc2dc2285adb934db3",
+      "canonicalHash": "4a5e78f7157aa6969d38bb312d758da861e897412e2a5a1cb4003313666fabd7",
       "ruleCount": 12,
       "promptAmplifierIncluded": true,
-      "syncedAt": "2026-11-23T21:53:26.795Z"
+      "syncedAt": "2026-12-01T23:32:55.357Z"
     }
   }
 }

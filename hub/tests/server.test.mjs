@@ -453,7 +453,7 @@ describe('Harness Hub Server (S4) & CLI E2E', () => {
     assert.equal(dryRes.status, 200);
     const dryBody = await dryRes.json();
     assert.equal(dryBody.dryRun, true);
-    assert.equal(dryBody.preview.create.length, 3);
+    assert.equal(dryBody.preview.create.length, 2);
 
     const syncRes = await fetch(`${baseUrl}/api/adapters/sync`, {
       method: 'POST',

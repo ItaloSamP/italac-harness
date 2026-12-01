@@ -399,7 +399,7 @@ describe('hub/lib/workspaces.mjs — Unit Tests', () => {
     );
 
     // Multi-AI adapter projections synced immediately
-    assert.ok(existsSync(join(targetDir, '.gemini', 'rules', 'harness.md')));
+    assert.ok(!existsSync(join(targetDir, '.gemini')));
     assert.ok(existsSync(join(targetDir, '.agents', 'rules', 'harness.md')));
     assert.ok(existsSync(join(targetDir, '.cursor', 'rules', 'harness.mdc')));
     assert.ok(existsSync(join(targetDir, '.specs', 'hub', 'adapters-manifest.json')));
@@ -664,7 +664,7 @@ describe('Multi-Workspace HTTP + SSE API & Isolation', () => {
       assert.ok(!existsSync(join(targetDir, '.claude', 'settings.json')));
       assert.ok(existsSync(join(targetDir, 'AGENTS.md')));
       assert.ok(existsSync(join(targetDir, 'CLAUDE.md')));
-      assert.ok(existsSync(join(targetDir, '.gemini', 'rules', 'harness.md')));
+      assert.ok(!existsSync(join(targetDir, '.gemini')));
       assert.ok(existsSync(join(targetDir, '.cursor', 'rules', 'harness.mdc')));
       assert.ok(existsSync(join(targetDir, '.agents', 'rules', 'harness.md')));
 

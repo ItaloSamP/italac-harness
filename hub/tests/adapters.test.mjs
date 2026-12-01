@@ -75,7 +75,7 @@ describe('hub/lib/adapters.mjs — Multi-AI Canonical Projections & Drift Checke
     assert.equal(byId.claude.promptAmplifierIncluded, true);
 
     assert.equal(byId.antigravity.status, 'missing');
-    assert.equal(byId.antigravity.targetPath, '.gemini/rules/harness.md');
+    assert.equal(byId.antigravity.targetPath, '.agents/rules/harness.md');
     assert.equal(byId.codex.status, 'missing');
     assert.equal(byId.codex.targetPath, '.agents/rules/harness.md');
     assert.equal(byId.cursor.status, 'missing');
@@ -90,15 +90,14 @@ describe('hub/lib/adapters.mjs — Multi-AI Canonical Projections & Drift Checke
     assert.equal(res.dryRun, true);
     assert.deepEqual(res.written, []);
     assert.deepEqual(res.preview.create, [
-      '.gemini/rules/harness.md',
       '.agents/rules/harness.md',
       '.cursor/rules/harness.mdc',
     ]);
-    assert.equal(existsSync(join(root, '.gemini/rules/harness.md')), false);
+    assert.equal(existsSync(join(root, '.agents/rules/harness.md')), false);
     assert.equal(existsSync(join(root, MANIFEST_REL_PATH)), false);
   });
 
-  it('generates all 3 projections with exact 4-part Prompt Amplifier, Cursor frontmatter, roster, and Hub CLI', () => {
+  it('generates shared .agents + Cursor projections with exact 4-part Prompt Amplifier, frontmatter, roster, and Hub CLI', () => {
     const root = createIsolatedRepo();
     const amplifierText = readFileSync(join(root, '.claude/rules/80-prompt-amplifier.md'), 'utf8')
       .replace(/\r\n/g, '\n')
@@ -106,13 +105,12 @@ describe('hub/lib/adapters.mjs — Multi-AI Canonical Projections & Drift Checke
 
     const res = syncAdapters(root, { skipCliCheck: true });
     assert.equal(res.ok, true);
-    assert.equal(res.written.length, 3);
+    assert.equal(res.written.length, 2);
     assert.equal(res.status.inParityCount, 4);
     assert.equal(res.status.total, 4);
 
     const targets = [
-      { id: 'antigravity', path: '.gemini/rules/harness.md', engine: 'antigravity' },
-      { id: 'codex', path: '.agents/rules/harness.md', engine: 'codex' },
+      { id: 'agents', path: '.agents/rules/harness.md', engine: 'agents' },
       { id: 'cursor', path: '.cursor/rules/harness.mdc', engine: 'cursor' },
     ];
 
@@ -146,7 +144,7 @@ describe('hub/lib/adapters.mjs — Multi-AI Canonical Projections & Drift Checke
 
     // Manifest and live status
     const manifest = readManifest(root);
-    assert.equal(Object.keys(manifest.files).length, 3);
+    assert.equal(Object.keys(manifest.files).length, 2);
     assert.equal(manifest.canonicalHash, res.status.canonicalHash);
 
     for (const plat of res.status.platforms) {
@@ -160,17 +158,17 @@ describe('hub/lib/adapters.mjs — Multi-AI Canonical Projections & Drift Checke
   it('is idempotent — a second sync writes 0 files and preserves hashes', () => {
     const root = createIsolatedRepo();
     const first = syncAdapters(root, { skipCliCheck: true });
-    assert.equal(first.written.length, 3);
+    assert.equal(first.written.length, 2);
 
-    const beforeHash = sha256(readFileSync(join(root, '.gemini/rules/harness.md'), 'utf8'));
+    const beforeHash = sha256(readFileSync(join(root, '.agents/rules/harness.md'), 'utf8'));
     const second = syncAdapters(root, { skipCliCheck: true });
 
     assert.equal(second.ok, true);
     assert.deepEqual(second.written, []);
-    assert.equal(second.unchanged.length, 3);
+    assert.equal(second.unchanged.length, 2);
     assert.equal(second.status.inParityCount, 4);
 
-    const afterHash = sha256(readFileSync(join(root, '.gemini/rules/harness.md'), 'utf8'));
+    const afterHash = sha256(readFileSync(join(root, '.agents/rules/harness.md'), 'utf8'));
     assert.equal(afterHash, beforeHash);
   });
 
@@ -192,7 +190,7 @@ describe('hub/lib/adapters.mjs — Multi-AI Canonical Projections & Drift Checke
     // Safe sync without confirmOverwrite should succeed
     const res = syncAdapters(root, { skipCliCheck: true });
     assert.equal(res.ok, true);
-    assert.equal(res.written.length, 3);
+    assert.equal(res.written.length, 2);
     assert.equal(res.status.inParityCount, 4);
   });
 
@@ -200,12 +198,12 @@ describe('hub/lib/adapters.mjs — Multi-AI Canonical Projections & Drift Checke
     const root = createIsolatedRepo();
     syncAdapters(root, { skipCliCheck: true });
 
-    const agyPath = join(root, '.gemini/rules/harness.md');
-    const manualContent = `${readFileSync(agyPath, 'utf8')}\n# Manual user tweak\n`;
-    writeFileSync(agyPath, manualContent, 'utf8');
+    const sharedPath = join(root, '.agents/rules/harness.md');
+    const manualContent = `${readFileSync(sharedPath, 'utf8')}\n# Manual user tweak\n`;
+    writeFileSync(sharedPath, manualContent, 'utf8');
 
     const status = getAdaptersStatus(root, { skipCliCheck: true });
-    assert.equal(status.inParityCount, 3);
+    assert.equal(status.inParityCount, 2);
     const agy = status.platforms.find((p) => p.id === 'antigravity');
     assert.equal(agy.status, 'drifted');
     assert.equal(agy.manuallyEdited, true);
@@ -214,13 +212,13 @@ describe('hub/lib/adapters.mjs — Multi-AI Canonical Projections & Drift Checke
     const blocked = syncAdapters(root, { skipCliCheck: true });
     assert.equal(blocked.ok, false);
     assert.equal(blocked.error, 'CONFIRM_OVERWRITE');
-    assert.deepEqual(blocked.overwriteManual, ['.gemini/rules/harness.md']);
-    assert.equal(readFileSync(agyPath, 'utf8'), manualContent, 'manual file must not be overwritten');
+    assert.deepEqual(blocked.overwriteManual, ['.agents/rules/harness.md']);
+    assert.equal(readFileSync(sharedPath, 'utf8'), manualContent, 'manual file must not be overwritten');
 
     // Allowed with confirmOverwrite: true
     const forced = syncAdapters(root, { confirmOverwrite: true, skipCliCheck: true });
     assert.equal(forced.ok, true);
-    assert.deepEqual(forced.written, ['.gemini/rules/harness.md']);
+    assert.deepEqual(forced.written, ['.agents/rules/harness.md']);
     assert.equal(forced.status.inParityCount, 4);
   });
 
@@ -231,7 +229,7 @@ describe('hub/lib/adapters.mjs — Multi-AI Canonical Projections & Drift Checke
     assert.equal(res.ok, true);
     assert.deepEqual(res.written, ['.cursor/rules/harness.mdc']);
     assert.equal(existsSync(join(root, '.cursor/rules/harness.mdc')), true);
-    assert.equal(existsSync(join(root, '.gemini/rules/harness.md')), false);
+    assert.equal(existsSync(join(root, '.agents/rules/harness.md')), false);
     assert.equal(res.status.inParityCount, 2); // claude + cursor
 
     assert.throws(() => syncAdapters(root, { targets: ['unknown-ai'] }), /Unknown platform/);
@@ -257,7 +255,7 @@ describe('hub/lib/adapters.mjs — Multi-AI Canonical Projections & Drift Checke
     });
     const syncJson = JSON.parse(syncOut);
     assert.equal(syncJson.ok, true);
-    assert.equal(syncJson.written.length, 3);
+    assert.equal(syncJson.written.length, 2);
 
     // 3. --check after sync -> exit 0
     const checkOut = execFileSync(process.execPath, [SYNC_CLI, '--check', '--root', root, '--json'], {

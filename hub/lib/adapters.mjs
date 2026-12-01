@@ -26,7 +26,7 @@ export const PLATFORMS = Object.freeze([
     name: 'Antigravity',
     binary: 'agy',
     native: false,
-    targetPath: '.gemini/rules/harness.md',
+    targetPath: '.agents/rules/harness.md',
   }),
   Object.freeze({
     id: 'codex',
@@ -285,26 +285,16 @@ export function generateProjection(platformId, canonical) {
   const body = buildProjectionBody(canonical, platformId);
   let content;
 
-  if (platformId === 'antigravity') {
+  if (platformId === 'antigravity' || platformId === 'codex') {
+    const sharedBody = buildProjectionBody(canonical, 'agents');
     content = [
       marker,
       '',
-      '# Harness Rules — Antigravity Projection',
+      '# Harness Rules — Shared Agents Projection (.agents)',
       '',
-      '> Canonical source: `CLAUDE.md`, `AGENTS.md`, `.claude/rules/*.md`, `.claude/agents/*.md`.',
+      '> Canonical source: `CLAUDE.md`, `AGENTS.md`, `.claude/rules/*.md`, `.claude/agents/*.md`. Read by Antigravity and Codex.',
       '',
-      body,
-      '',
-    ].join('\n');
-  } else if (platformId === 'codex') {
-    content = [
-      marker,
-      '',
-      '# Harness Rules — Codex Projection',
-      '',
-      '> Canonical source: `CLAUDE.md`, `AGENTS.md` (root roster), `.claude/rules/*.md`, `.claude/agents/*.md`.',
-      '',
-      body,
+      sharedBody,
       '',
     ].join('\n');
   } else if (platformId === 'cursor') {
@@ -653,9 +643,12 @@ export function syncAdapters(rootDir, options = {}) {
   const overwriteManual = [];
   const unchanged = [];
   const plan = [];
+  const seenRelPaths = new Set();
 
   for (const id of selectedIds) {
     const projection = generateProjection(id, canonical);
+    if (seenRelPaths.has(projection.relPath)) continue;
+    seenRelPaths.add(projection.relPath);
     const platStatus = currentStatus.platforms.find((p) => p.id === id);
     const fileInfo = platStatus.files[0];
 
