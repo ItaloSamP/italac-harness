@@ -3858,6 +3858,22 @@ export function renderNewWorkspaceModal(state) {
           </label>
 
           <label class="ws-check-row">
+            <input type="checkbox" name="installDataPack" />
+            <span class="ws-check-content">
+              <span class="ws-check-title">Incluir Pack <code class="mono">data</code> (Ciência de Dados, Segurança Bancária &amp; Power BI)</span>
+              <span class="ws-check-desc">Adiciona 13 skills (LGPD/LC 105, pandas, sklearn, GBDT, A/B, séries temporais, SQL, FastAPI e Power BI).</span>
+            </span>
+          </label>
+
+          <label class="ws-check-row">
+            <input type="checkbox" name="applyDataMcpPreset" />
+            <span class="ws-check-content">
+              <span class="ws-check-title">Ativar Preset MCP <code class="mono">Ciência de Dados &amp; BI</code></span>
+              <span class="ws-check-desc">Configura <code class="mono">.mcp.json</code> sem segredos (Power BI Modeling, Microsoft Learn, SQL Read-Only, DuckDB, Context7).</span>
+            </span>
+          </label>
+
+          <label class="ws-check-row">
             <input type="checkbox" name="openAfterCreate" checked />
             <span class="ws-check-content">
               <span class="ws-check-title">Abrir projeto ao criar</span>
@@ -3876,5 +3892,201 @@ export function renderNewWorkspaceModal(state) {
         </button>
       </div>
     </form>
+  `;
+}
+
+export function renderMcpView(state, ui) {
+  const mcp = state.mcp || { presets: [], servers: [], customServers: [], summary: { enabledCount: 0, totalCatalog: 0, readyCount: 0, warningCount: 0 } };
+  const packs = state.packs || { packs: [], summary: { total: 0, installedCount: 0 } };
+  const wsName = state.workspace?.name || 'projeto ativo';
+  const busyId = ui.mcpBusyId || null;
+
+  const statusMeta = {
+    ready: { label: 'Pronto', cls: 'badge-pass' },
+    missing_env: { label: 'Falta variável', cls: 'badge-warn' },
+    missing_binary: { label: 'Sem binário', cls: 'badge-warn' },
+    secret_warning: { label: 'Segredo literal!', cls: 'badge-fail' },
+    available: { label: 'Desativado', cls: 'badge-neutral' },
+  };
+
+  const categories = [...new Set((mcp.servers || []).map((s) => s.category || 'Outros'))];
+
+  return `
+    <div class="view-header">
+      <div>
+        <h2 class="view-title">MCPs &amp; Skill Packs</h2>
+        <p class="view-subtitle">
+          Projeto ativo: <strong class="mono">${escapeHtml(wsName)}</strong> ·
+          <span class="mono">${mcp.summary?.enabledCount ?? 0}</span> MCP(s) ativos ·
+          <span class="mono">${packs.summary?.installedCount ?? 0}/${packs.summary?.total ?? 0}</span> pack(s) instalados
+        </p>
+      </div>
+      <div class="view-actions">
+        <span class="badge badge-pass mono" title="Regra inegociável: apenas placeholders \${VAR} em .mcp.json">Zero segredos em .mcp.json</span>
+      </div>
+    </div>
+
+    <div class="mcp-security-banner">
+      <strong>Segurança Bancária (LC 105 / LGPD / CMN 4.893):</strong>
+      O Hub grava apenas placeholders <code class="mono">\${VAR_DE_AMBIENTE}</code> em <code class="mono">.mcp.json</code> e <code class="mono">.cursor/mcp.json</code>, rejeita tokens literais e nunca lê nem exibe valores de segredos.
+    </div>
+
+    <section class="mcp-section">
+      <div class="mcp-section-head">
+        <h3>Skill Packs Opcionais</h3>
+        <span class="muted">Instalados sob demanda por projeto para não inflar o contexto de outros projetos</span>
+      </div>
+      <div class="mcp-packs-grid">
+        ${(packs.packs || []).map((p) => {
+          const isBusy = busyId === `pack:${p.id}`;
+          return `
+            <article class="card mcp-pack-card ${p.installed ? 'is-enabled' : ''}">
+              <div class="mcp-card-top">
+                <div>
+                  <div class="mcp-card-title">
+                    <span class="mono">${escapeHtml(p.id)}</span>
+                    <span class="badge ${p.installed ? 'badge-pass' : 'badge-neutral'}">${p.installed ? `Instalado (${p.installedSkillCount}/${p.totalSkills})` : `${p.totalSkills} skills`}</span>
+                  </div>
+                  <p class="mcp-card-desc">${escapeHtml(p.description)}</p>
+                </div>
+                <button
+                  type="button"
+                  class="btn ${p.installed ? 'btn-secondary' : 'btn-primary'} btn-sm"
+                  data-action="toggle-pack"
+                  data-pack-id="${escapeHtml(p.id)}"
+                  data-pack-enabled="${p.installed ? 'false' : 'true'}"
+                  data-write-control="true"
+                  ${isBusy || ui.disconnected ? 'disabled' : ''}
+                >
+                  ${isBusy ? 'Aplicando…' : p.installed ? 'Remover' : 'Instalar pack'}
+                </button>
+              </div>
+              <div class="mcp-skill-chips">
+                ${(p.skills || []).map((s) => `<span class="mcp-chip mono">${escapeHtml(s)}</span>`).join('')}
+              </div>
+            </article>
+          `;
+        }).join('') || '<p class="muted">Nenhum pack opcional encontrado em optional/packs/.</p>'}
+      </div>
+    </section>
+
+    <section class="mcp-section">
+      <div class="mcp-section-head">
+        <h3>Presets Rápidos de MCP</h3>
+        <span class="muted">Ativa um conjunto de servidores MCP de uma vez neste projeto</span>
+      </div>
+      <div class="mcp-presets-row">
+        ${(mcp.presets || []).map((pr) => {
+          const isBusy = busyId === `preset:${pr.id}`;
+          return `
+            <div class="card mcp-preset-card">
+              <div class="mcp-preset-title">${escapeHtml(pr.name)}</div>
+              <div class="mcp-preset-desc">${escapeHtml(pr.description)}</div>
+              <div class="mcp-preset-foot">
+                <span class="mono muted">${(pr.servers || []).length} MCPs</span>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  data-action="apply-mcp-preset"
+                  data-preset-id="${escapeHtml(pr.id)}"
+                  data-with-pack="${pr.recommendedPack ? 'true' : 'false'}"
+                  data-write-control="true"
+                  ${isBusy || ui.disconnected ? 'disabled' : ''}
+                >
+                  ${isBusy ? 'Aplicando…' : 'Aplicar preset'}
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </section>
+
+    <section class="mcp-section">
+      <div class="mcp-section-head">
+        <h3>Catálogo de Servidores MCP</h3>
+        <span class="muted">Sincronizado automaticamente em <code class="mono">.mcp.json</code> (Claude) e <code class="mono">.cursor/mcp.json</code> (Cursor)</span>
+      </div>
+      ${categories.map((cat) => {
+        const list = (mcp.servers || []).filter((s) => (s.category || 'Outros') === cat);
+        return `
+          <div class="mcp-cat-group">
+            <h4 class="mcp-cat-title">${escapeHtml(cat)}</h4>
+            <div class="mcp-servers-grid">
+              ${list.map((s) => {
+                const st = statusMeta[s.status] || statusMeta.available;
+                const isBusy = busyId === `mcp:${s.id}`;
+                const envHint = (s.missingEnv || []).map((v) => `$env:${v}="..."`).join('; ');
+                return `
+                  <article class="card mcp-server-card ${s.enabled ? 'is-enabled' : ''}">
+                    <div class="mcp-card-top">
+                      <div>
+                        <div class="mcp-card-title">
+                          <strong>${escapeHtml(s.name)}</strong>
+                          <span class="badge ${st.cls}">${st.label}</span>
+                          ${s.readOnlyDefault ? '<span class="badge badge-neutral mono">read-only</span>' : ''}
+                        </div>
+                        <div class="mcp-server-meta mono">${escapeHtml(s.id)} · ${escapeHtml(s.transport)}${s.binary ? ` · ${escapeHtml(s.binary)}` : ''}</div>
+                      </div>
+                      <button
+                        type="button"
+                        class="btn ${s.enabled ? 'btn-secondary' : 'btn-primary'} btn-sm"
+                        data-action="toggle-mcp"
+                        data-mcp-id="${escapeHtml(s.id)}"
+                        data-mcp-enabled="${s.enabled ? 'false' : 'true'}"
+                        data-write-control="true"
+                        ${isBusy || ui.disconnected ? 'disabled' : ''}
+                      >
+                        ${isBusy ? 'Salvando…' : s.enabled ? 'Desativar' : 'Ativar'}
+                      </button>
+                    </div>
+                    <p class="mcp-card-desc">${escapeHtml(s.description)}</p>
+                    ${s.securityNote ? `<div class="mcp-sec-note">${escapeHtml(s.securityNote)}</div>` : ''}
+                    ${s.missingEnv?.length ? `
+                      <div class="mcp-env-box">
+                        <span class="mcp-env-label">Defina no terminal antes de usar (nunca no .mcp.json):</span>
+                        <code class="mono">${escapeHtml(envHint)}</code>
+                      </div>
+                    ` : ''}
+                  </article>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </section>
+
+    ${(mcp.customServers || []).length > 0 ? `
+      <section class="mcp-section">
+        <div class="mcp-section-head">
+          <h3>Servidores Customizados em <code class="mono">.mcp.json</code></h3>
+          <span class="muted">Detectados no arquivo do projeto fora do catálogo padrão</span>
+        </div>
+        <div class="mcp-servers-grid">
+          ${mcp.customServers.map((c) => `
+            <article class="card mcp-server-card is-enabled">
+              <div class="mcp-card-top">
+                <div class="mcp-card-title">
+                  <strong class="mono">${escapeHtml(c.id)}</strong>
+                  <span class="badge ${c.secretWarningFields?.length ? 'badge-fail' : 'badge-pass'}">
+                    ${c.secretWarningFields?.length ? 'Segredo literal!' : 'Customizado'}
+                  </span>
+                </div>
+              </div>
+              <div class="mcp-server-meta mono">
+                ${escapeHtml(c.configPreview?.command || c.configPreview?.url || c.configPreview?.type || 'configuração local')}
+              </div>
+              ${c.secretWarningFields?.length ? `
+                <div class="mcp-env-box">
+                  <span class="mcp-env-label">Substitua por placeholder \${VAR} em:</span>
+                  <code class="mono">${escapeHtml(c.secretWarningFields.join(', '))}</code>
+                </div>
+              ` : ''}
+            </article>
+          `).join('')}
+        </div>
+      </section>
+    ` : ''}
   `;
 }

@@ -162,6 +162,22 @@ export const api = {
   selectWorkspace(id) {
     return request('/api/workspaces/select', { method: 'POST', body: { id } });
   },
+
+  getMcp() {
+    return request('/api/mcp');
+  },
+
+  toggleMcp(payload) {
+    return request('/api/mcp/toggle', { method: 'POST', body: payload });
+  },
+
+  applyMcpPreset(payload) {
+    return request('/api/mcp/preset', { method: 'POST', body: payload });
+  },
+
+  togglePack(payload) {
+    return request('/api/packs/toggle', { method: 'POST', body: payload });
+  },
 };
 
 const SSE_EVENTS = [

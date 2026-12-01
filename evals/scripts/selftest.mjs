@@ -216,6 +216,26 @@ Saving the profile fails because the form sends an empty id (src/profile/save.ts
   const run = spawnSync(process.execPath, [join(scripts, 'validate-harness.mjs'), '--root', sections], { cwd: sections, encoding: 'utf8' });
   expect('validate-harness: a back-ticked section that no template has is an error; template and known headings are not',
     run.status === 1 && run.stdout.includes('CLAUDE.md — references unknown section "## Escopo de teste" — fix: ') && !run.stdout.includes('"## files"') && !run.stdout.includes('"## Handoff"'), run.stdout);
+
+  // Pack budget allowance: installed pack manifest extends description ceiling cleanly
+  const packRepo = repo({
+    'CLAUDE.md': '# Constitution\n',
+    '.claude/packs/data.json': JSON.stringify({ name: 'data', descBudget: 500, skills: ['demo-skill'] }),
+    '.claude/skills/demo-skill/SKILL.md': '---\nname: demo-skill\ndescription: Demo data skill. Use when testing pack allowance.\n---\n# Demo\n',
+  });
+  const packRun = spawnSync(process.execPath, [join(scripts, 'validate-harness.mjs'), '--root', packRepo], { cwd: packRepo, encoding: 'utf8' });
+  expect('validate-harness: installed .claude/packs/data.json extends description ceiling and reports packs: data',
+    packRun.stdout.includes('packs: data') && !packRun.stdout.includes('lists skill "demo-skill" which is not installed'), packRun.stdout);
+
+  if (process.platform === 'win32') {
+    const instTarget = mkdtempSync(join(tmpdir(), 'harness-inst-pack-'));
+    made.push(instTarget);
+    const inst = spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(scripts, '..', 'install.ps1'), '-Target', instTarget, '-Pack', 'data', '-Mcp', 'preset:bi'], { encoding: 'utf8' });
+    const valInst = spawnSync(process.execPath, [join(scripts, 'validate-harness.mjs'), '--root', instTarget], { encoding: 'utf8' });
+    expect('install.ps1 -Pack data -Mcp preset:bi installs cleanly and passes validate-harness.mjs',
+      inst.status === 0 && valInst.status === 0 && valInst.stdout.includes('packs: data') && valInst.stdout.includes('Validator: PASS'),
+      `${inst.stderr}\n${valInst.stdout}`);
+  }
 } finally {
   for (const dir of made) rmSync(dir, { recursive: true, force: true });
 }

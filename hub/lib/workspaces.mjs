@@ -20,6 +20,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { syncAdapters } from './adapters.mjs';
+import { applyMcpPreset, togglePack } from './mcp.mjs';
 import { createRunner } from './runner.mjs';
 import { createStore, StoreError, TASK_ID_RE } from './store.mjs';
 
@@ -66,6 +67,16 @@ const HARNESS_GITIGNORE_ENTRIES = [
   '.specs/logs/',
   'prototypes/**/node_modules/',
   '.taste-skill/',
+  '.env',
+  '.env.*',
+  '!.env.example',
+  '.mcp.local.json',
+  'data/raw/',
+  'dados/',
+  '*.parquet',
+  '*.pkl',
+  '*.joblib',
+  '*.pbix',
 ];
 
 function writeFileAtomic(filePath, content) {
@@ -513,6 +524,13 @@ export function createWorkspaceManager(options = {}) {
       mkdirSync(dstClaude, { recursive: true });
     }
 
+    // 1b. Activate harness settings template (banking/data deny & ask guards)
+    const srcSettingsTpl = join(srcClaude, 'templates', 'settings.harness.json');
+    const dstSettings = join(dstClaude, 'settings.json');
+    if (existsSync(srcSettingsTpl) && !existsSync(dstSettings)) {
+      cpSync(srcSettingsTpl, dstSettings, { force: false });
+    }
+
     // 2. Copy AGENTS.md
     const srcAgents = join(resolvedPrimary, 'AGENTS.md');
     if (existsSync(srcAgents)) {
@@ -669,6 +687,25 @@ export function createWorkspaceManager(options = {}) {
       installedHarness = true;
     }
 
+    const installedPacks = [];
+    const requestedPacks = Array.isArray(createOptions?.packs) ? createOptions.packs : [];
+    for (const packId of requestedPacks) {
+      if (!packId) continue;
+      togglePack(targetPath, { id: String(packId), enabled: true, harnessRootDir: resolvedPrimary });
+      installedPacks.push(String(packId));
+    }
+
+    let appliedMcpPreset = null;
+    if (createOptions?.mcpPreset) {
+      applyMcpPreset(targetPath, {
+        presetId: String(createOptions.mcpPreset),
+        syncCursor: true,
+        harnessRootDir: resolvedPrimary,
+        skipCliCheck: true,
+      });
+      appliedMcpPreset = String(createOptions.mcpPreset);
+    }
+
     let workspace = inspectWorkspace(safeName, targetPath);
     let context = null;
 
@@ -683,6 +720,8 @@ export function createWorkspaceManager(options = {}) {
       context,
       installedHarness,
       initializedGit,
+      installedPacks,
+      ...(appliedMcpPreset ? { appliedMcpPreset } : {}),
       ...(gitWarning ? { gitWarning } : {}),
       ...(adaptersSync ? { adaptersSync } : {}),
     };

@@ -20,6 +20,7 @@ import {
   renderScheduleView,
   renderAgentsView,
   renderAdaptersView,
+  renderMcpView,
   renderCalendarView,
   renderCalendarEventModal,
   renderWorkspaceDropdownList,
@@ -47,6 +48,7 @@ const VIEW_TITLES = {
   schedule: 'Agenda Semanal',
   agents: 'Agentes & Incidentes',
   adapters: 'Hub Multi-AI',
+  mcp: 'MCPs & Packs',
   workspaces: 'Projetos',
   calendar: 'Calendário & Rotina',
 };
@@ -65,6 +67,8 @@ const state = {
   gates: [],
   incidents: { open: [], fixedCount: 0 },
   adapters: { inParityCount: 0, total: 4, platforms: [] },
+  mcp: { presets: [], servers: [], customServers: [], summary: { enabledCount: 0, totalCatalog: 0, readyCount: 0, warningCount: 0 } },
+  packs: { packs: [], summary: { total: 0, installedCount: 0 } },
   activeRuns: [],
   activity: [],
 };
@@ -221,6 +225,7 @@ const el = {
   navBadgeSchedule: document.getElementById('nav-badge-schedule'),
   navBadgeAgents: document.getElementById('nav-badge-agents'),
   navBadgeAdapters: document.getElementById('nav-badge-adapters'),
+  navBadgeMcp: document.getElementById('nav-badge-mcp'),
   navBadgeWorkspaces: document.getElementById('nav-badge-workspaces'),
   navBadgeCalendar: document.getElementById('nav-badge-calendar'),
   wsSwitcher: document.getElementById('ws-switcher'),
@@ -339,6 +344,13 @@ function updateChrome() {
   el.navBadgeAdapters.textContent = `${inParity}/${totalAdapters}`;
   el.navBadgeAdapters.className = `nav-badge mono ${inParity === totalAdapters ? 'is-pass' : 'is-warn'}`;
 
+  if (el.navBadgeMcp) {
+    const enabledMcps = state.mcp?.summary?.enabledCount ?? 0;
+    const warnMcps = state.mcp?.summary?.warningCount ?? 0;
+    el.navBadgeMcp.textContent = String(enabledMcps);
+    el.navBadgeMcp.className = `nav-badge mono ${warnMcps > 0 ? 'is-warn' : enabledMcps > 0 ? 'is-pass' : ''}`;
+  }
+
   const ghLen = ui.github.loaded ? String(ui.github.issues.length) : '—';
   el.navBadgeGithub.textContent = ghLen;
   el.topbarGhCount.textContent = ghLen;
@@ -415,6 +427,9 @@ function renderView() {
       break;
     case 'adapters':
       el.main.innerHTML = renderAdaptersView(state, ui);
+      break;
+    case 'mcp':
+      el.main.innerHTML = renderMcpView(state, ui);
       break;
     case 'workspaces':
       el.main.innerHTML = renderWorkspacesView(state, ui);
@@ -1615,6 +1630,64 @@ document.addEventListener('click', async (e) => {
         ui.workspacesSearch = '';
         renderView();
         break;
+      case 'toggle-mcp': {
+        const id = actionEl.getAttribute('data-mcp-id');
+        const enabled = actionEl.getAttribute('data-mcp-enabled') === 'true';
+        if (!id) break;
+        ui.mcpBusyId = `mcp:${id}`;
+        renderView();
+        try {
+          const res = await api.toggleMcp({ id, enabled, syncCursor: true });
+          if (res?.mcp) state.mcp = res.mcp;
+          showToast(enabled ? 'MCP ativado' : 'MCP desativado', `${id} atualizado em .mcp.json.`, { type: 'success' });
+          updateChrome();
+        } catch (err) {
+          showToast('Erro ao configurar MCP', err.message, { type: 'error', persistent: true });
+        } finally {
+          ui.mcpBusyId = null;
+          renderView();
+        }
+        break;
+      }
+      case 'apply-mcp-preset': {
+        const presetId = actionEl.getAttribute('data-preset-id');
+        const includeRecommendedPack = actionEl.getAttribute('data-with-pack') === 'true';
+        if (!presetId) break;
+        ui.mcpBusyId = `preset:${presetId}`;
+        renderView();
+        try {
+          const res = await api.applyMcpPreset({ presetId, includeRecommendedPack, syncCursor: true });
+          if (res?.mcp) state.mcp = res.mcp;
+          if (res?.packs) state.packs = res.packs;
+          showToast('Preset MCP aplicado', `Preset "${presetId}" salvo sem segredos em .mcp.json.`, { type: 'success' });
+          updateChrome();
+        } catch (err) {
+          showToast('Erro ao aplicar preset', err.message, { type: 'error', persistent: true });
+        } finally {
+          ui.mcpBusyId = null;
+          renderView();
+        }
+        break;
+      }
+      case 'toggle-pack': {
+        const id = actionEl.getAttribute('data-pack-id');
+        const enabled = actionEl.getAttribute('data-pack-enabled') === 'true';
+        if (!id) break;
+        ui.mcpBusyId = `pack:${id}`;
+        renderView();
+        try {
+          const res = await api.togglePack({ id, enabled });
+          if (res?.packs) state.packs = res.packs;
+          showToast(enabled ? 'Pack instalado' : 'Pack removido', `Pack "${id}" atualizado neste projeto.`, { type: 'success' });
+          updateChrome();
+        } catch (err) {
+          showToast('Erro no Skill Pack', err.message, { type: 'error', persistent: true });
+        } finally {
+          ui.mcpBusyId = null;
+          renderView();
+        }
+        break;
+      }
     }
     return;
   }
@@ -1955,6 +2028,8 @@ document.addEventListener('submit', async (e) => {
     const name = String(fd.get('name') || '').trim();
     const initGit = fd.get('initGit') === 'on';
     const installHarness = fd.get('installHarness') === 'on';
+    const installDataPack = fd.get('installDataPack') === 'on';
+    const applyDataMcpPreset = fd.get('applyDataMcpPreset') === 'on';
     const openAfterCreate = fd.get('openAfterCreate') === 'on';
     const errEl = document.getElementById('ws-new-error');
     const nameInput = document.getElementById('ws-new-name');
@@ -1990,6 +2065,8 @@ document.addEventListener('submit', async (e) => {
         name,
         initGit,
         installHarness,
+        packs: installDataPack ? ['data'] : [],
+        mcpPreset: applyDataMcpPreset ? 'data' : null,
         openAfterCreate,
       });
       closeModal();

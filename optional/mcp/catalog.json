@@ -1,0 +1,213 @@
+{
+  "version": 1,
+  "presets": [
+    {
+      "id": "data",
+      "name": "Ciência de Dados & BI",
+      "description": "Power BI Modeling, Microsoft Learn (DAX/Fabric), SQL Read-Only, DuckDB e Context7 (docs Python/ML)",
+      "servers": ["powerbi-modeling", "microsoft-learn", "postgres", "duckdb", "context7"],
+      "recommendedPack": "data"
+    },
+    {
+      "id": "bi",
+      "name": "Power BI & DAX",
+      "description": "Power BI Modeling MCP + documentação oficial Microsoft Learn",
+      "servers": ["powerbi-modeling", "microsoft-learn"],
+      "recommendedPack": "data"
+    },
+    {
+      "id": "automation",
+      "name": "Automação n8n & Supabase",
+      "description": "n8n workflows + Supabase read-only + GitHub",
+      "servers": ["n8n", "supabase", "github"]
+    },
+    {
+      "id": "design",
+      "name": "Design Figma & UI Gate",
+      "description": "Figma Dev Mode local + Playwright browser verification",
+      "servers": ["figma", "playwright"]
+    },
+    {
+      "id": "core",
+      "name": "Engenharia Core",
+      "description": "GitHub, Context7 (docs atualizadas) e Playwright",
+      "servers": ["github", "context7", "playwright"]
+    }
+  ],
+  "servers": [
+    {
+      "id": "powerbi-modeling",
+      "name": "Power BI Modeling",
+      "category": "BI & Dados",
+      "description": "Conecta ao Power BI Desktop ou Fabric para inspecionar tabelas, relacionamentos, medidas DAX, RLS e exportar TMDL.",
+      "transport": "stdio",
+      "readOnlyDefault": false,
+      "binary": "npx",
+      "requiredEnv": [],
+      "pairsWithSkill": "powerbi-modeling",
+      "securityNote": "Use apenas em modelos locais/dev ou com aprovação explícita antes de alterar modelos publicados.",
+      "config": {
+        "command": "npx",
+        "args": ["-y", "@microsoft/powerbi-modeling-mcp@latest"]
+      }
+    },
+    {
+      "id": "microsoft-learn",
+      "name": "Microsoft Learn Docs",
+      "category": "BI & Dados",
+      "description": "Documentação oficial da Microsoft (DAX, Power BI, Fabric, SQL Server, Azure) sem precisar de chave de API.",
+      "transport": "http",
+      "readOnlyDefault": true,
+      "binary": null,
+      "requiredEnv": [],
+      "pairsWithSkill": "powerbi-modeling",
+      "securityNote": "Somente leitura de documentação pública; não envia dados do projeto.",
+      "config": {
+        "type": "http",
+        "url": "https://learn.microsoft.com/api/mcp"
+      }
+    },
+    {
+      "id": "postgres",
+      "name": "SQL Read-Only (DBHub)",
+      "category": "BI & Dados",
+      "description": "Consultas SQL somente leitura em PostgreSQL, SQL Server, MySQL ou SQLite via DSN de variável de ambiente.",
+      "transport": "stdio",
+      "readOnlyDefault": true,
+      "binary": "npx",
+      "requiredEnv": ["DATABASE_READONLY_DSN"],
+      "pairsWithSkill": "sql-analytics",
+      "securityNote": "Sempre configure DATABASE_READONLY_DSN com role read-only e nunca use conta admin ou de produção irrestrita.",
+      "config": {
+        "command": "npx",
+        "args": ["-y", "@bytebase/dbhub@latest", "--readonly"],
+        "env": {
+          "DSN": "${DATABASE_READONLY_DSN}"
+        }
+      }
+    },
+    {
+      "id": "duckdb",
+      "name": "DuckDB Analytics",
+      "category": "BI & Dados",
+      "description": "Motor analítico local para consultar arquivos Parquet/CSV em SQL somente leitura sem carregar tudo na RAM.",
+      "transport": "stdio",
+      "readOnlyDefault": true,
+      "binary": "uvx",
+      "requiredEnv": [],
+      "pairsWithSkill": "pandas-data-wrangling",
+      "securityNote": "Executa em memória local (:memory:); nunca imprima linhas reais com PII/CPF no chat.",
+      "config": {
+        "command": "uvx",
+        "args": ["mcp-server-motherduck", "--db-path", ":memory:", "--read-only"]
+      }
+    },
+    {
+      "id": "supabase",
+      "name": "Supabase (Read-Only)",
+      "category": "Automação & Dados",
+      "description": "Inspeciona schemas, tabelas, migrações e logs do Supabase em modo --read-only por padrão.",
+      "transport": "stdio",
+      "readOnlyDefault": true,
+      "binary": "npx",
+      "requiredEnv": ["SUPABASE_ACCESS_TOKEN"],
+      "pairsWithSkill": "sql-analytics",
+      "securityNote": "Habilitado com --read-only por padrão; defina SUPABASE_ACCESS_TOKEN no ambiente, nunca no .mcp.json.",
+      "config": {
+        "command": "npx",
+        "args": ["-y", "@supabase/mcp-server-supabase@latest", "--read-only"],
+        "env": {
+          "SUPABASE_ACCESS_TOKEN": "${SUPABASE_ACCESS_TOKEN}"
+        }
+      }
+    },
+    {
+      "id": "n8n",
+      "name": "n8n Workflows",
+      "category": "Automação & Dados",
+      "description": "Cria, valida e inspeciona workflows de automação no n8n via API usando variáveis de ambiente.",
+      "transport": "stdio",
+      "readOnlyDefault": false,
+      "binary": "npx",
+      "requiredEnv": ["N8N_API_URL", "N8N_API_KEY"],
+      "pairsWithSkill": null,
+      "securityNote": "Disparar webhooks/workflows em produção é ação Level C — exige aprovação explícita.",
+      "config": {
+        "command": "npx",
+        "args": ["-y", "n8n-mcp"],
+        "env": {
+          "MCP_MODE": "stdio",
+          "N8N_API_URL": "${N8N_API_URL}",
+          "N8N_API_KEY": "${N8N_API_KEY}"
+        }
+      }
+    },
+    {
+      "id": "figma",
+      "name": "Figma Dev Mode",
+      "category": "Design & UI",
+      "description": "Lê nós, tokens e variáveis diretamente do Figma Desktop (Dev Mode MCP local em 127.0.0.1:3845).",
+      "transport": "http",
+      "readOnlyDefault": true,
+      "binary": null,
+      "requiredEnv": [],
+      "pairsWithSkill": "figma-implement-design",
+      "securityNote": "Conexão 100% local com o Figma Desktop aberto.",
+      "config": {
+        "type": "http",
+        "url": "http://127.0.0.1:3845/mcp"
+      }
+    },
+    {
+      "id": "playwright",
+      "name": "Playwright Browser",
+      "category": "Engenharia",
+      "description": "Automação real de browser para testar fluxos, inspecionar DOM/console e validar gates visuais de UI.",
+      "transport": "stdio",
+      "readOnlyDefault": false,
+      "binary": "npx",
+      "requiredEnv": [],
+      "pairsWithSkill": "playwright-skill",
+      "securityNote": "Use apenas contra ambientes locais ou homologação; nunca exponha sessões autenticadas de produção.",
+      "config": {
+        "command": "npx",
+        "args": ["-y", "@playwright/mcp@latest"]
+      }
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "category": "Engenharia",
+      "description": "Consulta issues, PRs, reviews e CI do GitHub usando GITHUB_PERSONAL_ACCESS_TOKEN do ambiente.",
+      "transport": "stdio",
+      "readOnlyDefault": false,
+      "binary": "npx",
+      "requiredEnv": ["GITHUB_PERSONAL_ACCESS_TOKEN"],
+      "pairsWithSkill": "gh-fix-ci",
+      "securityNote": "Use token com escopo mínimo; abrir/mergir PR continua exigindo aprovação Level C.",
+      "config": {
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-github"],
+        "env": {
+          "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_PERSONAL_ACCESS_TOKEN}"
+        }
+      }
+    },
+    {
+      "id": "context7",
+      "name": "Context7 Docs",
+      "category": "Engenharia",
+      "description": "Busca documentação atualizada e exata por versão (pandas, scikit-learn, FastAPI, LightGBM, SQLAlchemy, React).",
+      "transport": "stdio",
+      "readOnlyDefault": true,
+      "binary": "npx",
+      "requiredEnv": [],
+      "pairsWithSkill": null,
+      "securityNote": "Somente leitura de documentação técnica pública.",
+      "config": {
+        "command": "npx",
+        "args": ["-y", "@upstash/context7-mcp@latest"]
+      }
+    }
+  ]
+}

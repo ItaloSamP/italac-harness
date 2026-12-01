@@ -11,6 +11,13 @@ import { fileURLToPath } from 'node:url';
 import { getAdaptersStatus, syncAdapters } from './lib/adapters.mjs';
 import { createCalendarStore, validateEventId } from './lib/calendar.mjs';
 import { fetchAssignedIssues, mapIssueToTaskInput } from './lib/github.mjs';
+import {
+  applyMcpPreset,
+  getMcpState,
+  getPacksState,
+  toggleMcpServer,
+  togglePack,
+} from './lib/mcp.mjs';
 import { createSseHub } from './lib/sse.mjs';
 import { READ_ONLY_AGENTS, TYPES } from './lib/state-machine.mjs';
 import { StoreError, validateTaskId } from './lib/store.mjs';
@@ -22,6 +29,8 @@ const __dirname = dirname(__filename);
 const DEFAULT_PORT = 7331;
 const ALLOWED_HOST = '127.0.0.1';
 const ALLOWED_HOST_HEADER_RE = /^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/i;
+const ALLOWED_ORIGIN_RE = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/i;
+const MUTATING_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 const MAX_BODY_BYTES = 1024 * 1024; // 1 MB
 const GATE_NAME_RE = /^[a-zA-Z0-9._ -]{1,60}$/;
 
@@ -330,6 +339,8 @@ export function createServer(options = {}) {
     const allRuns = activeRunner.listRuns();
     const activeRuns = allRuns.filter((r) => r.status === 'running');
     const adapters = getAdaptersStatus(activePath, { skipCliCheck });
+    const mcp = getMcpState(activePath, { harnessRootDir: rootDir, skipCliCheck });
+    const packs = getPacksState(activePath, { harnessRootDir: rootDir });
     const config = {
       ...base.config,
       maxConcurrency: base.config.maxConcurrentRuns,
@@ -353,6 +364,8 @@ export function createServer(options = {}) {
       gates: base.gates,
       incidents: base.incidents,
       adapters,
+      mcp,
+      packs,
       activeRuns,
       runs: allRuns,
       activity: base.activity,
@@ -457,6 +470,26 @@ export function createServer(options = {}) {
     }
 
     const method = (req.method || 'GET').toUpperCase();
+    // 1b. CSRF protection on state-mutating API endpoints
+    if (MUTATING_METHODS.has(method)) {
+      const originHeader = req.headers?.origin;
+      if (originHeader && !ALLOWED_ORIGIN_RE.test(originHeader)) {
+        sendJson(res, 403, {
+          error: 'FORBIDDEN_ORIGIN',
+          message: 'Acesso negado: Origin fora de 127.0.0.1 ou localhost.',
+        });
+        return;
+      }
+      const contentType = String(req.headers?.['content-type'] || '').trim().toLowerCase();
+      const contentLength = Number(req.headers?.['content-length'] || 0);
+      if (contentType && !contentType.startsWith('application/json') && (contentLength > 0 || req.headers?.['transfer-encoding'])) {
+        sendJson(res, 415, {
+          error: 'UNSUPPORTED_MEDIA_TYPE',
+          message: 'Use Content-Type: application/json em requisições de escrita.',
+        });
+        return;
+      }
+    }
     const rawUrl = req.url || '/';
     const rawPathname = rawUrl.split('?')[0];
 
@@ -508,6 +541,8 @@ export function createServer(options = {}) {
           name: body.name,
           initGit: Boolean(body.initGit),
           installHarness: Boolean(body.installHarness),
+          packs: Array.isArray(body.packs) ? body.packs : [],
+          mcpPreset: body.mcpPreset ? String(body.mcpPreset) : null,
           openAfterCreate,
         });
 
@@ -1021,6 +1056,61 @@ export function createServer(options = {}) {
         }
 
         sendJson(res, 200, result);
+        return;
+      }
+
+      // ---- MCP Servers & Optional Skill Packs ----
+      if (method === 'GET' && pathname === '/api/mcp') {
+        const mcp = getMcpState(activeRootDir, { harnessRootDir: rootDir, skipCliCheck });
+        const packs = getPacksState(activeRootDir, { harnessRootDir: rootDir });
+        sendJson(res, 200, { ok: true, mcp, packs });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/mcp/toggle') {
+        const body = await readJsonBody(req);
+        const mcp = toggleMcpServer(activeRootDir, {
+          id: body.id,
+          enabled: Boolean(body.enabled),
+          syncCursor: body.syncCursor !== false,
+          harnessRootDir: rootDir,
+          skipCliCheck,
+        });
+        sse.broadcast('state:changed', { reason: 'mcp_updated', serverId: body.id });
+        sendJson(res, 200, { ok: true, mcp });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/mcp/preset') {
+        const body = await readJsonBody(req);
+        const result = applyMcpPreset(activeRootDir, {
+          presetId: body.presetId,
+          syncCursor: body.syncCursor !== false,
+          includeRecommendedPack: Boolean(body.includeRecommendedPack),
+          harnessRootDir: rootDir,
+          skipCliCheck,
+        });
+        const packs = getPacksState(activeRootDir, { harnessRootDir: rootDir });
+        sse.broadcast('state:changed', { reason: 'mcp_preset_applied', presetId: body.presetId });
+        sendJson(res, 200, { ok: true, ...result, packs });
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/api/packs') {
+        const packs = getPacksState(activeRootDir, { harnessRootDir: rootDir });
+        sendJson(res, 200, { ok: true, packs });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/packs/toggle') {
+        const body = await readJsonBody(req);
+        const packs = togglePack(activeRootDir, {
+          id: body.id,
+          enabled: Boolean(body.enabled),
+          harnessRootDir: rootDir,
+        });
+        sse.broadcast('state:changed', { reason: 'pack_updated', packId: body.id });
+        sendJson(res, 200, { ok: true, packs });
         return;
       }
 

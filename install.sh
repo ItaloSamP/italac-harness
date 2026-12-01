@@ -1,11 +1,25 @@
 #!/usr/bin/env bash
 # Installs (or updates) the agent harness into a project.
-#   ./install.sh <target-dir> [--force]
+#   ./install.sh <target-dir> [--force] [--pack <name>]... [--mcp <id|preset:name>]...
 set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TARGET="${1:?usage: ./install.sh <target-dir> [--force]}"
-FORCE="${2:-}"
+TARGET="${1:?usage: ./install.sh <target-dir> [--force] [--pack <name>]... [--mcp <id|preset:name>]...}"
+shift
+FORCE=""
+PACKS=()
+MCPS=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --force) FORCE="--force" ;;
+    --pack) PACKS+=("${2:?--pack needs a name}"); shift ;;
+    --pack=*) PACKS+=("${1#--pack=}") ;;
+    --mcp) MCPS+=("${2:?--mcp needs an id or preset:name}"); shift ;;
+    --mcp=*) MCPS+=("${1#--mcp=}") ;;
+    *) echo "unknown argument: $1" >&2; exit 1 ;;
+  esac
+  shift
+done
 
 mkdir -p "$TARGET"
 DST="$(cd "$TARGET" && pwd)"
@@ -25,6 +39,45 @@ for dir in rules agents skills templates hooks; do
   mkdir -p "$DST/.claude/$dir"
   cp -R "$SRC/.claude/$dir/." "$DST/.claude/$dir/"
 done
+
+# Optional packs: the ones asked for plus the ones already installed (refreshed on every run).
+if [[ -d "$DST/.claude/packs" ]]; then
+  for f in "$DST/.claude/packs/"*.json; do [[ -e "$f" ]] && PACKS+=("$(basename "$f" .json)"); done
+fi
+if [[ ${#PACKS[@]} -gt 0 ]]; then
+  SPLIT_PACKS=()
+  for raw in "${PACKS[@]}"; do
+    IFS=',' read -ra items <<< "$raw"
+    for item in "${items[@]}"; do
+      [[ -n "$item" ]] && SPLIT_PACKS+=("$item")
+    done
+  done
+  while IFS= read -r p; do
+    [[ -z "$p" ]] && continue
+    [[ "$p" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "Invalid pack name '$p'." >&2; exit 1; }
+    [[ -f "$SRC/optional/packs/$p/pack.json" ]] || { echo "Unknown pack '$p' (no optional/packs/$p/pack.json)." >&2; exit 1; }
+    mkdir -p "$DST/.claude/packs"
+    cp -R "$SRC/optional/packs/$p/skills/." "$DST/.claude/skills/"
+    cp "$SRC/optional/packs/$p/pack.json" "$DST/.claude/packs/$p.json"
+    echo "pack     $p"
+  done < <(printf '%s\n' "${SPLIT_PACKS[@]}" | sort -u)
+fi
+
+# Optional MCP servers or presets (e.g. --mcp powerbi-modeling --mcp preset:data)
+if [[ ${#MCPS[@]} -gt 0 ]]; then
+  command -v node >/dev/null || { echo "--mcp requires node on PATH." >&2; exit 1; }
+  for raw in "${MCPS[@]}"; do
+    IFS=',' read -ra items <<< "$raw"
+    for m in "${items[@]}"; do
+      [[ -z "$m" ]] && continue
+      if [[ "$m" == preset:* ]]; then
+        node "$SRC/scripts/mcp.mjs" preset "${m#preset:}" --root "$DST"
+      else
+        node "$SRC/scripts/mcp.mjs" enable "$m" --root "$DST"
+      fi
+    done
+  done
+fi
 
 mkdir -p "$DST/scripts"
 for s in validate-harness.mjs validate-task.mjs incident.mjs task-diff.mjs gate.mjs; do cp "$SRC/scripts/$s" "$DST/scripts/$s"; done
@@ -81,7 +134,7 @@ fi
 mkdir -p "$DST/.specs/tasks" "$DST/.specs/docs" "$DST/.specs/logs"
 
 touch "$DST/.gitignore"
-for line in ".specs/logs/" "prototypes/**/node_modules/" ".taste-skill/"; do
+for line in ".specs/logs/" "prototypes/**/node_modules/" ".taste-skill/" ".env" ".env.*" "!.env.example" ".mcp.local.json" "data/raw/" "dados/" "*.parquet" "*.pkl" "*.joblib" "*.pbix"; do
   grep -qxF "$line" "$DST/.gitignore" || echo "$line" >> "$DST/.gitignore"
 done
 

@@ -5,10 +5,14 @@
 .EXAMPLE
   ./install.ps1 -Target C:\dev\my-app
   ./install.ps1 -Target C:\dev\my-app -Force     # also overwrite CLAUDE.md / AGENTS.md / settings.json
+  ./install.ps1 -Target C:\dev\my-app -Pack data # also install an optional pack (optional/packs/<name>)
+  ./install.ps1 -Target C:\dev\my-app -Pack data -Mcp preset:data # install data pack + Data/BI MCPs
 #>
 param(
   [Parameter(Mandatory = $true)][string]$Target,
-  [switch]$Force
+  [switch]$Force,
+  [string[]]$Pack = @(),
+  [string[]]$Mcp = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,6 +35,35 @@ foreach ($dir in 'rules', 'agents', 'skills', 'templates', 'hooks') {
   $to = Join-Path $dst ".claude\$dir"
   New-Item -ItemType Directory -Force $to | Out-Null
   Copy-Item -Path (Join-Path $src ".claude\$dir\*") -Destination $to -Recurse -Force
+}
+
+# Optional packs: the ones asked for plus the ones already installed (refreshed on every run).
+$packsTo = Join-Path $dst '.claude\packs'
+$packs = @($Pack | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+if (Test-Path $packsTo) { $packs += Get-ChildItem $packsTo -Filter '*.json' | ForEach-Object { $_.BaseName } }
+foreach ($p in ($packs | Select-Object -Unique)) {
+  if ($p -notmatch '^[a-z0-9][a-z0-9_-]*$') { throw "Invalid pack name '$p'." }
+  $from = Join-Path $src "optional\packs\$p"
+  if (-not (Test-Path (Join-Path $from 'pack.json'))) { throw "Unknown pack '$p' (no optional/packs/$p/pack.json)." }
+  New-Item -ItemType Directory -Force $packsTo | Out-Null
+  Copy-Item -Path (Join-Path $from 'skills\*') -Destination (Join-Path $dst '.claude\skills') -Recurse -Force
+  Copy-Item (Join-Path $from 'pack.json') (Join-Path $packsTo "$p.json") -Force
+  Write-Host "pack     $p"
+}
+
+# Optional MCP servers or presets (e.g. -Mcp powerbi-modeling,supabase or -Mcp preset:data)
+$mcps = @($Mcp | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+if ($mcps.Count -gt 0) {
+  if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw '-Mcp requires node on PATH.' }
+  foreach ($m in ($mcps | Select-Object -Unique)) {
+    if ($m -like 'preset:*') {
+      $preset = $m.Substring(7)
+      & node (Join-Path $src 'scripts\mcp.mjs') preset $preset --root $dst
+    } else {
+      & node (Join-Path $src 'scripts\mcp.mjs') enable $m --root $dst
+    }
+    if ($LASTEXITCODE -ne 0) { throw "Failed to configure MCP '$m'." }
+  }
 }
 
 New-Item -ItemType Directory -Force (Join-Path $dst 'scripts') | Out-Null
@@ -96,7 +129,7 @@ foreach ($dir in '.specs\tasks', '.specs\docs', '.specs\logs') {
 }
 
 $gi = Join-Path $dst '.gitignore'
-$ignore = '.specs/logs/', 'prototypes/**/node_modules/', '.taste-skill/'
+$ignore = '.specs/logs/', 'prototypes/**/node_modules/', '.taste-skill/', '.env', '.env.*', '!.env.example', '.mcp.local.json', 'data/raw/', 'dados/', '*.parquet', '*.pkl', '*.joblib', '*.pbix'
 $current = if (Test-Path $gi) { Get-Content $gi } else { @() }
 foreach ($line in $ignore) { if ($current -notcontains $line) { Add-Content -Path $gi -Value $line -Encoding utf8 } }
 

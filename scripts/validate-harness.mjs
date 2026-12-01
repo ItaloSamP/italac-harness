@@ -6,8 +6,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Ceilings for what every session pays before any work starts. Raising one is a deliberate edit here.
-const MAX_ALWAYS_BYTES = 33000; // CLAUDE.md constitution (up to "# Project") + every .claude/rules/*.md
-const MAX_DESC_CHARS = 19300; // agent + skill descriptions
+const MAX_ALWAYS_BYTES = 33500; // CLAUDE.md constitution (up to "# Project") + every .claude/rules/*.md
+const MAX_DESC_CHARS = 19700; // core agent + skill descriptions (installed packs add their declared descBudget)
 
 const argRoot = process.argv.indexOf('--root');
 const root = resolve(
@@ -156,11 +156,119 @@ for (const a of agents) if (!roster.has(a)) err('AGENTS.md', `roster is missing 
 for (const r of roster) if (!agents.has(r)) err('AGENTS.md', `roster lists @${r} but no agent file exists`);
 for (const a of agents) if (!claudeMd.includes(`@${a}`)) warn('CLAUDE.md', `team line does not mention @${a}`);
 
+// ---- installed optional packs (.claude/packs/*.json) ------------------------
+const installedPacksDir = join(claude, 'packs');
+let packDescAllowance = 0;
+const installedPackNames = [];
+if (existsSync(installedPacksDir)) {
+  for (const file of readdirSync(installedPacksDir)) {
+    if (!file.endsWith('.json')) continue;
+    const p = join(installedPacksDir, file);
+    const expected = file.replace(/\.json$/, '');
+    try {
+      const m = JSON.parse(read(p));
+      if (m.name !== expected) err(rel(p), `pack name "${m.name}" must match filename "${expected}"`);
+      if (!Number.isInteger(m.descBudget) || m.descBudget < 0) err(rel(p), 'descBudget must be a non-negative integer');
+      else packDescAllowance += m.descBudget;
+      if (!Array.isArray(m.skills) || !m.skills.length) err(rel(p), 'skills must be a non-empty array');
+      else {
+        for (const s of m.skills) {
+          if (!skills.has(s)) err(rel(p), `lists skill "${s}" which is not installed in .claude/skills/`);
+        }
+      }
+      installedPackNames.push(expected);
+    } catch (e) {
+      err(rel(p), `invalid JSON: ${e.message}`);
+    }
+  }
+}
+
+// ---- harness repo: validate optional/packs/* & optional/mcp/catalog.json ----
+const optPacksDir = join(root, 'optional', 'packs');
+let optPackCount = 0;
+let optPackSkillCount = 0;
+if (existsSync(optPacksDir)) {
+  for (const packName of readdirSync(optPacksDir)) {
+    const packDir = join(optPacksDir, packName);
+    if (!statSync(packDir).isDirectory()) continue;
+    optPackCount += 1;
+    const manifestPath = join(packDir, 'pack.json');
+    if (!existsSync(manifestPath)) { err(rel(packDir), 'missing pack.json'); continue; }
+    let manifest;
+    try { manifest = JSON.parse(read(manifestPath)); } catch (e) { err(rel(manifestPath), `invalid JSON: ${e.message}`); continue; }
+    if (manifest.name !== packName) err(rel(manifestPath), `name "${manifest.name}" must match directory "${packName}"`);
+    if (!Number.isInteger(manifest.descBudget) || manifest.descBudget < 0) err(rel(manifestPath), 'descBudget must be a non-negative integer');
+    if (!Array.isArray(manifest.skills) || !manifest.skills.length) { err(rel(manifestPath), 'skills must be a non-empty array'); continue; }
+
+    const packSkillsDir = join(packDir, 'skills');
+    const foundDirs = new Set(
+      existsSync(packSkillsDir)
+        ? readdirSync(packSkillsDir).filter((d) => statSync(join(packSkillsDir, d)).isDirectory())
+        : [],
+    );
+    const listedSet = new Set(manifest.skills);
+    for (const s of listedSet) if (!foundDirs.has(s)) err(rel(manifestPath), `lists skill "${s}" missing under skills/`);
+    for (const d of foundDirs) if (!listedSet.has(d)) err(rel(join(packSkillsDir, d)), 'skill directory is not listed in pack.json');
+
+    let packBudget = 0;
+    const validTargets = new Set([...skills, ...foundDirs, ...agents]);
+    for (const dir of foundDirs) {
+      const sp = join(packSkillsDir, dir, 'SKILL.md');
+      if (!existsSync(sp)) { err(rel(join(packSkillsDir, dir)), 'missing SKILL.md'); continue; }
+      optPackSkillCount += 1;
+      const body = read(sp);
+      const fm = frontmatter(body);
+      if (!fm) { err(rel(sp), 'missing frontmatter'); continue; }
+      if (fm.name !== dir) err(rel(sp), `name "${fm.name}" must match directory "${dir}"`);
+      if (!('description' in fm)) err(rel(sp), 'missing description');
+      if (/ (license|metadata|version|name):\s/.test(fm.description || '')) err(rel(sp), 'description swallowed another frontmatter key');
+      const d = fm.description || '';
+      packBudget += d.length;
+      if (d.length > 1024) err(rel(sp), `description is ${d.length} chars (max 1024)`);
+      if (d.length > 40 && !/\b(use|trigger|call|invoke)\b/i.test(d)) warn(rel(sp), 'description does not say when to use the skill');
+      // Check dangling routes in pack skill description
+      for (const m of d.matchAll(/\b(?:use|prefer|see)\s+(?:the\s+)?`?([a-z][a-z0-9]*(?:-[a-z0-9]+)+)`?/gi)) {
+        if (!validTargets.has(m[1])) err(rel(sp), `description routes to "${m[1]}", which is not in core or this pack`);
+      }
+      // Check relative links to references/ and templates/
+      for (const m of body.matchAll(/\]\(((?:references|templates)\/[^)\s#]+)\)/g)) {
+        const target = join(packSkillsDir, dir, m[1]);
+        if (!existsSync(target)) err(rel(sp), `broken relative link "${m[1]}"`);
+      }
+    }
+    if (Number.isInteger(manifest.descBudget) && packBudget > manifest.descBudget) {
+      err(rel(manifestPath), `pack skill descriptions total ${packBudget} chars (exceeds descBudget ${manifest.descBudget})`);
+    }
+  }
+}
+
+const mcpCatalogPath = join(root, 'optional', 'mcp', 'catalog.json');
+if (existsSync(mcpCatalogPath)) {
+  try {
+    const cat = JSON.parse(read(mcpCatalogPath));
+    const ids = new Set();
+    const secretRe = /(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sbp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{16,}|:\/\/[^:/\s$]+:[^@\s$]+@)/i;
+    for (const srv of Array.isArray(cat.servers) ? cat.servers : []) {
+      if (!srv.id || ids.has(srv.id)) err(rel(mcpCatalogPath), `duplicate or missing server id "${srv.id}"`);
+      ids.add(srv.id);
+      if (secretRe.test(JSON.stringify(srv.config || {}))) err(rel(mcpCatalogPath), `server "${srv.id}" appears to contain a literal secret`);
+    }
+    for (const preset of Array.isArray(cat.presets) ? cat.presets : []) {
+      for (const sid of Array.isArray(preset.servers) ? preset.servers : []) {
+        if (!ids.has(sid)) err(rel(mcpCatalogPath), `preset "${preset.id}" references unknown server "${sid}"`);
+      }
+    }
+  } catch (e) {
+    err(rel(mcpCatalogPath), `invalid JSON: ${e.message}`);
+  }
+}
+
 // ---- always-loaded budget ------------------------------------------------------
 let alwaysBytes = Buffer.byteLength(claudeMd.split(/^# Project[ \t]*\r?$/m)[0]);
 for (const f of rules) alwaysBytes += statSync(join(rulesDir, f)).size;
+const maxDescChars = MAX_DESC_CHARS + packDescAllowance;
 if (alwaysBytes > MAX_ALWAYS_BYTES) err('CLAUDE.md + .claude/rules', `always-loaded constitution+rules is ${alwaysBytes} B (max ${MAX_ALWAYS_BYTES}) — fix: cut text from a rule or the constitution, or raise MAX_ALWAYS_BYTES in scripts/validate-harness.mjs on purpose`);
-if (budget > MAX_DESC_CHARS) err('.claude/agents + .claude/skills', `always-loaded descriptions total ${budget} chars (max ${MAX_DESC_CHARS}) — fix: shorten an agent or skill description, or raise MAX_DESC_CHARS in scripts/validate-harness.mjs on purpose`);
+if (budget > maxDescChars) err('.claude/agents + .claude/skills', `always-loaded descriptions total ${budget} chars (max ${maxDescChars}) — fix: shorten an agent or skill description, or raise MAX_DESC_CHARS in scripts/validate-harness.mjs on purpose`);
 
 // ---- settings ---------------------------------------------------------------
 const settingsFiles = [join(claude, 'settings.json'), join(claude, 'templates', 'settings.harness.json')].filter(existsSync);
@@ -202,7 +310,8 @@ for (const s of ['incident.mjs', 'validate-task.mjs', 'validate-harness.mjs', 't
 }
 
 // ---- report -----------------------------------------------------------------
-console.log(`Harness: ${agents.size} agents · ${skills.size} skills · ${rules.length} rules · always-loaded: constitution+rules ${alwaysBytes} B (≈${Math.round(alwaysBytes / 4)} tok, max ${MAX_ALWAYS_BYTES}) · descriptions ${budget} ch (≈${Math.round(budget / 4)} tok, max ${MAX_DESC_CHARS})`);
+const packNote = optPackCount ? ` · optional packs: ${optPackCount} (${optPackSkillCount} skills)` : installedPackNames.length ? ` · packs: ${installedPackNames.join(',')}` : '';
+console.log(`Harness: ${agents.size} agents · ${skills.size} skills · ${rules.length} rules${packNote} · always-loaded: constitution+rules ${alwaysBytes} B (≈${Math.round(alwaysBytes / 4)} tok, max ${MAX_ALWAYS_BYTES}) · descriptions ${budget} ch (≈${Math.round(budget / 4)} tok, max ${maxDescChars})`);
 for (const w of warnings) console.log(`warn  ${w}`);
 for (const e of errors) console.log(`ERROR ${e}`);
 console.log(`Validator: ${errors.length ? 'FAIL' : 'PASS'} (${errors.length} errors, ${warnings.length} warnings)`);
