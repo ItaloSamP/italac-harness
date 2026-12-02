@@ -45,6 +45,7 @@ Kind: cli-lib
 |------|---------|----------|
 | harness | `node scripts/validate-harness.mjs` | exit0 |
 | selftest | `node evals/scripts/selftest.mjs` | exit0 |
+| hub | `node --test hub/tests/*.test.mjs` | exit0 |
 
 | Surface | Proves it | Command or step |
 |---------|-----------|-----------------|

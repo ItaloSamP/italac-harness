@@ -5044,12 +5044,35 @@ a:hover {
 }
 
 /* ---- MCPs & Skill Packs View ---- */
+.view-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.view-title {
+  margin: 0 0 4px;
+  font-size: var(--text-lg);
+  color: var(--text-primary);
+}
+.view-subtitle {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+.view-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .mcp-security-banner {
   margin-bottom: 18px;
   padding: 12px 14px;
-  border-radius: var(--radius-md, 10px);
-  border: 1px solid var(--border-subtle, rgba(255,255,255,0.12));
-  background: var(--surface-2, rgba(255,255,255,0.03));
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
   font-size: 0.86rem;
   line-height: 1.45;
 }
@@ -5071,7 +5094,7 @@ a:hover {
 .mcp-packs-grid,
 .mcp-servers-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
   gap: 12px;
 }
 .mcp-presets-row {
@@ -5089,7 +5112,7 @@ a:hover {
 }
 .mcp-pack-card.is-enabled,
 .mcp-server-card.is-enabled {
-  border-color: var(--accent, #6366f1);
+  border-color: var(--accent-solid);
 }
 .mcp-card-top {
   display: flex;
@@ -5135,8 +5158,8 @@ a:hover {
   font-size: 0.74rem;
   padding: 2px 7px;
   border-radius: 999px;
-  border: 1px solid var(--border-subtle, rgba(255,255,255,0.12));
-  background: var(--surface-2, rgba(255,255,255,0.03));
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
 }
 .mcp-cat-group {
   margin-bottom: 16px;
@@ -5151,14 +5174,14 @@ a:hover {
 .mcp-sec-note {
   font-size: 0.78rem;
   opacity: 0.75;
-  border-left: 2px solid var(--border-subtle, rgba(255,255,255,0.2));
+  border-left: 2px solid var(--border-default);
   padding-left: 8px;
 }
 .mcp-env-box {
   font-size: 0.78rem;
   padding: 8px 10px;
   border-radius: 6px;
-  background: var(--surface-2, rgba(255,255,255,0.04));
+  background: var(--bg-elevated);
   display: flex;
   flex-direction: column;
   gap: 4px;
