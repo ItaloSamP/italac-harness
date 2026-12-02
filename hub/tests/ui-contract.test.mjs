@@ -22,8 +22,9 @@ test('every var(--token) used in styles.css is defined', () => {
 
 test('every static class="..." in web templates has a CSS rule', () => {
   const used = new Set();
-  for (const m of js.matchAll(/class="([^"$]+)"/g)) {
-    for (const c of m[1].split(/\s+/)) if (/^[a-z][\w-]*$/i.test(c)) used.add(c);
+  // Interpolations (`${...}`) are stripped so the static parts of dynamic class lists are still checked.
+  for (const m of js.matchAll(/class="([^"]+)"/g)) {
+    for (const c of m[1].replace(/\$\{[^}]*\}/g, ' ').split(/\s+/)) if (/^[a-z][\w-]*$/i.test(c)) used.add(c);
   }
   const missing = [...used].filter(
     (c) => !KNOWN_UNSTYLED.has(c) && !new RegExp(`\.${c}(?![\w-])`).test(css),
