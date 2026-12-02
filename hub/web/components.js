@@ -389,7 +389,6 @@ export function renderMissionControl(state, ui) {
   const activeRuns = state.activeRuns || [];
   const gates = state.gates || [];
   const incidents = state.incidents || { open: [], fixedCount: 0 };
-  const adapters = state.adapters || { inParityCount: 0, total: 4, platforms: [] };
   const activity = state.activity || [];
 
   const inProgressCount = tasks.filter((t) => t.status === 'IN_PROGRESS').length;
@@ -469,9 +468,6 @@ export function renderMissionControl(state, ui) {
           <button type="button" class="btn btn-secondary btn-sm" data-action="run-gates" ${ui.runningGate || ui.disconnected ? 'disabled' : ''}>
             ${icon(ui.runningGate ? 'spinner' : 'play', 14, ui.runningGate ? 'spin' : '')} Rodar Gate
           </button>
-          <button type="button" class="btn btn-secondary btn-sm" data-action="sync-all-adapters" ${ui.syncingAdapters || ui.disconnected ? 'disabled' : ''}>
-            ${icon(ui.syncingAdapters ? 'spinner' : 'refresh', 14, ui.syncingAdapters ? 'spin' : '')} Sincronizar Multi-AI
-          </button>
         </div>
       </div>
 
@@ -505,12 +501,6 @@ export function renderMissionControl(state, ui) {
           <div class="kpi-label"><span>Progresso de ACs</span><span class="mono">${acPct}%</span></div>
           <div class="kpi-value">${acDone}<span style="font-size:var(--text-md);color:var(--text-muted)">/${acTotal}</span></div>
           <div class="progress-track"><div class="progress-fill" style="width:${acPct}%"></div></div>
-        </button>
-
-        <button type="button" class="kpi-card" data-nav-jump="adapters">
-          <div class="kpi-label"><span>Paridade Multi-AI</span>${icon('cpu', 14)}</div>
-          <div class="kpi-value ${adapters.inParityCount === adapters.total ? 'is-pass' : 'is-warn'}">${adapters.inParityCount}/${adapters.total}</div>
-          <div class="kpi-sub">${adapters.inParityCount === adapters.total ? 'Todas sincronizadas' : 'Drift detectado'}</div>
         </button>
       </div>
 
@@ -1242,6 +1232,14 @@ export function renderKanban(state, ui) {
    View 3: GitHub Inbox (Full View & Side Drawer)
    ========================================================================== */
 
+function ghIsPr(iss) {
+  return iss.kind === 'pr_review' || Boolean(iss.pull_request) || Boolean(iss.isPullRequest);
+}
+
+function ghLabelName(l) {
+  return typeof l === 'string' ? l : l?.name || '';
+}
+
 export function renderGithubInbox(state, ui, { isDrawer = false } = {}) {
   const gh = ui.github || { loading: false, mode: 'demo', issues: [], error: null, hint: '' };
   const importedNums = new Set(
@@ -1254,17 +1252,16 @@ export function renderGithubInbox(state, ui, { isDrawer = false } = {}) {
   const kindFilter = ui.ghFilterKind || 'all';
 
   const issues = (gh.issues || []).filter((iss) => {
-    const isPr = iss.kind === 'pr_review' || Boolean(iss.pull_request) || Boolean(iss.isPullRequest);
+    const isPr = ghIsPr(iss);
     if (kindFilter === 'issue' && isPr) return false;
     if (kindFilter === 'pr_review' && !isPr) return false;
     if (search) {
-      const hay = `#${iss.number} ${iss.title} ${iss.repo || ''} ${(iss.labels || []).join(' ')}`.toLowerCase();
+      const hay = `#${iss.number} ${iss.title} ${iss.repo || ''} ${(iss.labels || []).map(ghLabelName).join(' ')}`.toLowerCase();
       if (!hay.includes(search)) return false;
     }
     return true;
   });
 
-  const selected = issues.find((i) => `${i.repo}#${i.number}` === ui.ghSelectedKey) || issues[0] || null;
   const writeDisabled = ui.disconnected ? 'disabled' : '';
 
   const demoBanner =
@@ -1310,7 +1307,7 @@ export function renderGithubInbox(state, ui, { isDrawer = false } = {}) {
   `;
 
   const listHtml = gh.loading
-    ? `<div class="skeleton-page"><div class="skeleton-box" style="height:82px;"></div><div class="skeleton-box" style="height:82px;"></div><div class="skeleton-box" style="height:82px;"></div></div>`
+    ? `<div class="skeleton-page"><div class="skeleton-box" style="height:64px;"></div><div class="skeleton-box" style="height:64px;"></div><div class="skeleton-box" style="height:64px;"></div></div>`
     : gh.error
     ? `<div class="error-box"><strong>Erro ao consultar GitHub</strong><span>${escapeHtml(gh.error)}</span><div><button type="button" class="btn btn-secondary btn-sm" data-action="refresh-github">Tentar novamente</button></div></div>`
     : issues.length === 0
@@ -1323,44 +1320,31 @@ export function renderGithubInbox(state, ui, { isDrawer = false } = {}) {
         ${issues
           .map((iss) => {
             const key = `${iss.repo || ''}#${iss.number}`;
-            const isPr = iss.kind === 'pr_review' || Boolean(iss.pull_request) || Boolean(iss.isPullRequest);
+            const isPr = ghIsPr(iss);
             const already = importedNums.has(key);
-            const isSel = !isDrawer && selected && `${selected.repo || ''}#${selected.number}` === key;
-            const labels = (iss.labels || []).slice(0, 3);
+            const labels = (iss.labels || []).map(ghLabelName).filter(Boolean).slice(0, 3);
+            const safeUrl = safeHttpUrl(iss.url);
             return `
-            <article class="gh-item ${isSel ? 'is-selected' : ''}" data-gh-select="${escapeHtml(key)}" draggable="${!already && !ui.disconnected ? 'true' : 'false'}" data-gh-drag="${escapeHtml(key)}">
-              <div class="gh-item-header">
-                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                  ${isPr ? `<span class="badge badge-info">${icon('git-pr', 11)} PR p/ Review</span>` : `<span class="badge badge-neutral">Issue</span>`}
-                  <span class="mono" style="font-size:12px;color:var(--text-muted)">#${escapeHtml(iss.number)}</span>
-                  ${iss.repo ? `<span class="mono" style="font-size:11px;color:var(--text-muted)">${escapeHtml(iss.repo)}</span>` : ''}
+            <article class="gh-item" data-gh-select="${escapeHtml(key)}" draggable="${!already && !ui.disconnected ? 'true' : 'false'}" data-gh-drag="${escapeHtml(key)}">
+              <div class="gh-item-main">
+                <div class="gh-item-meta">
+                  ${isPr ? `<span class="badge badge-info">${icon('git-pr', 11)} PR</span>` : `<span class="badge badge-neutral">Issue</span>`}
+                  <span class="mono">#${escapeHtml(iss.number)}</span>
+                  ${iss.repo ? `<span class="mono gh-item-repo">${escapeHtml(iss.repo)}</span>` : ''}
                   ${iss.demo ? `<span class="badge badge-warn">Demo</span>` : ''}
+                  ${iss.updatedAt ? `<span class="gh-item-time">${formatRelativeTime(iss.updatedAt)}</span>` : ''}
                 </div>
-                ${iss.updatedAt ? `<span style="font-size:11px;color:var(--text-muted)">${formatRelativeTime(iss.updatedAt)}</span>` : ''}
+                <div class="gh-item-title">${escapeHtml(iss.title)}</div>
+                ${labels.length > 0 ? `<div class="gh-item-labels">${labels.map((l) => `<span class="badge badge-neutral">${escapeHtml(l)}</span>`).join('')}</div>` : ''}
               </div>
-              <div class="gh-item-title">${escapeHtml(iss.title)}</div>
-              ${
-                labels.length > 0
-                  ? `<div style="display:flex;gap:5px;flex-wrap:wrap;">${labels.map((l) => `<span class="badge badge-neutral">${escapeHtml(typeof l === 'string' ? l : l.name)}</span>`).join('')}</div>`
-                  : ''
-              }
               <div class="gh-item-actions">
                 ${
                   already
                     ? `<span class="badge badge-pass">${icon('check-circle', 11)} Importada</span>`
-                    : `<button type="button" class="btn btn-secondary btn-sm" data-action="gh-import" data-gh-key="${escapeHtml(key)}" data-auto-run="false" ${writeDisabled}>
-                        ${icon('plus', 12)} Importar p/ Planejamento
-                      </button>
-                      <button type="button" class="btn btn-primary btn-sm" data-action="gh-import" data-gh-key="${escapeHtml(key)}" data-auto-run="true" ${writeDisabled}>
-                        ${icon('play', 12)} Importar e Executar
-                      </button>`
+                    : `<button type="button" class="btn btn-secondary btn-sm" data-action="gh-import" data-gh-key="${escapeHtml(key)}" data-auto-run="false" ${writeDisabled}>${icon('plus', 12)} Importar</button>`
                 }
-                ${(() => {
-                  const safeUrl = safeHttpUrl(iss.url);
-                  return safeUrl
-                    ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm" style="margin-left:auto;">${icon('external-link', 12)} GitHub</a>`
-                    : '';
-                })()}
+                <button type="button" class="btn btn-ghost btn-sm" data-action="open-gh-preview" data-gh-key="${escapeHtml(key)}">Prévia</button>
+                ${safeUrl ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-icon btn-sm" aria-label="Abrir no GitHub" title="Abrir no GitHub">${icon('external-link', 13)}</a>` : ''}
               </div>
             </article>`;
           })
@@ -1385,33 +1369,70 @@ export function renderGithubInbox(state, ui, { isDrawer = false } = {}) {
   }
 
   return `
-    <div>
+    <div class="gh-stack">
       ${demoBanner}
-      <div class="gh-layout">
-        <div>
-          ${filtersBar}
-          ${listHtml}
+      ${filtersBar}
+      ${listHtml}
+    </div>
+  `;
+}
+
+/* Shared navigation for detail modals: back link + prev/next within the list the modal was opened from. */
+export function modalBackLink(nav) {
+  if (!nav?.backLabel) return '';
+  return `<button type="button" class="btn btn-ghost btn-sm modal-back" data-action="modal-back">${icon('chevron-left', 13)} ${escapeHtml(nav.backLabel)}</button>`;
+}
+
+export function modalNavTools(nav) {
+  if (!nav || nav.total < 2) return '';
+  return `
+    <div class="modal-header-tools" role="group" aria-label="Navegar entre itens">
+      <button type="button" class="btn btn-ghost btn-icon btn-sm" data-action="modal-prev" aria-label="Anterior" title="Anterior (←)" ${nav.pos <= 1 ? 'disabled' : ''}>${icon('chevron-left', 15)}</button>
+      <span class="modal-nav-pos mono tabular">${nav.pos}/${nav.total}</span>
+      <button type="button" class="btn btn-ghost btn-icon btn-sm" data-action="modal-next" aria-label="Próximo" title="Próximo (→)" ${nav.pos >= nav.total ? 'disabled' : ''}>${icon('chevron-right', 15)}</button>
+    </div>`;
+}
+
+export function renderGithubPreviewModal(iss, { imported = false, disabled = false, nav = null } = {}) {
+  if (!iss) return '';
+  const key = `${iss.repo || ''}#${iss.number}`;
+  const labels = (iss.labels || []).map(ghLabelName).filter(Boolean);
+  const safeUrl = safeHttpUrl(iss.url);
+  return `
+    <div class="modal modal-wide" role="dialog" aria-label="Prévia da issue">
+      <div class="modal-header">
+        <div class="modal-heading">
+          <div class="gh-item-meta">
+            ${ghIsPr(iss) ? `<span class="badge badge-info">${icon('git-pr', 11)} PR aguardando review</span>` : `<span class="badge badge-neutral">Issue</span>`}
+            <span class="mono">#${escapeHtml(iss.number)}</span>
+            ${iss.repo ? `<span class="mono gh-item-repo">${escapeHtml(iss.repo)}</span>` : ''}
+            ${iss.mode === 'live' ? `<span class="badge badge-pass">Live GitHub</span>` : ''}
+            ${iss.demo ? `<span class="badge badge-warn">Demo</span>` : ''}
+          </div>
+          <h2 class="modal-title">${escapeHtml(iss.title)}</h2>
         </div>
-        <div class="panel">
-          <div class="panel-header">
-            <h2 class="panel-title">Prévia do Item</h2>
-            ${selected?.mode === 'live' ? `<span class="badge badge-pass">Live GitHub</span>` : ''}
-          </div>
-          <div class="panel-body">
-            ${
-              !selected
-                ? `<div class="empty-state"><div class="empty-state-title">Selecione uma issue ou PR</div></div>`
-                : `<div style="display:flex;flex-direction:column;gap:12px;">
-                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                      <span class="mono" style="color:var(--text-muted)">#${escapeHtml(selected.number)}</span>
-                      <span class="mono" style="color:var(--text-muted)">${escapeHtml(selected.repo || '')}</span>
-                      ${selected.kind === 'pr_review' || selected.pull_request ? `<span class="badge badge-info">${icon('git-pr', 11)} PR aguardando review</span>` : '<span class="badge badge-neutral">Issue</span>'}
-                    </div>
-                    <h3 style="font-size:var(--text-md);">${escapeHtml(selected.title)}</h3>
-                    <div class="gh-preview-body">${escapeHtml(selected.body || 'Sem descrição detalhada.')}</div>
-                  </div>`
-            }
-          </div>
+        <div class="modal-header-end">
+          ${modalNavTools(nav)}
+          <button type="button" class="btn btn-ghost btn-icon" data-action="close-modal" aria-label="Fechar">${icon('x', 16)}</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        ${iss.updatedAt || labels.length > 0 ? `
+          <div class="gh-item-meta">
+            ${iss.updatedAt ? `<span class="gh-item-time">Atualizada ${formatRelativeTime(iss.updatedAt)}</span>` : ''}
+            ${labels.map((l) => `<span class="badge badge-neutral">${escapeHtml(l)}</span>`).join('')}
+          </div>` : ''}
+        <div class="gh-preview-body">${escapeHtml(iss.body || 'Sem descrição detalhada.')}</div>
+      </div>
+      <div class="modal-footer is-split">
+        ${safeUrl ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">${icon('external-link', 14)} Abrir no GitHub</a>` : '<span></span>'}
+        <div class="modal-footer-group">
+          ${
+            imported
+              ? `<span class="badge badge-pass">${icon('check-circle', 11)} Já importada</span>`
+              : `<button type="button" class="btn btn-secondary" data-action="gh-import" data-gh-key="${escapeHtml(key)}" data-auto-run="false" ${disabled ? 'disabled' : ''}>${icon('plus', 14)} Importar p/ Planejamento</button>
+                 <button type="button" class="btn btn-primary" data-action="gh-import" data-gh-key="${escapeHtml(key)}" data-auto-run="true" ${disabled ? 'disabled' : ''}>${icon('play', 14)} Importar e Executar</button>`
+          }
         </div>
       </div>
     </div>
@@ -1575,102 +1596,79 @@ export function renderScheduleView(state, ui) {
   const rangeLabel = `${days[0].dayNum} ${days[0].monthShort} – ${days[6].dayNum} ${days[6].monthShort}`;
   const tasks = (state.tasks || []).filter((t) => !isTerminalStatus(t.status));
   const unscheduled = tasks.filter((t) => !t.meta?.schedule?.day);
+  const weekIso = new Set(days.map((d) => d.iso));
+  const scheduledInWeek = tasks.filter((t) => weekIso.has(t.meta?.schedule?.day)).length;
 
   const search = (ui.scheduleSearch || '').toLowerCase();
   const filteredUnscheduled = unscheduled.filter((t) =>
     !search || t.title.toLowerCase().includes(search) || t.id.toLowerCase().includes(search)
   );
 
+  const draggable = !ui.disconnected ? 'true' : 'false';
+
+  const card = (t, { scheduled }) => {
+    const sch = t.meta?.schedule || {};
+    const dest = sch.destination || 'working_tree';
+    const levelC = scheduled && isLevelCDestination(dest);
+    const overdue = scheduled && isOverdue(t);
+    const done = t.status === 'COMMITTED' || t.status === 'SHIPPED';
+    const agent = (scheduled ? sch.agent : null) || t.meta?.assignee || 'Sem agente';
+    return `
+      <article class="sched-card" draggable="${draggable}" data-schedule-drag="${escapeHtml(t.id)}" data-action="open-schedule-modal" data-task-id="${escapeHtml(t.id)}">
+        <div class="sched-card-top">
+          <span class="badge ${prioClass(t.meta?.priority)} mono">${escapeHtml(t.meta?.priority || 'P2')}</span>
+          ${done ? `<span class="badge badge-pass">Concluída</span>` : overdue ? `<span class="badge badge-danger">Atrasada</span>` : ''}
+          ${levelC ? `<span class="badge badge-warn" title="${escapeHtml(getDestinationLabel(dest))}">${icon('alert-triangle', 11)} Level C</span>` : ''}
+        </div>
+        <div class="sched-card-title">${escapeHtml(t.title)}</div>
+        <div class="sched-card-agent mono">${escapeHtml(agent)}</div>
+      </article>`;
+  };
+
   return `
-    <div>
+    <div class="sched-stack">
       <div class="schedule-header">
         <div class="schedule-nav">
-          <button type="button" class="btn btn-secondary btn-sm" data-action="schedule-week" data-delta="-1">${icon('chevron-left', 14)} Anterior</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="schedule-week" data-delta="-1" aria-label="Semana anterior">${icon('chevron-left', 14)}</button>
           <button type="button" class="btn btn-secondary btn-sm" data-action="schedule-week" data-delta="0">Hoje</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-action="schedule-week" data-delta="1">Próxima ${icon('chevron-right', 14)}</button>
-          <strong style="margin-left:8px;font-size:var(--text-base);">${escapeHtml(rangeLabel)}</strong>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="schedule-week" data-delta="1" aria-label="Próxima semana">${icon('chevron-right', 14)}</button>
+          <strong class="schedule-range">${escapeHtml(rangeLabel)}</strong>
         </div>
-        <span class="panel-subtitle">Arraste uma tarefa para qualquer dia ou clique em um bloco para reagendar</span>
+        <span class="schedule-summary mono tabular">${scheduledInWeek} na semana · ${unscheduled.length} sem data</span>
       </div>
 
-      <div class="schedule-layout">
-        <!-- Unscheduled Sidebar -->
-        <aside class="panel unscheduled-panel" aria-label="Tarefas não agendadas">
-          <div class="panel-header">
-            <h2 class="panel-title">Não agendadas (${unscheduled.length})</h2>
-          </div>
-          <div style="padding:10px 10px 0;">
-            <input type="search" class="input input-sm" placeholder="Buscar tarefa…" value="${escapeHtml(ui.scheduleSearch || '')}" data-schedule-search="true" />
-          </div>
-          <div class="unscheduled-list">
-            ${
-              filteredUnscheduled.length === 0
-                ? `<p class="panel-subtitle" style="padding:8px;">Todas as tarefas abertas estão agendadas.</p>`
-                : filteredUnscheduled
-                    .map(
-                      (t) => `
-                  <div class="sched-card" draggable="${!ui.disconnected ? 'true' : 'false'}" data-schedule-drag="${escapeHtml(t.id)}" data-action="open-schedule-modal" data-task-id="${escapeHtml(t.id)}">
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-                      <span class="badge ${prioClass(t.meta?.priority)} mono">${escapeHtml(t.meta?.priority || 'P2')}</span>
-                      <span class="mono" style="color:var(--text-muted)">${escapeHtml(t.meta?.assignee || 'Sem agente')}</span>
-                    </div>
-                    <div class="sched-card-title">${escapeHtml(t.title)}</div>
-                  </div>
-                `
-                    )
-                    .join('')
-            }
-          </div>
-        </aside>
-
-        <!-- 7-Day Grid -->
-        <div class="schedule-grid">
-          ${days
-            .map((day) => {
-              const dayTasks = tasks.filter((t) => t.meta?.schedule?.day === day.iso);
-              return `
-              <div class="day-col ${day.isToday ? 'is-today' : ''}" data-schedule-drop-day="${escapeHtml(day.iso)}">
-                <div class="day-col-header">
-                  <span class="day-col-name">${escapeHtml(day.shortName)} <span class="mono tabular">${escapeHtml(day.dayNum)}</span></span>
-                  ${day.isToday ? `<span class="badge badge-accent">Hoje</span>` : `<span class="mono tabular" style="font-size:11px;color:var(--text-muted)">${dayTasks.length}</span>`}
-                </div>
-                <div class="day-col-body">
-                  ${
-                    dayTasks.length === 0
-                      ? `<span style="font-size:11px;color:var(--text-muted);text-align:center;padding:18px 4px;">Livre</span>`
-                      : dayTasks
-                          .map((t) => {
-                            const sch = t.meta?.schedule || {};
-                            const dest = sch.destination || 'working_tree';
-                            const levelC = isLevelCDestination(dest);
-                            const overdue = isOverdue(t);
-                            const done = t.status === 'COMMITTED' || t.status === 'SHIPPED';
-                            return `
-                            <article class="sched-card" draggable="${!ui.disconnected ? 'true' : 'false'}" data-schedule-drag="${escapeHtml(t.id)}" data-action="open-schedule-modal" data-task-id="${escapeHtml(t.id)}">
-                              <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap;">
-                                <span class="badge ${prioClass(t.meta?.priority)} mono">${escapeHtml(t.meta?.priority || 'P2')}</span>
-                                ${done ? `<span class="badge badge-pass">Concluída</span>` : overdue ? `<span class="badge badge-danger">Atrasada</span>` : ''}
-                              </div>
-                              <div class="sched-card-title">${escapeHtml(t.title)}</div>
-                              <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
-                                <span class="mono" style="color:var(--text-secondary)">${escapeHtml(sch.agent || t.meta?.assignee || 'Sem agente')}</span>
-                                <span class="badge badge-neutral mono">${escapeHtml(sch.aiEngine || t.meta?.aiEngine || 'mock')}</span>
-                              </div>
-                              <div>
-                                <span class="badge ${levelC ? 'badge-warn' : 'badge-neutral'}">
-                                  ${levelC ? icon('alert-triangle', 11) : ''} ${escapeHtml(getDestinationLabel(dest))}${levelC ? ' · Level C' : ''}
-                                </span>
-                              </div>
-                            </article>`;
-                          })
-                          .join('')
-                  }
-                </div>
-              </div>`;
-            })
-            .join('')}
-        </div>
+      <div class="schedule-grid">
+        ${days
+          .map((day) => {
+            const dayTasks = tasks.filter((t) => t.meta?.schedule?.day === day.iso);
+            return `
+            <div class="day-col ${day.isToday ? 'is-today' : ''}" data-schedule-drop-day="${escapeHtml(day.iso)}">
+              <div class="day-col-header">
+                <span class="day-col-name">${escapeHtml(day.shortName)} <span class="mono tabular">${escapeHtml(day.dayNum)}</span></span>
+                ${day.isToday ? `<span class="badge badge-accent">Hoje</span>` : dayTasks.length > 0 ? `<span class="day-col-count mono tabular">${dayTasks.length}</span>` : ''}
+              </div>
+              <div class="day-col-body">
+                ${dayTasks.length === 0 ? `<span class="day-col-empty">Livre</span>` : dayTasks.map((t) => card(t, { scheduled: true })).join('')}
+              </div>
+            </div>`;
+          })
+          .join('')}
       </div>
+
+      <section class="panel sched-tray" data-schedule-drop-tray="true" aria-label="Tarefas não agendadas">
+        <div class="panel-header">
+          <h2 class="panel-title">Não agendadas <span class="mono tabular sched-tray-count">${unscheduled.length}</span></h2>
+          <input type="search" class="input input-sm sched-tray-search" placeholder="Buscar tarefa…" value="${escapeHtml(ui.scheduleSearch || '')}" data-schedule-search="true" />
+        </div>
+        <div class="sched-tray-body">
+          ${
+            filteredUnscheduled.length === 0
+              ? `<p class="sched-tray-empty">${unscheduled.length === 0 ? 'Todas as tarefas abertas estão agendadas.' : 'Nenhuma tarefa corresponde à busca.'}</p>`
+              : filteredUnscheduled.map((t) => card(t, { scheduled: false })).join('')
+          }
+        </div>
+        <div class="sched-tray-hint">${icon('arrow-up-right', 14)} Solte aqui para remover o agendamento</div>
+      </section>
     </div>
   `;
 }
@@ -1868,189 +1866,94 @@ export function renderAgentsView(state, ui = {}) {
 }
 
 /* ==========================================================================
-   View 7: Hub Multi-AI & Prompt Amplifier
+   Multi-AI — pop-up aberto pelo indicador do topo (sem aba própria)
    ========================================================================== */
 
-export function renderAdaptersView(state, ui) {
-  const adapters = state.adapters || { inParityCount: 0, total: 4, platforms: [], includesPromptAmplifier: true };
+export function renderAdaptersModal(state, ui) {
+  const adapters = state.adapters || { inParityCount: 0, total: 4, platforms: [] };
   const platforms = adapters.platforms || [];
-  const canonicalOpen = isAccordionOpen(ui, 'adapters-canonical', false);
+  const ok = adapters.inParityCount === adapters.total;
+  const busy = ui.syncingAdapters || ui.disconnected;
 
-  const hashRows = [];
-  if (adapters.canonicalHash) {
-    hashRows.push({
-      platform: 'Fonte Canônica',
-      path: 'CLAUDE.md + .claude/rules/*.md',
-      hash: adapters.canonicalHash,
-      state: 'in_parity',
-    });
-  }
-  for (const p of platforms) {
-    for (const f of p.files || []) {
-      const h = f.actualSha256 || f.canonicalSha256 || '';
-      if (h) {
-        hashRows.push({
-          platform: p.name || p.id,
-          path: f.path,
-          hash: h,
-          state: f.state || 'ok',
-        });
-      }
-    }
-  }
-
-  const canonicalDrawerBody = `
-    <div class="amplifier-drawer-body">
-      <div class="amplifier-grid">
-        <div class="amplifier-step">
-          <span class="amplifier-num">01 · UNASKED EXPERTISE</span>
-          <div class="amplifier-step-title">Especialista de topo</div>
-          <div class="amplifier-step-desc">O que um especialista sênior faria aqui que não foi pedido explicitamente?</div>
-        </div>
-        <div class="amplifier-step">
-          <span class="amplifier-num">02 · RAWEST MATERIAL</span>
-          <div class="amplifier-step-title">Fonte mais crua primeiro</div>
-          <div class="amplifier-step-desc">Qual fonte primária ler antes de propor? Código rodando, logs reais, erro real, schema.</div>
-        </div>
-        <div class="amplifier-step">
-          <span class="amplifier-num">03 · METHODS AND TOOLS</span>
-          <div class="amplifier-step-title">Métodos e ferramentas</div>
-          <div class="amplifier-step-desc">Quais técnicas e validadores nomeados aplicar (ex.: validate-task, gate.mjs, node --test)?</div>
-        </div>
-        <div class="amplifier-step">
-          <span class="amplifier-num">04 · EXTERNAL PROOF</span>
-          <div class="amplifier-step-title">Oráculo externo</div>
-          <div class="amplifier-step-desc">O que, além do agente ou do usuário, prova objetivamente que o resultado funciona?</div>
-        </div>
-      </div>
-
-      <div class="amplifier-footer">
-        <code class="mono">Amplified: &lt;tarefa reescrita&gt; · proof: &lt;oráculo&gt;</code>
-        <span style="color:#94A3B8;">Deeper, not bigger — aguça método, fontes e prova sem inflar escopo.</span>
-      </div>
-
-      ${
-        hashRows.length > 0
-          ? `<div class="adapters-hashes-block">
-              <div class="adapters-hashes-title">Hashes SHA-256 de Paridade</div>
-              <div style="overflow-x:auto;">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Plataforma</th>
-                      <th>Arquivo</th>
-                      <th>SHA-256</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${hashRows
-                      .map(
-                        (r) => `
-                      <tr>
-                        <td><strong>${escapeHtml(r.platform)}</strong></td>
-                        <td class="mono" style="font-size:11px;color:var(--text-secondary)">${escapeHtml(r.path)}</td>
-                        <td class="mono" style="font-size:11px;color:var(--text-muted)">${escapeHtml(String(r.hash).slice(0, 20))}…</td>
-                      </tr>`
-                      )
-                      .join('')}
-                  </tbody>
-                </table>
-              </div>
-            </div>`
-          : ''
-      }
-    </div>
-  `;
+  const fileBadge = (f) => {
+    const s = String(f.state || 'ok').toLowerCase();
+    if (s === 'in_parity' || s === 'synced' || s === 'ok') return '<span class="badge badge-pass">igual à fonte</span>';
+    if (s === 'missing') return '<span class="badge badge-neutral">não gerado</span>';
+    return `<span class="badge badge-warn">${f.manuallyEdited ? 'editado à mão' : 'desatualizado'}</span>`;
+  };
 
   return `
-    <div class="adapters-stack">
-      <div class="adapters-header">
-        <div>
-          <h2 style="font-size:var(--text-md);">Hub Multi-AI — Paridade &amp; Projeções</h2>
-          <p class="panel-subtitle">
-            <strong class="mono">${adapters.inParityCount}/${adapters.total}</strong> plataformas em paridade com a fonte canônica
-          </p>
+    <div class="modal modal-wide" role="dialog" aria-label="Multi-AI">
+      <div class="modal-header">
+        <div class="modal-heading">
+          <div class="mcp-modal-badges">
+            <span class="badge ${ok ? 'badge-pass' : 'badge-warn'}">${adapters.inParityCount}/${adapters.total} em paridade</span>
+          </div>
+          <h2 class="modal-title">${icon('cpu', 18)} Multi-AI</h2>
+          <p class="mcp-modal-sub">Regras do harness iguais em todas as ferramentas de IA</p>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-adapters">
-            ${icon('refresh', 13)} Reverificar CLIs
-          </button>
-          <button type="button" class="btn btn-primary btn-sm" data-action="sync-all-adapters" ${ui.syncingAdapters || ui.disconnected ? 'disabled' : ''}>
-            ${icon(ui.syncingAdapters ? 'spinner' : 'refresh', 14, ui.syncingAdapters ? 'spin' : '')} Sincronizar todas as IAs
-          </button>
+        <div class="modal-header-end">
+          <button type="button" class="btn btn-ghost btn-icon" data-action="close-modal" aria-label="Fechar">${icon('x', 16)}</button>
         </div>
       </div>
-
-      <div class="adapters-grid">
-        ${platforms
-          .map((p) => {
-            const st = getPlatformStatusInfo(p);
-            const files = p.files || [];
-            const targetPaths =
-              files.length === 0
-                ? [{ path: 'CLAUDE.md + .claude/rules/*.md', badge: '<span class="badge badge-pass">canônica</span>' }]
-                : files.map((f) => {
-                    const fState = String(f.state || 'ok').toLowerCase();
-                    const fBadge =
-                      fState === 'in_parity' || fState === 'synced' || fState === 'ok'
-                        ? '<span class="badge badge-pass">synced</span>'
-                        : fState === 'missing'
-                        ? '<span class="badge badge-neutral">missing</span>'
-                        : `<span class="badge badge-warn">${f.manuallyEdited ? 'editado' : 'drifted'}</span>`;
-                    return { path: f.path, badge: fBadge };
-                  });
-
-            return `
-            <article class="adapter-card">
-              <div class="adapter-card-head">
-                <div style="min-width:0;">
-                  <div class="adapter-name">${escapeHtml(p.name || p.id)}</div>
-                  <div class="mono" style="font-size:11px;color:var(--text-muted);margin-top:2px;">
-                    ${escapeHtml(p.binary || p.id)}${p.installed ? ` · ${p.version ? escapeHtml(p.version) : 'instalada'}` : ' · CLI ausente'}
+      <div class="modal-body">
+        <p class="mcp-modal-text">
+          O harness vive em <code class="mono">CLAUDE.md</code> e <code class="mono">.claude/</code> (Claude Code).
+          Codex, Antigravity e Cursor leem cópias geradas desses arquivos: aqui você confere se continuam iguais à fonte e regenera quando houver diferença.
+          O mesmo pode ser feito pelo terminal com <code class="mono">node scripts/sync-adapters.mjs</code>.
+        </p>
+        <ul class="ma-list">
+          ${platforms
+            .map((p) => {
+              const st = getPlatformStatusInfo(p);
+              const files = p.files || [];
+              const hashLines = [
+                ...(files.length === 0 && adapters.canonicalHash ? [['Fonte canônica', adapters.canonicalHash]] : []),
+                ...files.flatMap((f) => [
+                  [`${f.path} · canônico`, f.canonicalSha256],
+                  [`${f.path} · em disco`, f.actualSha256 || 'ausente'],
+                ]),
+              ].filter(([, h]) => h);
+              return `
+              <li class="ma-row">
+                <div class="ma-row-head">
+                  <div class="ma-id">
+                    <span class="ma-name">${escapeHtml(p.name || p.id)}</span>
+                    <span class="ma-meta mono">${escapeHtml(p.binary || p.id)}${p.installed ? ` · ${p.version ? escapeHtml(p.version) : 'instalada'}` : ' · CLI ausente'}</span>
+                  </div>
+                  <div class="ma-row-end">
+                    <span class="badge ${st.cls}">${icon(st.iconName, 11)} ${escapeHtml(st.label)}</span>
+                    ${p.id !== 'claude'
+                      ? `<button type="button" class="btn btn-secondary btn-sm" data-action="sync-one-adapter" data-platform="${escapeHtml(p.id)}" ${busy ? 'disabled' : ''}>${icon('refresh', 12)} Sincronizar</button>`
+                      : ''}
                   </div>
                 </div>
-                <span class="badge badge-pill ${st.cls}">${icon(st.iconName, 12)} ${escapeHtml(st.label)}</span>
-              </div>
-
-              <div class="adapter-files">
-                ${targetPaths
-                  .map(
-                    (row) => `
-                  <div class="adapter-file-row">
-                    <span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(row.path)}</span>
-                    ${row.badge}
-                  </div>`
-                  )
-                  .join('')}
-              </div>
-
-              <div class="adapter-actions">
-                ${
-                  p.id !== 'claude'
-                    ? `<button type="button" class="btn btn-secondary btn-sm" data-action="sync-one-adapter" data-platform="${escapeHtml(p.id)}" ${ui.syncingAdapters || ui.disconnected ? 'disabled' : ''}>
-                        ${icon('refresh', 13)} Sincronizar
-                      </button>`
-                    : ''
-                }
-                <button type="button" class="btn btn-ghost btn-sm" data-action="view-adapter-diff" data-platform="${escapeHtml(p.id)}">
-                  Ver detalhes
-                </button>
-              </div>
-            </article>`;
-          })
-          .join('')}
+                <div class="ma-files">
+                  ${files.length === 0
+                    ? `<div class="ma-file"><span class="mono">CLAUDE.md + .claude/rules/*.md</span><span class="badge badge-pass">fonte</span></div>`
+                    : files.map((f) => `<div class="ma-file"><span class="mono">${escapeHtml(f.path)}</span>${fileBadge(f)}</div>`).join('')}
+                </div>
+                ${hashLines.length > 0 ? `
+                  <details class="ma-details">
+                    <summary>Hashes SHA-256</summary>
+                    <dl class="ma-hashes">
+                      ${hashLines.map(([k, h]) => `<dt class="mono">${escapeHtml(k)}</dt><dd class="mono">${escapeHtml(String(h))}</dd>`).join('')}
+                    </dl>
+                  </details>` : ''}
+              </li>`;
+            })
+            .join('')}
+        </ul>
       </div>
-
-      <!-- Gaveta: Regra Canônica (Prompt Amplifier 4 passos) & Hashes SHA-256 -->
-      ${renderAccordion({
-        id: 'adapters-canonical',
-        title: 'Prévia da Regra Canônica & Hashes SHA-256',
-        subtitle: 'Prompt Amplifier (4 passos) + assinatura criptográfica de paridade',
-        iconName: 'sliders',
-        badgesHtml: `<span class="badge badge-neutral mono">.claude/rules/80-prompt-amplifier.md</span><span class="badge ${adapters.inParityCount === adapters.total ? 'badge-pass' : 'badge-warn'} mono">${adapters.inParityCount}/${adapters.total}</span>`,
-        open: canonicalOpen,
-        bodyHtml: canonicalDrawerBody,
-      })}
+      <div class="modal-footer is-split">
+        <button type="button" class="btn btn-ghost" data-action="refresh-adapters">${icon('refresh', 14)} Reverificar CLIs</button>
+        <div class="modal-footer-group">
+          <button type="button" class="btn btn-secondary" data-action="close-modal">Fechar</button>
+          <button type="button" class="btn btn-primary" data-action="sync-all-adapters" ${busy ? 'disabled' : ''}>
+            ${icon(ui.syncingAdapters ? 'spinner' : 'refresh', 14, ui.syncingAdapters ? 'spin' : '')} Sincronizar tudo
+          </button>
+        </div>
+      </div>
     </div>
   `;
 }
@@ -2655,47 +2558,6 @@ export function renderConflictModal(taskId) {
   `;
 }
 
-export function renderAdapterDiffModal(platform) {
-  const files = platform?.files || [];
-  return `
-    <div class="modal" style="width:620px;">
-      <div class="modal-header">
-        <h2 class="modal-title">${icon('cpu', 18)} Detalhes de Paridade — ${escapeHtml(platform?.name || platform?.id)}</h2>
-        <button type="button" class="btn btn-ghost btn-icon" data-action="close-modal" aria-label="Fechar">${icon('x', 16)}</button>
-      </div>
-      <div class="modal-body">
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <span class="badge badge-neutral mono">binário: ${escapeHtml(platform?.binary || '—')}</span>
-          <span class="badge ${platform?.installed ? 'badge-pass' : 'badge-neutral'}">${platform?.installed ? 'Instalada' : 'Não instalada'}</span>
-        </div>
-        ${
-          files.length === 0
-            ? `<p class="panel-subtitle">Plataforma canônica nativa (<span class="mono">CLAUDE.md</span> + <span class="mono">.claude/rules/*.md</span>).</p>`
-            : files
-                .map(
-                  (f) => `
-              <div class="adapter-file-row" style="flex-direction:column;align-items:stretch;gap:6px;">
-                <div style="display:flex;justify-content:space-between;align-items:center;">
-                  <strong class="mono">${escapeHtml(f.path)}</strong>
-                  <span class="badge ${f.state === 'in_parity' || f.state === 'synced' ? 'badge-pass' : 'badge-warn'}">${escapeHtml(f.state)}</span>
-                </div>
-                <div class="mono" style="font-size:11px;color:var(--text-muted);">
-                  Canônico: ${escapeHtml(f.canonicalSha256 || '—')}<br/>
-                  Em disco: ${escapeHtml(f.actualSha256 || 'ausente')}
-                </div>
-              </div>
-            `
-                )
-                .join('')
-        }
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" data-action="close-modal">Fechar</button>
-      </div>
-    </div>
-  `;
-}
-
 export function renderAgentDrawer(agent, state) {
   if (!agent) return '';
   const history = (state.activity || []).filter((e) => e.actor === agent.name).slice(0, 20);
@@ -2819,7 +2681,7 @@ export function renderCommandPalette(state, ui) {
     { id: 'nav:queue', group: 'Navegar', label: 'Fila de Demanda', hint: 'Ordem de execução' },
     { id: 'nav:schedule', group: 'Navegar', label: 'Agenda Semanal', hint: 'Seg–Dom' },
     { id: 'nav:agents', group: 'Navegar', label: 'Agentes & Incidentes', hint: '14 agentes' },
-    { id: 'nav:adapters', group: 'Navegar', label: 'Hub Multi-AI', hint: 'Paridade & Prompt Amplifier' },
+    
     { id: 'nav:workspaces', group: 'Navegar', label: 'Projetos / Workspaces', hint: state.workspacesDir || 'C:\\Estudos', searchText: 'projetos workspaces ambientes pastas trocar projeto' },
     { id: 'nav:calendar', group: 'Privado', label: 'Calendário & Rotina', hint: 'Local · fora do Git', searchText: 'privado calendario rotina faculdade pessoal prazos estudo' },
   ];
@@ -2830,6 +2692,7 @@ export function renderCommandPalette(state, ui) {
     { id: 'act:new-calendar-event', group: 'Privado', label: 'Novo item no Calendário & Rotina', hint: 'Calendário', searchText: 'novo evento prazo estudo rotina privado' },
     { id: 'act:run-gates', group: 'Ações rápidas', label: 'Rodar todos os Gates', hint: 'gate.mjs' },
     { id: 'act:sync-adapters', group: 'Ações rápidas', label: 'Sincronizar todas as IAs', hint: 'Multi-AI' },
+    { id: 'act:open-adapters', group: 'Ações rápidas', label: 'Multi-AI: ver paridade', hint: 'Regras nas outras ferramentas de IA' },
     { id: 'act:toggle-autorun', group: 'Ações rápidas', label: 'Alternar Auto-executar', hint: state.config?.autoRunOnInProgress ? 'ON' : 'OFF' },
     { id: 'act:toggle-theme', group: 'Ações rápidas', label: 'Alternar tema Claro / Escuro', hint: 'Tema' },
     { id: 'act:toggle-console', group: 'Ações rápidas', label: 'Abrir / Fechar Console ao Vivo', hint: 'Logs' },
@@ -3896,208 +3759,254 @@ export function renderNewWorkspaceModal(state) {
 }
 
 export function renderMcpView(state, ui) {
-  const mcp = state.mcp || { presets: [], servers: [], customServers: [], summary: { enabledCount: 0, totalCatalog: 0, readyCount: 0, warningCount: 0 } };
+  const mcp = state.mcp || { presets: [], servers: [], customServers: [], summary: { enabledCount: 0, totalCatalog: 0 } };
   const packs = state.packs || { packs: [], summary: { total: 0, installedCount: 0 } };
   const wsName = state.workspace?.name || 'projeto ativo';
-  const busyId = ui.mcpBusyId || null;
   const sum = mcp.summary || {};
   const psum = packs.summary || {};
-
-  const statusMeta = {
-    ready: { label: 'Pronto', cls: 'badge-pass' },
-    missing_env: { label: 'Falta variável', cls: 'badge-warn' },
-    missing_binary: { label: 'Sem binário', cls: 'badge-warn' },
-    secret_warning: { label: 'Segredo literal!', cls: 'badge-fail' },
-    available: { label: 'Desativado', cls: 'badge-neutral' },
-  };
-
   const categories = [...new Set((mcp.servers || []).map((s) => s.category || 'Outros'))];
 
-  const stat = (label, value, hint, tone = '') => `
-    <div class="mcp-stat ${tone}">
-      <span class="mcp-stat-label">${label}</span>
-      <span class="mcp-stat-value tabular">${value}</span>
-      <span class="mcp-stat-hint">${hint}</span>
-    </div>`;
+  const statusDot = {
+    ready: { cls: 'is-ready', label: 'Pronto' },
+    missing_env: { cls: 'is-warn', label: 'Falta variável' },
+    missing_binary: { cls: 'is-warn', label: 'Sem binário' },
+    secret_warning: { cls: 'is-fail', label: 'Segredo literal' },
+    available: { cls: '', label: 'Disponível' },
+  };
+
+  const tile = ({ kind, id, name, meta, state: st, mono = false }) => `
+    <button type="button" class="mcp-tile ${st?.cls || ''}" data-action="open-mcp-detail" data-mcp-kind="${kind}" data-mcp-id="${escapeHtml(id)}">
+      <span class="mcp-tile-dot" aria-hidden="true"></span>
+      <span class="mcp-tile-text">
+        <span class="mcp-tile-name ${mono ? 'mono' : ''}">${escapeHtml(name)}</span>
+        <span class="mcp-tile-meta">${escapeHtml(meta)}</span>
+      </span>
+      <span class="mcp-tile-chevron">${icon('chevron-right', 14)}</span>
+    </button>`;
 
   return `
     <div class="mcp-stack">
       <div class="mcp-header">
         <div>
           <h2 class="view-title">MCPs &amp; Skill Packs</h2>
-          <p class="panel-subtitle">Projeto <strong class="mono">${escapeHtml(wsName)}</strong> — servidores MCP e pacotes de skills opcionais</p>
+          <p class="panel-subtitle">
+            <strong class="mono">${escapeHtml(wsName)}</strong> ·
+            <span class="mono tabular">${sum.enabledCount ?? 0}</span> de <span class="mono tabular">${sum.totalCatalog ?? (mcp.servers || []).length}</span> MCPs ativos ·
+            <span class="mono tabular">${psum.installedCount ?? 0}</span> de <span class="mono tabular">${psum.total ?? 0}</span> packs instalados
+          </p>
         </div>
-        <span class="badge badge-pass" title="Regra inegociável: apenas placeholders \${VAR} em .mcp.json">${icon('lock', 12)} Zero segredos em .mcp.json</span>
-      </div>
-
-      <div class="mcp-stats">
-        ${stat('MCPs ativos', sum.enabledCount ?? 0, `de ${sum.totalCatalog ?? (mcp.servers || []).length} no catálogo`)}
-        ${stat('Prontos', sum.readyCount ?? 0, 'configurados e utilizáveis', (sum.readyCount ?? 0) > 0 ? 'is-pass' : '')}
-        ${stat('Atenção', sum.warningCount ?? 0, 'variável, binário ou segredo', (sum.warningCount ?? 0) > 0 ? 'is-warn' : '')}
-        ${stat('Packs', `${psum.installedCount ?? 0}/${psum.total ?? 0}`, 'instalados neste projeto')}
-      </div>
-
-      <div class="mcp-security-banner">
-        <span class="mcp-security-icon">${icon('lock', 16)}</span>
-        <p>
-          <strong>Segurança bancária (LC 105 / LGPD / CMN 4.893).</strong>
-          O Hub grava apenas placeholders <code class="mono">\${VAR_DE_AMBIENTE}</code> em <code class="mono">.mcp.json</code> e <code class="mono">.cursor/mcp.json</code>, rejeita tokens literais e nunca lê nem exibe valores de segredos.
-        </p>
+        <span class="badge badge-pass" title="O Hub grava apenas placeholders \${VAR} em .mcp.json">${icon('lock', 12)} Zero segredos em .mcp.json</span>
       </div>
 
       <section class="mcp-section">
-        <div class="mcp-section-head">
-          <h3>${icon('layers', 15)} Skill Packs opcionais</h3>
-          <span>Instalados por projeto, para não inflar o contexto dos demais</span>
-        </div>
-        <div class="mcp-grid mcp-grid-wide">
-          ${(packs.packs || []).map((p) => {
-            const isBusy = busyId === `pack:${p.id}`;
-            return `
-              <article class="mcp-card ${p.installed ? 'is-enabled' : ''}">
-                <div class="mcp-card-head">
-                  <div class="mcp-card-id">
-                    <span class="mcp-card-name mono">${escapeHtml(p.id)}</span>
-                    <span class="badge ${p.installed ? 'badge-pass' : 'badge-neutral'}">${p.installed ? `Instalado ${p.installedSkillCount}/${p.totalSkills}` : `${p.totalSkills} skills`}</span>
-                  </div>
-                </div>
-                <p class="mcp-card-desc">${escapeHtml(p.description)}</p>
-                <div class="mcp-skill-chips">
-                  ${(p.skills || []).map((s) => `<span class="mcp-chip mono">${escapeHtml(s)}</span>`).join('')}
-                </div>
-                <div class="mcp-card-foot">
-                  <button
-                    type="button"
-                    class="btn ${p.installed ? 'btn-secondary' : 'btn-primary'} btn-sm"
-                    data-action="toggle-pack"
-                    data-pack-id="${escapeHtml(p.id)}"
-                    data-pack-enabled="${p.installed ? 'false' : 'true'}"
-                    data-write-control="true"
-                    ${isBusy || ui.disconnected ? 'disabled' : ''}
-                  >
-                    ${isBusy ? 'Aplicando…' : p.installed ? 'Remover pack' : 'Instalar pack'}
-                  </button>
-                </div>
-              </article>
-            `;
-          }).join('') || '<p class="mcp-empty">Nenhum pack opcional encontrado em optional/packs/.</p>'}
+        <div class="mcp-section-head"><h3>${icon('layers', 15)} Skill Packs</h3></div>
+        <div class="mcp-tiles">
+          ${(packs.packs || []).map((p) => tile({
+            kind: 'pack', id: p.id, name: p.id, mono: true,
+            meta: p.installed ? `Instalado · ${p.installedSkillCount}/${p.totalSkills} skills` : `${p.totalSkills} skills`,
+            state: p.installed ? { cls: 'is-ready' } : null,
+          })).join('') || '<p class="mcp-empty">Nenhum pack opcional encontrado em optional/packs/.</p>'}
         </div>
       </section>
 
       <section class="mcp-section">
-        <div class="mcp-section-head">
-          <h3>${icon('sliders', 15)} Presets rápidos</h3>
-          <span>Ativa um conjunto de servidores de uma vez neste projeto</span>
-        </div>
-        <div class="mcp-grid mcp-grid-narrow">
-          ${(mcp.presets || []).map((pr) => {
-            const isBusy = busyId === `preset:${pr.id}`;
-            return `
-              <article class="mcp-card">
-                <span class="mcp-card-name">${escapeHtml(pr.name)}</span>
-                <p class="mcp-card-desc">${escapeHtml(pr.description)}</p>
-                <div class="mcp-card-foot is-split">
-                  <span class="mcp-count mono">${(pr.servers || []).length} MCPs</span>
-                  <button
-                    type="button"
-                    class="btn btn-secondary btn-sm"
-                    data-action="apply-mcp-preset"
-                    data-preset-id="${escapeHtml(pr.id)}"
-                    data-with-pack="${pr.recommendedPack ? 'true' : 'false'}"
-                    data-write-control="true"
-                    ${isBusy || ui.disconnected ? 'disabled' : ''}
-                  >
-                    ${isBusy ? 'Aplicando…' : 'Aplicar'}
-                  </button>
-                </div>
-              </article>
-            `;
-          }).join('')}
+        <div class="mcp-section-head"><h3>${icon('sliders', 15)} Presets</h3></div>
+        <div class="mcp-tiles">
+          ${(mcp.presets || []).map((pr) => tile({
+            kind: 'preset', id: pr.id, name: pr.name,
+            meta: `${(pr.servers || []).length} MCPs`,
+          })).join('')}
         </div>
       </section>
 
       <section class="mcp-section">
-        <div class="mcp-section-head">
-          <h3>${icon('cpu', 15)} Catálogo de servidores MCP</h3>
-          <span>Sincronizado em <code class="mono">.mcp.json</code> (Claude) e <code class="mono">.cursor/mcp.json</code> (Cursor)</span>
-        </div>
+        <div class="mcp-section-head"><h3>${icon('cpu', 15)} Servidores MCP</h3></div>
         ${categories.map((cat) => {
           const list = (mcp.servers || []).filter((s) => (s.category || 'Outros') === cat);
           return `
             <div class="mcp-cat-group">
               <h4 class="mcp-cat-title">${escapeHtml(cat)} <span class="mcp-cat-count tabular">${list.length}</span></h4>
-              <div class="mcp-grid mcp-grid-wide">
+              <div class="mcp-tiles">
                 ${list.map((s) => {
-                  const st = statusMeta[s.status] || statusMeta.available;
-                  const isBusy = busyId === `mcp:${s.id}`;
-                  const envHint = (s.missingEnv || []).map((v) => `$env:${v}="..."`).join('; ');
-                  return `
-                    <article class="mcp-card ${s.enabled ? 'is-enabled' : ''}">
-                      <div class="mcp-card-head">
-                        <div class="mcp-card-id">
-                          <span class="mcp-card-name">${escapeHtml(s.name)}</span>
-                          <span class="badge ${st.cls}">${st.label}</span>
-                          ${s.readOnlyDefault ? '<span class="badge badge-neutral">read-only</span>' : ''}
-                        </div>
-                        <div class="mcp-server-meta mono">${escapeHtml(s.id)} · ${escapeHtml(s.transport)}${s.binary ? ` · ${escapeHtml(s.binary)}` : ''}</div>
-                      </div>
-                      <p class="mcp-card-desc">${escapeHtml(s.description)}</p>
-                      ${s.securityNote ? `<div class="mcp-sec-note">${icon('alert-triangle', 13)}<span>${escapeHtml(s.securityNote)}</span></div>` : ''}
-                      ${s.missingEnv?.length ? `
-                        <div class="mcp-env-box">
-                          <span class="mcp-env-label">Defina no terminal antes de usar (nunca no .mcp.json):</span>
-                          <code class="mono">${escapeHtml(envHint)}</code>
-                        </div>
-                      ` : ''}
-                      <div class="mcp-card-foot">
-                        <button
-                          type="button"
-                          class="btn ${s.enabled ? 'btn-secondary' : 'btn-primary'} btn-sm"
-                          data-action="toggle-mcp"
-                          data-mcp-id="${escapeHtml(s.id)}"
-                          data-mcp-enabled="${s.enabled ? 'false' : 'true'}"
-                          data-write-control="true"
-                          ${isBusy || ui.disconnected ? 'disabled' : ''}
-                        >
-                          ${isBusy ? 'Salvando…' : s.enabled ? 'Desativar' : 'Ativar'}
-                        </button>
-                      </div>
-                    </article>
-                  `;
+                  const st = statusDot[s.status] || statusDot.available;
+                  return tile({ kind: 'server', id: s.id, name: s.name, meta: s.enabled ? st.label : 'Desativado', state: st });
                 }).join('')}
               </div>
-            </div>
-          `;
+            </div>`;
         }).join('')}
       </section>
 
       ${(mcp.customServers || []).length > 0 ? `
         <section class="mcp-section">
-          <div class="mcp-section-head">
-            <h3>${icon('folder', 15)} Servidores customizados</h3>
-            <span>Detectados em <code class="mono">.mcp.json</code> fora do catálogo padrão</span>
-          </div>
-          <div class="mcp-grid mcp-grid-wide">
-            ${mcp.customServers.map((c) => `
-              <article class="mcp-card is-enabled">
-                <div class="mcp-card-head">
-                  <div class="mcp-card-id">
-                    <span class="mcp-card-name mono">${escapeHtml(c.id)}</span>
-                    <span class="badge ${c.secretWarningFields?.length ? 'badge-fail' : 'badge-pass'}">${c.secretWarningFields?.length ? 'Segredo literal!' : 'Customizado'}</span>
-                  </div>
-                  <div class="mcp-server-meta mono">${escapeHtml(c.configPreview?.command || c.configPreview?.url || c.configPreview?.type || 'configuração local')}</div>
-                </div>
-                ${c.secretWarningFields?.length ? `
-                  <div class="mcp-env-box">
-                    <span class="mcp-env-label">Substitua por placeholder \${VAR} em:</span>
-                    <code class="mono">${escapeHtml(c.secretWarningFields.join(', '))}</code>
-                  </div>
-                ` : ''}
-              </article>
-            `).join('')}
+          <div class="mcp-section-head"><h3>${icon('folder', 15)} Customizados em .mcp.json</h3></div>
+          <div class="mcp-tiles">
+            ${mcp.customServers.map((c) => tile({
+              kind: 'custom', id: c.id, name: c.id, mono: true,
+              meta: c.secretWarningFields?.length ? 'Segredo literal!' : 'Customizado',
+              state: { cls: c.secretWarningFields?.length ? 'is-fail' : 'is-ready' },
+            })).join('')}
           </div>
         </section>
       ` : ''}
     </div>
   `;
+}
+
+export function renderMcpDetailModal(kind, id, state, ui, nav = null) {
+  const mcp = state.mcp || { presets: [], servers: [], customServers: [] };
+  const packs = state.packs || { packs: [] };
+  const busyId = ui.mcpBusyId || null;
+  const dis = (key) => (busyId === key || ui.disconnected ? 'disabled' : '');
+
+  const head = (icn, title, badges, sub) => `
+    <div class="modal-header">
+      <div class="modal-heading">
+        ${modalBackLink(nav)}
+        <div class="mcp-modal-badges">${badges}</div>
+        <h2 class="modal-title">${icon(icn, 18)} ${title}</h2>
+        ${sub ? `<p class="mcp-modal-sub mono">${sub}</p>` : ''}
+      </div>
+      <div class="modal-header-end">
+        ${modalNavTools(nav)}
+        <button type="button" class="btn btn-ghost btn-icon" data-action="close-modal" aria-label="Fechar">${icon('x', 16)}</button>
+      </div>
+    </div>`;
+
+  const section = (title, body) => `
+    <section class="mcp-modal-section">
+      <h3 class="mcp-modal-h">${title}</h3>
+      ${body}
+    </section>`;
+
+  const kv = (rows) => `
+    <dl class="mcp-kv">
+      ${rows.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}
+    </dl>`;
+
+  /* ---------------- Pack ---------------- */
+  if (kind === 'pack') {
+    const p = (packs.packs || []).find((x) => x.id === id);
+    if (!p) return '';
+    return `
+      <div class="modal modal-wide" role="dialog" aria-label="Pack ${escapeHtml(p.id)}">
+        ${head('layers', `<span class="mono">${escapeHtml(p.id)}</span>`,
+          `<span class="badge ${p.installed ? 'badge-pass' : 'badge-neutral'}">${p.installed ? 'Instalado' : 'Não instalado'}</span><span class="badge badge-neutral">${p.totalSkills} skills</span>`)}
+        <div class="modal-body">
+          ${section('O que é', `<p class="mcp-modal-text">${escapeHtml(p.description)}</p>`)}
+          ${section(`O que traz (${p.totalSkills} skills)`, `<div class="mcp-skill-chips">${(p.skills || []).map((s) => `<span class="mcp-chip mono">${escapeHtml(s)}</span>`).join('')}</div>`)}
+          ${section('Como funciona', `
+            <ul class="mcp-steps">
+              <li>Instalar copia as skills para <code class="mono">.claude/skills/</code> <strong>deste projeto</strong> e registra <code class="mono">.claude/packs/${escapeHtml(p.id)}.json</code>.</li>
+              <li>Os outros projetos não são afetados — o pack é opcional para não inflar o contexto.</li>
+              <li>Remover apaga só as skills deste pack (mantém as que outro pack instalado ainda usa).</li>
+              ${p.installed ? `<li>Estado atual: <strong>${p.installedSkillCount}/${p.totalSkills}</strong> skills presentes${p.upToDate ? '' : ' — reinstale para completar'}.</li>` : ''}
+            </ul>`)}
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-action="close-modal">Fechar</button>
+          <button type="button" class="btn ${p.installed ? 'btn-secondary' : 'btn-primary'}" data-action="toggle-pack" data-pack-id="${escapeHtml(p.id)}" data-pack-enabled="${p.installed ? 'false' : 'true'}" data-write-control="true" ${dis(`pack:${p.id}`)}>
+            ${busyId === `pack:${p.id}` ? 'Aplicando…' : p.installed ? 'Remover pack' : 'Instalar pack'}
+          </button>
+        </div>
+      </div>`;
+  }
+
+  /* ---------------- Preset ---------------- */
+  if (kind === 'preset') {
+    const pr = (mcp.presets || []).find((x) => x.id === id);
+    if (!pr) return '';
+    const members = (pr.servers || []).map((sid) => (mcp.servers || []).find((s) => s.id === sid) || { id: sid, name: sid, enabled: false });
+    const rec = pr.recommendedPack ? (packs.packs || []).find((x) => x.id === pr.recommendedPack) : null;
+    return `
+      <div class="modal modal-wide" role="dialog" aria-label="Preset ${escapeHtml(pr.name)}">
+        ${head('sliders', escapeHtml(pr.name), `<span class="badge badge-neutral">Preset</span><span class="badge badge-neutral">${members.length} MCPs</span>`)}
+        <div class="modal-body">
+          ${section('O que é', `<p class="mcp-modal-text">${escapeHtml(pr.description)}</p>`)}
+          ${section('Servidores incluídos', `
+            <ul class="mcp-members">
+              ${members.map((m) => `
+                <li>
+                  <button type="button" class="mcp-member" data-action="open-mcp-detail" data-mcp-kind="server" data-mcp-id="${escapeHtml(m.id)}" data-modal-link="true">
+                    <span class="mcp-member-name">${escapeHtml(m.name)}</span>
+                    <span class="badge ${m.enabled ? 'badge-pass' : 'badge-neutral'}">${m.enabled ? 'Ativo' : 'Desativado'}</span>
+                  </button>
+                </li>`).join('')}
+            </ul>`)}
+          ${rec ? section('Pack recomendado', `<p class="mcp-modal-text">Este preset combina com o pack <code class="mono">${escapeHtml(rec.id)}</code> (${rec.installed ? 'já instalado' : 'ainda não instalado'}); ele é instalado junto ao aplicar.</p>`) : ''}
+          ${section('Como funciona', `<p class="mcp-modal-text">Aplicar grava os servidores acima em <code class="mono">.mcp.json</code> e <code class="mono">.cursor/mcp.json</code> usando apenas placeholders <code class="mono">\${VAR}</code>. Variáveis de ambiente continuam por sua conta — abra cada servidor para ver quais.</p>`)}
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-action="close-modal">Fechar</button>
+          <button type="button" class="btn btn-primary" data-action="apply-mcp-preset" data-preset-id="${escapeHtml(pr.id)}" data-with-pack="${pr.recommendedPack ? 'true' : 'false'}" data-write-control="true" ${dis(`preset:${pr.id}`)}>
+            ${busyId === `preset:${pr.id}` ? 'Aplicando…' : 'Aplicar preset'}
+          </button>
+        </div>
+      </div>`;
+  }
+
+  /* ---------------- Custom server ---------------- */
+  if (kind === 'custom') {
+    const c = (mcp.customServers || []).find((x) => x.id === id);
+    if (!c) return '';
+    const warn = c.secretWarningFields?.length > 0;
+    return `
+      <div class="modal modal-wide" role="dialog" aria-label="Servidor ${escapeHtml(c.id)}">
+        ${head('folder', `<span class="mono">${escapeHtml(c.id)}</span>`, `<span class="badge ${warn ? 'badge-danger' : 'badge-pass'}">${warn ? 'Segredo literal!' : 'Customizado'}</span>`)}
+        <div class="modal-body">
+          ${section('O que é', `<p class="mcp-modal-text">Servidor presente em <code class="mono">.mcp.json</code> que não faz parte do catálogo do Hub. O Hub não o altera.</p>`)}
+          ${section('Configuração', kv([['Comando / URL', `<code class="mono">${escapeHtml(c.configPreview?.command || c.configPreview?.url || c.configPreview?.type || 'configuração local')}</code>`]]))}
+          ${warn ? section('Atenção', `<div class="mcp-sec-note">${icon('alert-triangle', 13)}<span>Há valores literais em: <code class="mono">${escapeHtml(c.secretWarningFields.join(', '))}</code>. Substitua por placeholders <code class="mono">\${VAR}</code> e defina a variável no terminal.</span></div>`) : ''}
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-action="close-modal">Fechar</button>
+        </div>
+      </div>`;
+  }
+
+  /* ---------------- Catalog server ---------------- */
+  const s = (mcp.servers || []).find((x) => x.id === id);
+  if (!s) return '';
+  const statusBadge = {
+    ready: ['badge-pass', 'Pronto'],
+    missing_env: ['badge-warn', 'Falta variável'],
+    missing_binary: ['badge-warn', 'Sem binário'],
+    secret_warning: ['badge-danger', 'Segredo literal!'],
+    available: ['badge-neutral', 'Desativado'],
+  }[s.status] || ['badge-neutral', 'Desativado'];
+  const envs = s.requiredEnv || [];
+  const envSnippet = envs.map((e) => `$env:${e.name}="..."`).join('\n');
+
+  return `
+    <div class="modal modal-wide" role="dialog" aria-label="MCP ${escapeHtml(s.name)}">
+      ${head('cpu', escapeHtml(s.name),
+        `<span class="badge ${statusBadge[0]}">${statusBadge[1]}</span>${s.readOnlyDefault ? '<span class="badge badge-neutral">read-only</span>' : ''}<span class="badge badge-neutral">${escapeHtml(s.category || 'Outros')}</span>`,
+        escapeHtml(s.id))}
+      <div class="modal-body">
+        ${section('O que é', `<p class="mcp-modal-text">${escapeHtml(s.description)}</p>`)}
+        ${s.securityNote ? section('Cuidados', `<div class="mcp-sec-note">${icon('alert-triangle', 13)}<span>${escapeHtml(s.securityNote)}</span></div>`) : ''}
+        ${section('Como é configurado', kv([
+          ['Transporte', `<span class="mono">${escapeHtml(s.transport)}</span>`],
+          s.launch ? ['Comando', `<code class="mono">${escapeHtml(s.launch)}</code>`] : null,
+          s.binary ? ['Requer', `<span class="mono">${escapeHtml(s.binary)}</span> <span class="badge ${s.binaryAvailable === false ? 'badge-warn' : 'badge-neutral'}">${s.binaryAvailable === false ? 'não encontrado no PATH' : 'no PATH'}</span>` ] : null,
+          s.pairsWithSkill ? ['Skill pareada', `<span class="mono">${escapeHtml(s.pairsWithSkill)}</span>`] : null,
+          ['Sincroniza em', `<span class="mono">.mcp.json</span> · <span class="mono">.cursor/mcp.json</span>`],
+        ]))}
+        ${section('O que fazer por conta própria', envs.length === 0
+          ? `<p class="mcp-modal-text">Nada — este servidor não exige variáveis de ambiente.</p>`
+          : `<p class="mcp-modal-text">Defina no terminal antes de usar. Nunca coloque valores no <code class="mono">.mcp.json</code>.</p>
+             <ul class="mcp-envs">
+               ${envs.map((e) => `<li><code class="mono">${escapeHtml(e.name)}</code> <span class="badge ${e.present ? 'badge-pass' : 'badge-warn'}">${e.present ? 'definida' : 'faltando'}</span></li>`).join('')}
+             </ul>
+             <div class="mcp-snippet">
+               <pre class="mono">${escapeHtml(envSnippet)}</pre>
+               <button type="button" class="btn btn-ghost btn-sm" data-action="copy-text" data-copy="${escapeHtml(envSnippet)}">${icon('copy', 13)} Copiar</button>
+             </div>`)}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-action="close-modal">Fechar</button>
+        <button type="button" class="btn ${s.enabled ? 'btn-secondary' : 'btn-primary'}" data-action="toggle-mcp" data-mcp-id="${escapeHtml(s.id)}" data-mcp-enabled="${s.enabled ? 'false' : 'true'}" data-write-control="true" ${dis(`mcp:${s.id}`)}>
+          ${busyId === `mcp:${s.id}` ? 'Salvando…' : s.enabled ? 'Desativar' : 'Ativar'}
+        </button>
+      </div>
+    </div>`;
 }

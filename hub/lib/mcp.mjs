@@ -303,6 +303,10 @@ export function getMcpState(workspacePath, options = {}) {
       binaryAvailable: binaryOk,
       pairsWithSkill: entry.pairsWithSkill || null,
       securityNote: entry.securityNote || '',
+      // Catalog launch line for the detail modal; the catalog only holds ${VAR} placeholders, never secrets.
+      launch: entry.config?.command
+        ? [entry.config.command, ...(Array.isArray(entry.config.args) ? entry.config.args : [])].join(' ')
+        : String(entry.config?.url || ''),
       requiredEnv: envStatus,
       missingEnv,
       enabled,

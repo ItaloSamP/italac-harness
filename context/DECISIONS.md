@@ -85,6 +85,7 @@ Registro das decisões técnicas estruturais do projeto. Cada ADR compara 2–3 
   3. **Manter cópias manuais por ferramenta**: inevitavelmente gera drift silencioso entre IAs.
 - **Decisão:** Adotar projeções geradas deterministicamente com verificação SHA-256 em `.specs/hub/adapters-manifest.json` e validação automática via `scripts/validate-harness.mjs` após cada sincronização.
 - **Atualização (2026-12-01):** A projeção de Antigravity/Gemini foi consolidada junto ao Codex em `.agents/rules/harness.md` (eliminando a pasta duplicada `.gemini/`), mantendo `.cursor/rules/harness.mdc` para o Cursor e paridade 4/4.
+- **Atualização (2026-12-01):** A aba "Hub Multi-AI" foi removida do Hub: a paridade é função de configuração, não de acompanhamento diário, e já existe pelo terminal (`node scripts/sync-adapters.mjs`). Ficou um indicador `Multi-AI n/4` no topo que abre um pop-up (status por ferramenta, sincronizar, reverificar CLIs, hashes). A API (`/api/adapters/*`) e o CLI não mudaram.
 - **Consequências:** Paridade 4/4 verificável e idempotente sem tocar no orçamento de contexto do Claude Code e sem duplicação de arquivos na raiz.
 
 ---

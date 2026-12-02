@@ -20,6 +20,25 @@ test('every var(--token) used in styles.css is defined', () => {
   assert.deepEqual([...missing], [], `undefined CSS tokens: ${[...missing].join(', ')}`);
 });
 
+test('component-prefixed class names used anywhere in the JS (also inside ${} expressions) have a CSS rule', () => {
+  const html = readFileSync(join(web, 'index.html'), 'utf8');
+  // Names that are ids or action names, not classes.
+  const nonClass = new Set();
+  for (const src of [js, html]) {
+    for (const m of src.matchAll(/\bid="([^"$]+)"/g)) nonClass.add(m[1]);
+    for (const m of src.matchAll(/data-action="([^"$]+)"/g)) nonClass.add(m[1]);
+    for (const m of src.matchAll(/getElementById\('([^']+)'\)/g)) nonClass.add(m[1]);
+  }
+  for (const m of js.matchAll(/case '([\w-]+)'/g)) nonClass.add(m[1]);
+  const used = new Set(
+    [...js.matchAll(/(?<![\w-])((?:badge|btn|mcp|sched|gh|modal|day|panel|tile)-[a-z][a-z0-9-]*)/g)].map((m) => m[1]),
+  );
+  const missing = [...used].filter(
+    (c) => !nonClass.has(c) && !new RegExp(`\\.${c}(?![\\w-])`).test(css),
+  );
+  assert.deepEqual(missing, [], `classes without CSS: ${missing.join(', ')}`);
+});
+
 test('every static class="..." in web templates has a CSS rule', () => {
   const used = new Set();
   // Interpolations (`${...}`) are stripped so the static parts of dynamic class lists are still checked.

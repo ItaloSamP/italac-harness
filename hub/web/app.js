@@ -16,11 +16,13 @@ import {
   renderMissionControl,
   renderKanban,
   renderGithubInbox,
+  renderGithubPreviewModal,
   renderQueueView,
   renderScheduleView,
   renderAgentsView,
-  renderAdaptersView,
+  renderAdaptersModal,
   renderMcpView,
+  renderMcpDetailModal,
   renderCalendarView,
   renderCalendarEventModal,
   renderWorkspaceDropdownList,
@@ -34,7 +36,6 @@ import {
   renderScheduleModal,
   renderAssignAndRunModal,
   renderConflictModal,
-  renderAdapterDiffModal,
   renderAgentDrawer,
   renderCardContextMenu,
   renderCommandPalette,
@@ -47,7 +48,6 @@ const VIEW_TITLES = {
   queue: 'Fila de Demanda',
   schedule: 'Agenda Semanal',
   agents: 'Agentes & Incidentes',
-  adapters: 'Hub Multi-AI',
   mcp: 'MCPs & Packs',
   workspaces: 'Projetos',
   calendar: 'Calendário & Rotina',
@@ -224,7 +224,8 @@ const el = {
   navBadgeQueue: document.getElementById('nav-badge-queue'),
   navBadgeSchedule: document.getElementById('nav-badge-schedule'),
   navBadgeAgents: document.getElementById('nav-badge-agents'),
-  navBadgeAdapters: document.getElementById('nav-badge-adapters'),
+  multiAiPill: document.getElementById('btn-multiai'),
+  multiAiCount: document.getElementById('multiai-count'),
   navBadgeMcp: document.getElementById('nav-badge-mcp'),
   navBadgeWorkspaces: document.getElementById('nav-badge-workspaces'),
   navBadgeCalendar: document.getElementById('nav-badge-calendar'),
@@ -341,8 +342,8 @@ function updateChrome() {
 
   const inParity = state.adapters?.inParityCount ?? 0;
   const totalAdapters = state.adapters?.total ?? 4;
-  el.navBadgeAdapters.textContent = `${inParity}/${totalAdapters}`;
-  el.navBadgeAdapters.className = `nav-badge mono ${inParity === totalAdapters ? 'is-pass' : 'is-warn'}`;
+  el.multiAiCount.textContent = `${inParity}/${totalAdapters}`;
+  el.multiAiPill.className = `multiai-pill ${inParity === totalAdapters ? 'is-pass' : 'is-warn'}`;
 
   if (el.navBadgeMcp) {
     const enabledMcps = state.mcp?.summary?.enabledCount ?? 0;
@@ -424,9 +425,6 @@ function renderView() {
       break;
     case 'agents':
       el.main.innerHTML = renderAgentsView(state, ui);
-      break;
-    case 'adapters':
-      el.main.innerHTML = renderAdaptersView(state, ui);
       break;
     case 'mcp':
       el.main.innerHTML = renderMcpView(state, ui);
@@ -534,7 +532,8 @@ function openAgentDrawer(agentName) {
 }
 
 function openModal(html) {
-  ui.lastFocusedEl = document.activeElement;
+  // Re-rendering an already open modal (prev/next/back) must keep the original focus target.
+  if (el.modalBackdrop.hidden) ui.lastFocusedEl = document.activeElement;
   closeContextMenu();
   el.modalRoot.innerHTML = html;
   el.modalBackdrop.hidden = false;
@@ -542,9 +541,91 @@ function openModal(html) {
   if (focusTarget) focusTarget.focus();
 }
 
+/* Detail modals (GitHub preview, MCP/pack/preset) share one navigation model:
+   ui.modalNav = { type, items, index, history } — prev/next walk `items` (the list the modal was
+   opened from); opening an item from inside a modal pushes the current list onto `history` so Back returns. */
+function modalItemName(type, item) {
+  if (!item) return '';
+  if (type === 'mcp') {
+    if (item.kind === 'server') return (state.mcp?.servers || []).find((s) => s.id === item.id)?.name || item.id;
+    if (item.kind === 'preset') return (state.mcp?.presets || []).find((p) => p.id === item.id)?.name || item.id;
+  }
+  return item.id;
+}
+
+function renderNavModal() {
+  const m = ui.modalNav;
+  const item = m?.items[m.index];
+  if (!item) return;
+  const last = m.history[m.history.length - 1];
+  const nav = {
+    pos: m.index + 1,
+    total: m.items.length,
+    backLabel: last ? `Voltar para ${modalItemName(m.type, last.items[last.index])}` : null,
+  };
+  let html = '';
+  if (m.type === 'gh') {
+    const iss = (ui.github?.issues || []).find((i) => `${i.repo || ''}#${i.number}` === item.id);
+    if (iss) {
+      const imported = (state.tasks || []).some(
+        (t) => t.meta?.githubIssue && `${t.meta.githubIssue.repo || ''}#${t.meta.githubIssue.number}` === item.id
+      );
+      html = renderGithubPreviewModal(iss, { imported, disabled: ui.disconnected, nav });
+    }
+  } else {
+    html = renderMcpDetailModal(item.kind, item.id, state, ui, nav);
+  }
+  if (html) openModal(html);
+}
+
+function stepModal(delta) {
+  const m = ui.modalNav;
+  if (!m) return;
+  const next = m.index + delta;
+  if (next < 0 || next >= m.items.length) return;
+  m.index = next;
+  renderNavModal();
+}
+
+function modalBack() {
+  const m = ui.modalNav;
+  const prev = m?.history.pop();
+  if (!prev) return;
+  m.items = prev.items;
+  m.index = prev.index;
+  renderNavModal();
+}
+
+function openGithubPreview(key) {
+  const items = [...document.querySelectorAll('[data-gh-select]')].map((n) => ({ kind: 'gh', id: n.getAttribute('data-gh-select') }));
+  const list = items.length > 0 ? items : [{ kind: 'gh', id: key }];
+  ui.modalNav = { type: 'gh', items: list, index: Math.max(0, list.findIndex((i) => i.id === key)), history: [] };
+  renderNavModal();
+}
+
+function openMcpDetail(kind, id, fromEl) {
+  const nested = fromEl?.getAttribute('data-modal-link') === 'true' && ui.modalNav?.type === 'mcp';
+  const container = fromEl?.closest(nested ? '.mcp-members' : '.mcp-tiles');
+  const list = container
+    ? [...container.querySelectorAll('[data-mcp-kind]')].map((n) => ({ kind: n.getAttribute('data-mcp-kind'), id: n.getAttribute('data-mcp-id') }))
+    : [{ kind, id }];
+  const index = Math.max(0, list.findIndex((i) => i.kind === kind && i.id === id));
+  if (nested) {
+    const m = ui.modalNav;
+    m.history.push({ items: m.items, index: m.index });
+    m.items = list;
+    m.index = index;
+  } else {
+    ui.modalNav = { type: 'mcp', items: list, index, history: [] };
+  }
+  renderNavModal();
+}
+
 function closeModal() {
   el.modalBackdrop.hidden = true;
   el.modalRoot.innerHTML = '';
+  ui.modalNav = null;
+  ui.modalKind = null;
   ui.pendingLevelC = null;
   if (ui.lastFocusedEl && typeof ui.lastFocusedEl.focus === 'function') {
     try { ui.lastFocusedEl.focus(); } catch { /* ignore */ }
@@ -966,9 +1047,21 @@ async function handleRunGates(only = null) {
   }
 }
 
+function openAdaptersModal() {
+  ui.modalNav = null;
+  ui.modalKind = 'adapters';
+  openModal(renderAdaptersModal(state, ui));
+}
+
+// Keeps the Multi-AI pop-up in sync with state while it is open (after sync / re-check).
+function refreshAdaptersModal() {
+  if (ui.modalKind === 'adapters' && !el.modalBackdrop.hidden) openModal(renderAdaptersModal(state, ui));
+}
+
 async function handleSyncAdapters(platforms = ['antigravity', 'codex', 'cursor'], confirmOverwrite = false) {
   ui.syncingAdapters = true;
   renderView();
+  refreshAdaptersModal();
   try {
     const res = await api.syncAdapters({ platforms, dryRun: false, confirmOverwrite });
     showToast('Multi-AI sincronizado', res.validator?.pass ? 'Todas as projeções em paridade e validador PASS.' : 'Projeções atualizadas.', { type: 'success' });
@@ -977,6 +1070,7 @@ async function handleSyncAdapters(platforms = ['antigravity', 'codex', 'cursor']
     if (err instanceof ApiError && err.code === 'CONFIRM_OVERWRITE') {
       const files = (err.payload?.overwriteManual || []).join(', ');
       ui.pendingLevelC = { kind: 'adapter-overwrite', platforms };
+      ui.modalKind = null;
       openModal(
         renderLevelCModal({
           title: 'Confirmação Level C — Sobrescrever Edição Manual',
@@ -992,6 +1086,7 @@ async function handleSyncAdapters(platforms = ['antigravity', 'codex', 'cursor']
   } finally {
     ui.syncingAdapters = false;
     renderView();
+    refreshAdaptersModal();
   }
 }
 
@@ -1154,6 +1249,11 @@ document.addEventListener('dragstart', (e) => {
     ui.dragContext = { kind: 'schedule', id: taskId };
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', taskId);
+    // A card that already has a day can be dragged back to the "Não agendadas" tray.
+    const dragged = (state.tasks || []).find((t) => t.id === taskId);
+    if (dragged?.meta?.schedule?.day) {
+      document.querySelector('[data-schedule-drop-tray]')?.classList.add('is-drop-valid');
+    }
   }
 });
 
@@ -1176,11 +1276,17 @@ document.addEventListener('dragover', (e) => {
   if (dayCol && ui.dragContext.kind === 'schedule') {
     e.preventDefault();
     dayCol.classList.add('is-drop-hover');
+    return;
+  }
+  const tray = e.target.closest('[data-schedule-drop-tray]');
+  if (tray && ui.dragContext.kind === 'schedule') {
+    e.preventDefault();
+    tray.classList.add('is-drop-hover');
   }
 });
 
 document.addEventListener('dragleave', (e) => {
-  const col = e.target.closest('[data-drop-lane], [data-schedule-drop-day]');
+  const col = e.target.closest('[data-drop-lane], [data-schedule-drop-day], [data-schedule-drop-tray]');
   if (col && !col.contains(e.relatedTarget)) {
     col.classList.remove('is-drop-hover');
   }
@@ -1221,6 +1327,24 @@ document.addEventListener('drop', async (e) => {
         return;
       }
       await handleMoveTask(ctx.id, { toLane, toStatus });
+    }
+    return;
+  }
+
+  const tray = e.target.closest('[data-schedule-drop-tray]');
+  if (tray && ctx.kind === 'schedule') {
+    e.preventDefault();
+    const task = (state.tasks || []).find((t) => t.id === ctx.id);
+    if (!task?.meta?.schedule?.day) return; // already unscheduled
+    try {
+      await api.updateTask(task.id, {
+        expectedMtimeMs: task.mtimeMs,
+        meta: { schedule: null, boardLane: task.status === 'PLANNING' ? 'planned' : task.meta?.boardLane },
+      });
+      showToast('Agendamento removido', task.title, { type: 'info' });
+      await fetchState({ silent: true });
+    } catch (err) {
+      showToast('Erro ao remover agendamento', err.message, { type: 'error' });
     }
     return;
   }
@@ -1307,11 +1431,10 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  // GitHub item selection (full view)
+  // GitHub item click opens the preview modal
   const ghSelect = e.target.closest('[data-gh-select]');
   if (ghSelect && !e.target.closest('button') && !e.target.closest('a')) {
-    ui.ghSelectedKey = ghSelect.getAttribute('data-gh-select');
-    if (ui.view === 'github') renderView();
+    openGithubPreview(ghSelect.getAttribute('data-gh-select'));
     return;
   }
 
@@ -1406,21 +1529,35 @@ document.addEventListener('click', async (e) => {
         try {
           state.adapters = await api.getAdaptersStatus();
           renderView();
+          refreshAdaptersModal();
           showToast('CLIs verificadas', `${state.adapters.inParityCount}/${state.adapters.total} em paridade.`, { type: 'info' });
         } catch (err) {
           showToast('Erro ao verificar adaptadores', err.message, { type: 'error' });
         }
         break;
-      case 'view-adapter-diff': {
-        const pid = actionEl.getAttribute('data-platform');
-        const p = (state.adapters?.platforms || []).find((x) => x.id === pid);
-        if (p) openModal(renderAdapterDiffModal(p));
+      case 'open-adapters':
+        openAdaptersModal();
         break;
-      }
       case 'refresh-github':
         await loadGithubIssues();
         break;
+      case 'open-gh-preview':
+        openGithubPreview(actionEl.getAttribute('data-gh-key'));
+        break;
+      case 'open-mcp-detail':
+        openMcpDetail(actionEl.getAttribute('data-mcp-kind'), actionEl.getAttribute('data-mcp-id'), actionEl);
+        break;
+      case 'modal-prev':
+        stepModal(-1);
+        break;
+      case 'modal-next':
+        stepModal(1);
+        break;
+      case 'modal-back':
+        modalBack();
+        break;
       case 'gh-import':
+        if (!el.modalBackdrop.hidden) closeModal();
         await handleGithubImport(actionEl.getAttribute('data-gh-key'), {
           boardLane: 'planned',
           autoRun: actionEl.getAttribute('data-auto-run') === 'true',
@@ -1634,6 +1771,7 @@ document.addEventListener('click', async (e) => {
         const id = actionEl.getAttribute('data-mcp-id');
         const enabled = actionEl.getAttribute('data-mcp-enabled') === 'true';
         if (!id) break;
+        if (!el.modalBackdrop.hidden) closeModal();
         ui.mcpBusyId = `mcp:${id}`;
         renderView();
         try {
@@ -1653,6 +1791,7 @@ document.addEventListener('click', async (e) => {
         const presetId = actionEl.getAttribute('data-preset-id');
         const includeRecommendedPack = actionEl.getAttribute('data-with-pack') === 'true';
         if (!presetId) break;
+        if (!el.modalBackdrop.hidden) closeModal();
         ui.mcpBusyId = `preset:${presetId}`;
         renderView();
         try {
@@ -1673,6 +1812,7 @@ document.addEventListener('click', async (e) => {
         const id = actionEl.getAttribute('data-pack-id');
         const enabled = actionEl.getAttribute('data-pack-enabled') === 'true';
         if (!id) break;
+        if (!el.modalBackdrop.hidden) closeModal();
         ui.mcpBusyId = `pack:${id}`;
         renderView();
         try {
@@ -2164,6 +2304,8 @@ function executePaletteCommand(cmdId) {
     openModal(renderCalendarEventModal(ui));
   } else if (cmdId === 'act:run-gates') {
     handleRunGates(null);
+  } else if (cmdId === 'act:open-adapters') {
+    openAdaptersModal();
   } else if (cmdId === 'act:sync-adapters') {
     handleSyncAdapters(['antigravity', 'codex', 'cursor'], false);
   } else if (cmdId === 'act:toggle-autorun') {
@@ -2177,6 +2319,14 @@ function executePaletteCommand(cmdId) {
 }
 
 document.addEventListener('keydown', (e) => {
+  // ← / → walk the list behind an open detail modal (issue preview, MCP, pack, preset)
+  if (!el.modalBackdrop.hidden && ui.modalNav && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
+      !e.target.closest?.('input, textarea, select, [contenteditable="true"]')) {
+    e.preventDefault();
+    stepModal(e.key === 'ArrowLeft' ? -1 : 1);
+    return;
+  }
+
   // Ctrl+K / Cmd+K Command Palette
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
