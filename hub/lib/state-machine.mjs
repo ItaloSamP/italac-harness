@@ -38,6 +38,7 @@ export const PRIORITY_RANK = Object.freeze({ P0: 0, P1: 1, P2: 2, P3: 3 });
 
 export const TIERS = Object.freeze(['T2', 'T3', 'Hotfix', 'Prototype']);
 export const TYPES = Object.freeze(['Feature', 'Bug', 'Hotfix', 'Prototype', 'Docs', 'Ops', 'Harness']);
+export const ENVIRONMENTS = Object.freeze(['work', 'company', 'personal']);
 export const DESTINATIONS = Object.freeze(['working_tree', 'local_commit', 'pull_request', 'deploy']);
 export const LEVEL_C_DESTINATIONS = new Set(['pull_request', 'deploy']);
 
@@ -309,6 +310,57 @@ export function normalizeFilePath(rawPath) {
 }
 
 /**
+ * Normalizes labels from an array or comma-separated string into unique lowercase slugs (max 10).
+ */
+export function normalizeLabels(raw) {
+  const items = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'string'
+      ? raw.split(',')
+      : [];
+  const seen = new Set();
+  const out = [];
+  for (const item of items) {
+    if (typeof item !== 'string' && typeof item !== 'number') continue;
+    const slug = String(item)
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim()
+      .replace(/\s+/g, '-')
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 32);
+    if (!slug || seen.has(slug)) continue;
+    seen.add(slug);
+    out.push(slug);
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+
+/**
+ * Finds unmet dependencies for a task (predecessor not COMMITTED/SHIPPED or missing).
+ */
+export function findUnmetDependencies(task, allTasks = []) {
+  const deps = Array.isArray(task?.meta?.dependsOn) ? task.meta.dependsOn : [];
+  if (deps.length === 0) return [];
+  const byId = new Map((allTasks || []).filter(Boolean).map((t) => [t.id, t]));
+  const unmet = [];
+  for (const depId of deps) {
+    if (typeof depId !== 'string' || !depId) continue;
+    const dep = byId.get(depId);
+    if (!dep) {
+      unmet.push({ taskId: depId, title: depId, status: 'MISSING' });
+    } else if (dep.status !== 'COMMITTED' && dep.status !== 'SHIPPED') {
+      unmet.push({ taskId: depId, title: dep.title || depId, status: dep.status });
+    }
+  }
+  return unmet;
+}
+
+/**
  * Finds RN-05 file overlaps between `task` and any other task currently `IN_PROGRESS`.
  */
 export function findFileOverlaps(task, allTasks = []) {
@@ -547,6 +599,18 @@ export function validateTransition(task, options = {}, context = {}) {
         details: { overlaps },
       };
     }
+    if (options.ignoreDependencies !== true) {
+      const unmet = findUnmetDependencies(task, allTasks);
+      if (unmet.length > 0) {
+        return {
+          ok: false,
+          code: 'UNMET_DEPENDENCIES',
+          statusCode: 409,
+          message: `Dependência(s) pendente(s): ${unmet.map((u) => u.taskId).join(', ')}`,
+          details: { unmetDependencies: unmet },
+        };
+      }
+    }
   }
 
   // 8. Gate g2: IN_REVIEW -> READY_TO_COMMIT
@@ -653,8 +717,15 @@ export function computeQueue(tasks = [], { agent = null, today = null } = {}) {
     }
   };
 
+  const parentIds = new Set(
+    (tasks || [])
+      .filter((t) => t && !t.meta?.archived && t.meta?.parentTaskId)
+      .map((t) => t.meta.parentTaskId),
+  );
+
   for (const task of tasks) {
     const meta = task.meta || {};
+    if (meta.archived === true) continue;
     const priority = PRIORITIES.includes(meta.priority) ? meta.priority : 'P2';
     const order = typeof meta.order === 'number' ? meta.order : 0;
     const createdAt = meta.createdAt || '';
@@ -663,6 +734,7 @@ export function computeQueue(tasks = [], { agent = null, today = null } = {}) {
     const isScheduledTodayOrPast = Boolean(scheduleDay && scheduleDay <= todayStr);
 
     if (task.status === 'PLANNING') {
+      if (parentIds.has(task.id)) continue;
       const targetAgent = meta.schedule?.agent || meta.assignee || null;
       const reasons = [];
       if (!targetAgent) reasons.push('Sem agente atribuído');
@@ -677,6 +749,10 @@ export function computeQueue(tasks = [], { agent = null, today = null } = {}) {
       if (overlaps.length > 0) {
         reasons.push(`Conflito de arquivos com ${overlaps[0].taskId}`);
       }
+      const unmet = findUnmetDependencies(task, tasks);
+      if (unmet.length > 0) {
+        reasons.push(`Aguardando dependência: ${unmet.map((u) => u.taskId).join(', ')}`);
+      }
       if (isFutureScheduled) reasons.push(`Agendado para ${scheduleDay}`);
 
       pushItem(
@@ -689,6 +765,10 @@ export function computeQueue(tasks = [], { agent = null, today = null } = {}) {
           targetAgent,
           priority,
           tier: meta.tier || 'T2',
+          environment: meta.environment || 'work',
+          labels: Array.isArray(meta.labels) ? meta.labels : [],
+          parentTaskId: meta.parentTaskId || null,
+          dependsOn: Array.isArray(meta.dependsOn) ? meta.dependsOn : [],
           aiEngine: meta.schedule?.aiEngine || meta.aiEngine || 'mock',
           scheduleDay,
           isScheduledTodayOrPast,
@@ -723,6 +803,10 @@ export function computeQueue(tasks = [], { agent = null, today = null } = {}) {
             targetAgent: reviewerAgent,
             priority,
             tier: meta.tier || 'T2',
+            environment: meta.environment || 'work',
+            labels: Array.isArray(meta.labels) ? meta.labels : [],
+            parentTaskId: meta.parentTaskId || null,
+            dependsOn: Array.isArray(meta.dependsOn) ? meta.dependsOn : [],
             aiEngine: meta.aiEngine || 'mock',
             scheduleDay,
             isScheduledTodayOrPast,
@@ -750,6 +834,10 @@ export function computeQueue(tasks = [], { agent = null, today = null } = {}) {
           targetAgent: '@committer',
           priority,
           tier: meta.tier || 'T2',
+          environment: meta.environment || 'work',
+          labels: Array.isArray(meta.labels) ? meta.labels : [],
+          parentTaskId: meta.parentTaskId || null,
+          dependsOn: Array.isArray(meta.dependsOn) ? meta.dependsOn : [],
           aiEngine: meta.aiEngine || 'mock',
           scheduleDay,
           isScheduledTodayOrPast,
