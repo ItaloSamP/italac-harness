@@ -121,6 +121,16 @@ export const ENGINES = [
   { id: 'cursor', label: 'cursor (agent)' },
 ];
 
+export const ENVIRONMENTS = [
+  { id: 'work', label: 'Trabalho' },
+  { id: 'company', label: 'Empresa' },
+  { id: 'personal', label: 'Pessoal' },
+];
+
+export function getEnvironmentLabel(env) {
+  return ENVIRONMENTS.find((e) => e.id === env)?.label || 'Trabalho';
+}
+
 export const DESTINATIONS = [
   { id: 'working_tree', label: 'Working tree local', levelC: false },
   { id: 'local_commit', label: 'Commit local', levelC: false },
@@ -739,8 +749,24 @@ export function renderMissionControl(state, ui) {
    View 2: Kanban & Backlog (Dual-Board + Unified)
    ========================================================================== */
 
+function formatExpirationHint(task) {
+  const exp = task?.meta?.expiresAt;
+  if (!exp) return 'Sem expiração automática';
+  const diffMs = Date.parse(exp) - Date.now();
+  if (!Number.isFinite(diffMs)) return 'Sem expiração automática';
+  const days = Math.ceil(diffMs / 86400000);
+  if (days <= 0) return 'Expira em breve';
+  return `Expira em ${days}d`;
+}
+
 function filterTasks(tasks, filters) {
   return tasks.filter((t) => {
+    const isArchived = Boolean(t.meta?.archived);
+    if (filters.quick === 'archived') {
+      if (!isArchived) return false;
+    } else if (isArchived) {
+      return false;
+    }
     if (filters.quick === 'blocked' && !isBlockedStatus(t.status)) return false;
     if (filters.quick === 'bug' && t.meta?.type !== 'Bug' && t.meta?.type !== 'Hotfix') return false;
     if (filters.quick === 'prototype' && t.meta?.tier !== 'Prototype' && t.meta?.type !== 'Prototype') return false;
@@ -775,6 +801,10 @@ export function renderTaskCard(task, state, ui, { compact = false } = {}) {
   const draggable = !isTerminal && !ui.disconnected;
   const prio = task.meta?.priority || 'P2';
   const tier = task.meta?.tier || 'T2';
+  const env = task.meta?.environment || 'work';
+  const labels = Array.isArray(task.meta?.labels) ? task.meta.labels : [];
+  const deps = Array.isArray(task.meta?.dependsOn) ? task.meta.dependsOn : [];
+  const parentTaskId = task.meta?.parentTaskId || null;
   const acTotal = task.acceptanceCriteria?.length || 0;
   const acDone = task.acceptanceCriteria?.filter((a) => a.done).length || 0;
   const dest = task.meta?.schedule?.destination;
@@ -798,6 +828,10 @@ export function renderTaskCard(task, state, ui, { compact = false } = {}) {
         <div class="task-card-badges">
           <span class="badge ${prioClass(prio)} mono">${escapeHtml(prio)}</span>
           <span class="badge badge-neutral mono">${escapeHtml(tier)}</span>
+          <span class="badge badge-info">${escapeHtml(getEnvironmentLabel(env))}</span>
+          ${labels.slice(0, 3).map((lbl) => `<span class="badge badge-neutral mono">${escapeHtml(lbl)}</span>`).join('')}
+          ${deps.length > 0 ? `<span class="badge badge-neutral mono" title="Depende de: ${escapeHtml(deps.join(', '))}">${icon('git-branch', 11)} ${deps.length}</span>` : ''}
+          ${parentTaskId ? `<span class="badge badge-neutral mono" title="Subtarefa de ${escapeHtml(parentTaskId)}">${icon('layers', 11)} sub</span>` : ''}
           ${task.meta?.type === 'Bug' || task.meta?.type === 'Hotfix' ? `<span class="badge badge-warn">${icon('bug', 11)} Correção</span>` : ''}
           ${task.meta?.tier === 'Prototype' ? `<span class="badge badge-info">${icon('flask', 11)} Protótipo</span>` : ''}
           ${task.status === 'COMMITTED' ? `<span class="badge badge-pass">${icon('lock', 11)} Comitado</span>` : ''}
@@ -958,10 +992,11 @@ function renderKanbanColumn(col, cards, state, ui, { allowQuickCreate = false } 
 export function renderKanban(state, ui) {
   const allTasks = state.tasks || [];
   const filtered = filterTasks(allTasks, ui.kanbanFilters);
-  const blockedAll = allTasks.filter((t) => isBlockedStatus(t.status));
-  const closedAll = allTasks.filter((t) => isTerminalStatus(t.status));
-  const filteredBlocked = filtered.filter((t) => isBlockedStatus(t.status));
-  const filteredClosed = filtered.filter((t) => isTerminalStatus(t.status));
+  const archivedAll = allTasks.filter((t) => Boolean(t.meta?.archived));
+  const blockedAll = allTasks.filter((t) => !t.meta?.archived && isBlockedStatus(t.status));
+  const closedAll = allTasks.filter((t) => !t.meta?.archived && isTerminalStatus(t.status));
+  const filteredBlocked = filtered.filter((t) => !t.meta?.archived && isBlockedStatus(t.status));
+  const filteredClosed = filtered.filter((t) => !t.meta?.archived && isTerminalStatus(t.status));
 
   const autoRun = Boolean(state.config?.autoRunOnInProgress);
   const roster = state.roster || [];
@@ -1012,6 +1047,7 @@ export function renderKanban(state, ui) {
             { id: 'waiting', label: 'Aguardando você' },
             { id: 'p0', label: 'P0' },
             { id: 'closed', label: `Canceladas / Descartadas (${closedAll.length})` },
+            { id: 'archived', label: `Arquivadas (${archivedAll.length})` },
           ]
             .map(
               (f) => `<button type="button" class="filter-pill ${ui.kanbanFilters.quick === f.id ? 'is-active' : ''}" data-action="set-quick-filter" data-filter="${f.id}">${escapeHtml(f.label)}</button>`
@@ -1041,6 +1077,68 @@ export function renderKanban(state, ui) {
       </div>
     </div>
   `;
+
+  // If user specifically filtered for Arquivadas
+  if (ui.kanbanFilters.quick === 'archived') {
+    const autoArchiveDays = Number(state.config?.autoArchiveDays ?? 7);
+    const autoExpireDays = Number(state.config?.autoExpireDays ?? 30);
+    const writeDisabled = ui.disconnected ? 'disabled' : '';
+    return `
+      ${toolbar}
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">${icon('layers', 16)} Arquivadas (${filtered.length})</h2>
+            <span class="panel-subtitle">Cards arquivados manualmente ou via TTL (excluídos da fila e do board ativo)</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--text-secondary);">
+              Auto-arquivar:
+              <select class="select select-sm" data-config-ttl="autoArchiveDays" aria-label="Auto-arquivar após dias" ${writeDisabled}>
+                ${[0, 3, 7, 14, 30].map((d) => `<option value="${d}" ${autoArchiveDays === d ? 'selected' : ''}>${d === 0 ? 'Desativado' : `${d}d`}</option>`).join('')}
+              </select>
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--text-secondary);">
+              Auto-expirar:
+              <select class="select select-sm" data-config-ttl="autoExpireDays" aria-label="Auto-expirar após dias" ${writeDisabled}>
+                ${[0, 7, 14, 30, 60, 90].map((d) => `<option value="${d}" ${autoExpireDays === d ? 'selected' : ''}>${d === 0 ? 'Nunca' : `${d}d`}</option>`).join('')}
+              </select>
+            </label>
+            <button type="button" class="btn btn-secondary btn-sm" data-action="prune-tasks" ${writeDisabled}>
+              ${icon('trash', 13)} Limpar expiradas
+            </button>
+          </div>
+        </div>
+        <div class="panel-body">
+          ${
+            filtered.length === 0
+              ? `<div class="empty-state"><div class="empty-state-title">Nenhum card arquivado</div></div>`
+              : `<div class="closed-grid">${filtered
+                  .map(
+                    (t) => `
+                  <div class="task-card" data-task-card="${escapeHtml(t.id)}" data-priority="${escapeHtml(t.meta?.priority || 'P2')}">
+                    <div class="task-card-top">
+                      <div class="task-card-badges">
+                        <span class="badge ${prioClass(t.meta?.priority || 'P2')} mono">${escapeHtml(t.meta?.priority || 'P2')}</span>
+                        <span class="badge badge-neutral">${escapeHtml(getStatusLabel(t.status))}</span>
+                        <span class="badge badge-neutral mono">${escapeHtml(formatExpirationHint(t))}</span>
+                      </div>
+                      <button type="button" class="btn btn-secondary btn-sm" data-action="unarchive-task" data-task-id="${escapeHtml(t.id)}" ${writeDisabled}>Desarquivar</button>
+                    </div>
+                    <div class="task-card-title">${escapeHtml(t.title)}</div>
+                    <div class="task-card-footer">
+                      <span class="mono" style="color:var(--text-muted);">${escapeHtml(t.id)}</span>
+                      <span class="mono">${escapeHtml(t.meta?.assignee || 'Sem agente')}</span>
+                    </div>
+                  </div>
+                `,
+                  )
+                  .join('')}</div>`
+          }
+        </div>
+      </section>
+    `;
+  }
 
   // If user specifically filtered for Canceladas / Descartadas
   if (ui.kanbanFilters.quick === 'closed') {
@@ -1250,17 +1348,36 @@ export function renderGithubInbox(state, ui, { isDrawer = false } = {}) {
 
   const search = (ui.ghFilterSearch || '').toLowerCase();
   const kindFilter = ui.ghFilterKind || 'all';
+  const all = gh.issues || [];
+  const matchesSearch = (iss) =>
+    !search || `#${iss.number} ${iss.title} ${iss.repo || ''} ${(iss.labels || []).map(ghLabelName).join(' ')}`.toLowerCase().includes(search);
 
-  const issues = (gh.issues || []).filter((iss) => {
-    const isPr = ghIsPr(iss);
-    if (kindFilter === 'issue' && isPr) return false;
-    if (kindFilter === 'pr_review' && !isPr) return false;
-    if (search) {
-      const hay = `#${iss.number} ${iss.title} ${iss.repo || ''} ${(iss.labels || []).map(ghLabelName).join(' ')}`.toLowerCase();
-      if (!hay.includes(search)) return false;
-    }
-    return true;
-  });
+  // Repositories present in the (searched) inbox, busiest first.
+  const repoCounts = new Map();
+  for (const iss of all) {
+    if (!matchesSearch(iss)) continue;
+    const r = iss.repo || '—';
+    repoCounts.set(r, (repoCounts.get(r) || 0) + 1);
+  }
+  const repos = [...repoCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const repoFilter = repoCounts.has(ui.ghFilterRepo) ? ui.ghFilterRepo : 'all';
+  const inRepo = (iss) => repoFilter === 'all' || (iss.repo || '—') === repoFilter;
+
+  // Type counts are scoped to the selected repository.
+  const kindCounts = { all: 0, issue: 0, pr_review: 0 };
+  for (const iss of all) {
+    if (!matchesSearch(iss) || !inRepo(iss)) continue;
+    kindCounts.all += 1;
+    kindCounts[ghIsPr(iss) ? 'pr_review' : 'issue'] += 1;
+  }
+
+  const issues = all.filter(
+    (iss) => matchesSearch(iss) && inRepo(iss) && (kindFilter === 'all' || (kindFilter === 'pr_review') === ghIsPr(iss))
+  );
+
+  // owner/name -> name, unless two owners share a repo name.
+  const shortNames = repos.map(([r]) => r.split('/').pop());
+  const repoLabel = (r) => (shortNames.filter((n) => n === r.split('/').pop()).length > 1 ? r : r.split('/').pop());
 
   const writeDisabled = ui.disconnected ? 'disabled' : '';
 
@@ -1292,18 +1409,46 @@ export function renderGithubInbox(state, ui, { isDrawer = false } = {}) {
       </div>`
       : '';
 
+  const kindOptions = [
+    { id: 'all', label: 'Todos' },
+    { id: 'issue', label: 'Issues' },
+    { id: 'pr_review', label: 'PRs p/ review' },
+  ];
+
   const filtersBar = `
     <div class="gh-filters">
       <input type="search" class="input input-sm" style="flex:1;min-width:150px;" placeholder="Filtrar por #número, título ou label…" value="${escapeHtml(ui.ghFilterSearch || '')}" data-gh-search="true" />
-      <select class="select select-sm" style="width:auto;" data-gh-kind="true" aria-label="Filtrar por tipo">
-        <option value="all" ${kindFilter === 'all' ? 'selected' : ''}>Issues &amp; PRs</option>
-        <option value="issue" ${kindFilter === 'issue' ? 'selected' : ''}>Somente Issues</option>
-        <option value="pr_review" ${kindFilter === 'pr_review' ? 'selected' : ''}>PRs p/ Review</option>
-      </select>
       <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-github" ${gh.loading ? 'disabled' : ''}>
         ${icon(gh.loading ? 'spinner' : 'refresh', 13, gh.loading ? 'spin' : '')} Atualizar
       </button>
     </div>
+    ${
+      repos.length > 0
+        ? `<div class="gh-chipbar" role="group" aria-label="Filtrar por repositório">
+            <button type="button" class="gh-chip ${repoFilter === 'all' ? 'is-active' : ''}" data-action="gh-set-repo" data-repo="all" aria-pressed="${repoFilter === 'all'}">
+              Todos <span class="gh-chip-count tabular">${[...repoCounts.values()].reduce((a, b) => a + b, 0)}</span>
+            </button>
+            ${repos
+              .map(
+                ([r, n]) => `
+              <button type="button" class="gh-chip ${repoFilter === r ? 'is-active' : ''}" data-action="gh-set-repo" data-repo="${escapeHtml(r)}" title="${escapeHtml(r)}" aria-pressed="${repoFilter === r}">
+                ${icon('github', 12)} ${escapeHtml(repoLabel(r))} <span class="gh-chip-count tabular">${n}</span>
+              </button>`
+              )
+              .join('')}
+          </div>
+          <div class="gh-kindbar" role="group" aria-label="Filtrar por tipo">
+            ${kindOptions
+              .map(
+                (k) => `
+              <button type="button" class="gh-kind ${kindFilter === k.id ? 'is-active' : ''}" data-action="gh-set-kind" data-kind="${k.id}" aria-pressed="${kindFilter === k.id}">
+                ${k.label} <span class="gh-chip-count tabular">${kindCounts[k.id]}</span>
+              </button>`
+              )
+              .join('')}
+          </div>`
+        : ''
+    }
   `;
 
   const listHtml = gh.loading
@@ -1330,7 +1475,7 @@ export function renderGithubInbox(state, ui, { isDrawer = false } = {}) {
                 <div class="gh-item-meta">
                   ${isPr ? `<span class="badge badge-info">${icon('git-pr', 11)} PR</span>` : `<span class="badge badge-neutral">Issue</span>`}
                   <span class="mono">#${escapeHtml(iss.number)}</span>
-                  ${iss.repo ? `<span class="mono gh-item-repo">${escapeHtml(iss.repo)}</span>` : ''}
+                  ${iss.repo && repoFilter === 'all' ? `<span class="mono gh-item-repo" title="${escapeHtml(iss.repo)}">${escapeHtml(repoLabel(iss.repo))}</span>` : ''}
                   ${iss.demo ? `<span class="badge badge-warn">Demo</span>` : ''}
                   ${iss.updatedAt ? `<span class="gh-item-time">${formatRelativeTime(iss.updatedAt)}</span>` : ''}
                 </div>
@@ -1544,7 +1689,11 @@ export function renderQueueView(state, ui) {
                           </td>
                           <td style="text-align:right;white-space:nowrap;">
                             <button type="button" class="btn btn-secondary btn-sm" data-action="open-task" data-task-id="${escapeHtml(item.taskId)}">Abrir</button>
-                            <button type="button" class="btn btn-primary btn-sm" data-action="run-task-now" data-task-id="${escapeHtml(item.taskId)}" ${ui.disconnected ? 'disabled' : ''}>${icon('play', 12)} Executar</button>
+                            ${
+                              dType === 'commit'
+                                ? `<button type="button" class="btn btn-primary btn-sm" data-action="commit-task-now" data-task-id="${escapeHtml(item.taskId)}" ${ui.disconnected ? 'disabled' : ''}>${icon('git-commit', 12)} Comitar</button>`
+                                : `<button type="button" class="btn btn-primary btn-sm" data-action="run-task-now" data-task-id="${escapeHtml(item.taskId)}" data-agent="${escapeHtml(agent || '')}" ${ui.disconnected ? 'disabled' : ''}>${icon('play', 12)} Executar</button>`
+                            }
                           </td>
                         </tr>`;
                       })
@@ -2134,6 +2283,9 @@ export function renderTaskDrawer(task, state, ui) {
   const reviewers = roster.filter((a) => a.name !== '@committer');
   const m = task.meta || {};
   const sch = m.schedule || {};
+  const labels = Array.isArray(m.labels) ? m.labels : [];
+  const dependsOn = Array.isArray(m.dependsOn) ? m.dependsOn : [];
+  const childTasks = (state.tasks || []).filter((t) => t.meta?.parentTaskId === task.id);
   const isBlocked = isBlockedStatus(task.status);
   const isTerminal = isTerminalStatus(task.status);
   const writeDisabled = ui.disconnected ? 'disabled' : '';
@@ -2225,8 +2377,45 @@ export function renderTaskDrawer(task, state, ui) {
               ${DESTINATIONS.map((d) => `<option value="${d.id}" ${(sch.destination || 'working_tree') === d.id ? 'selected' : ''}>${escapeHtml(d.label)}${d.levelC ? ' (Level C)' : ''}</option>`).join('')}
             </select>
           </div>
+          <div class="field">
+            <label class="field-label" for="td-env">Ambiente</label>
+            <select id="td-env" class="select select-sm" data-task-meta="environment" data-task-id="${escapeHtml(task.id)}" ${writeDisabled}>
+              ${ENVIRONMENTS.map((e) => `<option value="${e.id}" ${(m.environment || 'work') === e.id ? 'selected' : ''}>${escapeHtml(e.label)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="td-labels">Labels (vírgula)</label>
+            <input id="td-labels" type="text" class="input input-sm mono" placeholder="api, auth, backend" value="${escapeHtml(labels.join(', '))}" data-task-meta="labels" data-task-id="${escapeHtml(task.id)}" ${writeDisabled} />
+          </div>
         </div>
       </div>
+
+      ${
+        m.parentTaskId || dependsOn.length > 0 || childTasks.length > 0
+          ? `<div class="section-block">
+              <span class="section-heading">Cadeia &amp; Dependências</span>
+              <div style="display:flex;flex-direction:column;gap:6px;font-size:12px;">
+                ${m.parentTaskId ? `<div><strong>Tarefa pai:</strong> <span class="badge badge-neutral mono">${escapeHtml(m.parentTaskId)}</span></div>` : ''}
+                ${
+                  dependsOn.length > 0
+                    ? `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+                        <strong>Depende de:</strong>
+                        ${dependsOn.map((d) => `<span class="badge badge-neutral mono">${escapeHtml(d)}</span>`).join('')}
+                      </div>`
+                    : ''
+                }
+                ${
+                  childTasks.length > 0
+                    ? `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+                        <strong>Subtarefas (${childTasks.length}):</strong>
+                        ${childTasks.map((c) => `<span class="badge badge-info mono">${escapeHtml(c.id)}</span>`).join('')}
+                      </div>`
+                    : ''
+                }
+              </div>
+            </div>`
+          : ''
+      }
 
       <!-- Problem & Source -->
       <div class="section-block">
@@ -2286,9 +2475,11 @@ export function renderTaskDrawer(task, state, ui) {
     <div class="drawer-footer">
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         ${
-          !isTerminal && !isBlocked
-            ? `<button type="button" class="btn btn-primary btn-sm" data-action="run-task-now" data-task-id="${escapeHtml(task.id)}" ${writeDisabled}>${icon('play', 13)} Executar agora</button>`
-            : ''
+          task.status === 'READY_TO_COMMIT'
+            ? `<button type="button" class="btn btn-primary btn-sm" data-action="commit-task-now" data-task-id="${escapeHtml(task.id)}" ${writeDisabled}>${icon('git-commit', 13)} Comitar (@committer)</button>`
+            : !isTerminal && !isBlocked
+              ? `<button type="button" class="btn btn-primary btn-sm" data-action="run-task-now" data-task-id="${escapeHtml(task.id)}" ${writeDisabled}>${icon('play', 13)} Executar agora</button>`
+              : ''
         }
         ${
           isBlocked
@@ -2299,6 +2490,11 @@ export function renderTaskDrawer(task, state, ui) {
         }
       </div>
       <div style="display:flex;gap:6px;">
+        ${
+          m.archived
+            ? `<button type="button" class="btn btn-secondary btn-sm" data-action="unarchive-task" data-task-id="${escapeHtml(task.id)}" ${writeDisabled}>Desarquivar</button>`
+            : `<button type="button" class="btn btn-ghost btn-sm" data-action="archive-task" data-task-id="${escapeHtml(task.id)}" ${writeDisabled}>Arquivar</button>`
+        }
         ${
           !isTerminal
             ? `<button type="button" class="btn btn-danger-outline btn-sm" data-action="cancel-task" data-task-id="${escapeHtml(task.id)}" ${writeDisabled}>Cancelar tarefa</button>`
@@ -2375,6 +2571,16 @@ export function renderNewTaskModal(state, opts = {}) {
             <select id="nt-engine" name="aiEngine" class="select">
               ${ENGINES.map((e) => `<option value="${e.id}" ${e.id === (state.config?.defaultEngine || 'mock') ? 'selected' : ''}>${escapeHtml(e.label)}</option>`).join('')}
             </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="nt-env">Ambiente</label>
+            <select id="nt-env" name="environment" class="select">
+              ${ENVIRONMENTS.map((e) => `<option value="${e.id}" ${e.id === 'work' ? 'selected' : ''}>${escapeHtml(e.label)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="nt-labels">Labels (separadas por vírgula)</label>
+            <input id="nt-labels" name="labels" class="input mono" placeholder="Ex.: api, auth, hub" />
           </div>
         </div>
         <div class="field">
@@ -2667,6 +2873,11 @@ export function renderCardContextMenu(task) {
       .join('<div class="context-menu-sep"></div>')}
     <div class="context-menu-sep"></div>
     <button type="button" role="menuitem" class="context-menu-item" data-action="open-task" data-task-id="${escapeHtml(task.id)}">Abrir detalhes</button>
+    ${
+      task.meta?.archived
+        ? `<button type="button" role="menuitem" class="context-menu-item" data-action="unarchive-task" data-task-id="${escapeHtml(task.id)}">Desarquivar</button>`
+        : `<button type="button" role="menuitem" class="context-menu-item" data-action="archive-task" data-task-id="${escapeHtml(task.id)}">Arquivar</button>`
+    }
     <button type="button" role="menuitem" class="context-menu-item" data-action="open-block-modal" data-task-id="${escapeHtml(task.id)}">Bloquear…</button>
     <button type="button" role="menuitem" class="context-menu-item is-danger" data-action="cancel-task" data-task-id="${escapeHtml(task.id)}">Cancelar tarefa</button>
   `;

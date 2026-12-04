@@ -68,6 +68,10 @@ export const api = {
     return request('/api/tasks', { method: 'POST', body: payload });
   },
 
+  createTaskChain(payload) {
+    return request('/api/tasks/chain', { method: 'POST', body: payload });
+  },
+
   updateTask(id, payload) {
     return request(`/api/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: payload });
   },
@@ -78,6 +82,22 @@ export const api = {
 
   unblockTask(id, payload = {}) {
     return request(`/api/tasks/${encodeURIComponent(id)}/unblock`, { method: 'POST', body: payload });
+  },
+
+  archiveTask(id, payload = {}) {
+    return request(`/api/tasks/${encodeURIComponent(id)}/archive`, { method: 'POST', body: payload });
+  },
+
+  unarchiveTask(id, payload = {}) {
+    return request(`/api/tasks/${encodeURIComponent(id)}/unarchive`, { method: 'POST', body: payload });
+  },
+
+  pruneTasks(payload = {}) {
+    return request('/api/tasks/prune', { method: 'POST', body: payload });
+  },
+
+  commitTask(id, payload = {}) {
+    return request(`/api/tasks/${encodeURIComponent(id)}/commit`, { method: 'POST', body: payload });
   },
 
   claimTask(id, payload) {

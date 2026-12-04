@@ -10,6 +10,7 @@ import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getAdaptersStatus, syncAdapters } from './lib/adapters.mjs';
 import { createCalendarStore, validateEventId } from './lib/calendar.mjs';
+import { commitTask } from './lib/committer.mjs';
 import { fetchAssignedIssues, mapIssueToTaskInput } from './lib/github.mjs';
 import {
   applyMcpPreset,
@@ -334,6 +335,7 @@ export function createServer(options = {}) {
     const ctx = workspaceManager.getActiveContext();
     const { store: activeStore, runner: activeRunner, path: activePath } = ctx;
     activeStore.cleanupStaleLocks();
+    activeStore.pruneTasks({ actor: 'system' });
     const base = activeStore.getState();
     const tasks = attachActiveRuns(base.tasks, activeRunner);
     const allRuns = activeRunner.listRuns();
@@ -634,9 +636,19 @@ export function createServer(options = {}) {
         const statusFilter = parsedUrl.searchParams.get('status');
         const laneFilter = parsedUrl.searchParams.get('lane');
         const assigneeFilter = parsedUrl.searchParams.get('assignee');
+        const environmentFilter = parsedUrl.searchParams.get('environment');
+        const labelFilter = parsedUrl.searchParams.get('label');
+        const archivedFilter = parsedUrl.searchParams.get('archived');
         if (statusFilter) tasks = tasks.filter((t) => t.status === statusFilter);
         if (laneFilter) tasks = tasks.filter((t) => t.meta?.boardLane === laneFilter);
         if (assigneeFilter) tasks = tasks.filter((t) => t.meta?.assignee === assigneeFilter);
+        if (environmentFilter) tasks = tasks.filter((t) => t.meta?.environment === environmentFilter);
+        if (labelFilter) {
+          const needle = labelFilter.trim().toLowerCase();
+          tasks = tasks.filter((t) => Array.isArray(t.meta?.labels) && t.meta.labels.includes(needle));
+        }
+        if (archivedFilter === 'true') tasks = tasks.filter((t) => Boolean(t.meta?.archived));
+        else if (archivedFilter === 'false') tasks = tasks.filter((t) => !t.meta?.archived);
         sendJson(res, 200, { ok: true, tasks });
         return;
       }
@@ -650,9 +662,32 @@ export function createServer(options = {}) {
         return;
       }
 
+      if (method === 'POST' && pathname === '/api/tasks/chain') {
+        const body = await readJsonBody(req);
+        const chain = store.createTaskChain(body);
+        const parent = enrichTask(chain.parent);
+        const tasks = attachActiveRuns(chain.tasks);
+        sse.broadcast('state:changed', {
+          reason: 'chain_created',
+          taskId: parent?.id || tasks[0]?.id || null,
+        });
+        sendJson(res, 201, { ok: true, parent, tasks, idMap: chain.idMap });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/tasks/prune') {
+        const body = await readJsonBody(req);
+        const result = store.pruneTasks({ actor: body.actor || 'user' });
+        if (result.archived.length > 0 || result.deleted.length > 0) {
+          sse.broadcast('state:changed', { reason: 'tasks_pruned' });
+        }
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
       // ---- Single Task & Actions ----
       const taskActionMatch = pathname.match(
-        /^\/api\/tasks\/([^/]+)(?:\/(move|block|unblock|approve|claim|release|run))?$/,
+        /^\/api\/tasks\/([^/]+)(?:\/(move|block|unblock|approve|claim|release|run|archive|unarchive|commit))?$/,
       );
       if (taskActionMatch) {
         const taskId = taskActionMatch[1];
@@ -728,13 +763,34 @@ export function createServer(options = {}) {
             }
           }
 
+          let commit = null;
+          let autoCommitError = null;
+          const shouldAutoCommit =
+            moved.status === 'READY_TO_COMMIT' &&
+            body.skipAutoCommit !== true &&
+            (body.autoCommit ?? config.autoCommitOnReady) === true;
+
+          if (shouldAutoCommit) {
+            try {
+              commit = commitTask(activeRootDir, store, taskId, {
+                runGate: body.runGate !== false,
+                message: body.message || null,
+              });
+            } catch (err) {
+              autoCommitError = {
+                code: err.code || 'AUTO_COMMIT_FAILED',
+                message: err.message || 'Não foi possível comitar automaticamente.',
+              };
+            }
+          }
+
           const task = enrichTask(store.getTask(taskId) || moved);
           sse.broadcast('state:changed', {
-            reason: 'task_moved',
+            reason: commit ? 'task_committed' : 'task_moved',
             taskId,
             status: task.status,
           });
-          sendJson(res, 200, { ok: true, task, run, autoRunError });
+          sendJson(res, 200, { ok: true, task, run, autoRunError, commit, autoCommitError });
           return;
         }
 
@@ -753,6 +809,42 @@ export function createServer(options = {}) {
           const task = enrichTask(unblocked);
           sse.broadcast('state:changed', { reason: 'task_unblocked', taskId });
           sendJson(res, 200, { ok: true, task });
+          return;
+        }
+
+        if (action === 'archive' && method === 'POST') {
+          const body = await readJsonBody(req);
+          const archivedTask = store.archiveTask(taskId, { actor: body.actor || 'user' });
+          const task = enrichTask(archivedTask);
+          sse.broadcast('state:changed', { reason: 'task_archived', taskId });
+          sendJson(res, 200, { ok: true, task });
+          return;
+        }
+
+        if (action === 'unarchive' && method === 'POST') {
+          const body = await readJsonBody(req);
+          const unarchivedTask = store.unarchiveTask(taskId, { actor: body.actor || 'user' });
+          const task = enrichTask(unarchivedTask);
+          sse.broadcast('state:changed', { reason: 'task_unarchived', taskId });
+          sendJson(res, 200, { ok: true, task });
+          return;
+        }
+
+        if (action === 'commit' && method === 'POST') {
+          const body = await readJsonBody(req);
+          const result = commitTask(activeRootDir, store, taskId, {
+            runGate: body.runGate !== false,
+            message: body.message || null,
+          });
+          const task = enrichTask(result.task);
+          sse.broadcast('state:changed', { reason: 'task_committed', taskId });
+          sendJson(res, 200, {
+            ok: true,
+            task,
+            commitHash: result.commitHash,
+            stagedFiles: result.stagedFiles,
+            alreadyClean: result.alreadyClean,
+          });
           return;
         }
 
@@ -1324,6 +1416,9 @@ export function createServer(options = {}) {
         if (body.autoRunOnInProgress !== undefined) {
           storePatch.autoRunOnInProgress = body.autoRunOnInProgress;
         }
+        if (body.autoCommitOnReady !== undefined) {
+          storePatch.autoCommitOnReady = body.autoCommitOnReady;
+        }
         if (body.maxConcurrentRuns !== undefined) {
           storePatch.maxConcurrentRuns = body.maxConcurrentRuns;
         } else if (body.maxConcurrency !== undefined) {
@@ -1340,6 +1435,12 @@ export function createServer(options = {}) {
         }
         if (body.boardViewMode !== undefined) {
           storePatch.boardViewMode = body.boardViewMode;
+        }
+        if (body.autoArchiveDays !== undefined) {
+          storePatch.autoArchiveDays = body.autoArchiveDays;
+        }
+        if (body.autoExpireDays !== undefined) {
+          storePatch.autoExpireDays = body.autoExpireDays;
         }
 
         if (Object.keys(storePatch).length > 0) {

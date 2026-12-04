@@ -23,10 +23,13 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import {
   computeQueue,
   DESTINATIONS,
+  ENVIRONMENTS,
   findFileOverlaps,
+  findUnmetDependencies,
   formatStatusLine,
   getRequiredReviewers,
   normalizeFilePath,
+  normalizeLabels,
   parseStatusLine,
   PLANNING_LANES,
   PRIORITIES,
@@ -52,11 +55,14 @@ const ALLOWED_BOARD_VIEW_MODES = new Set(['dual', 'unified']);
 
 const DEFAULT_CONFIG = Object.freeze({
   autoRunOnInProgress: true,
+  autoCommitOnReady: true,
   maxConcurrentRuns: 2,
   defaultEngine: 'mock',
   defaultMode: 'impl',
   theme: 'dark',
   boardViewMode: 'dual',
+  autoArchiveDays: 7,
+  autoExpireDays: 30,
 });
 
 export class StoreError extends Error {
@@ -105,6 +111,41 @@ export function slugify(text, maxLen = 60) {
     .slice(0, maxLen)
     .replace(/-+$/g, '');
   return slug || 'untitled';
+}
+
+function normalizeDependsOn(raw, selfId = null) {
+  if (raw === undefined || raw === null || raw === '') return [];
+  const items = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'string'
+      ? raw.split(',')
+      : [];
+  const seen = new Set();
+  const out = [];
+  for (const item of items) {
+    const clean = typeof item === 'string' ? item.trim() : '';
+    if (!clean) continue;
+    validateTaskId(clean);
+    if (selfId && clean === selfId) {
+      throw new StoreError('SELF_DEPENDENCY', 'Uma tarefa não pode depender de si mesma.', 400);
+    }
+    if (!seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+function normalizeParentTaskId(raw, selfId = null) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const clean = String(raw).trim();
+  if (!clean) return null;
+  validateTaskId(clean);
+  if (selfId && clean === selfId) {
+    throw new StoreError('SELF_PARENT', 'Uma tarefa não pode ser pai de si mesma.', 400);
+  }
+  return clean;
 }
 
 /**
@@ -466,7 +507,7 @@ function buildTaskMarkdown(input) {
   const proof = String(input.proof || '').trim() || 'node --test';
   const problem =
     String(input.problem || '').trim() ||
-    `Registrar e entregar a demanda "${title}" com validação automatizada.`;
+    `Entregar "${title}" com escopo fechado e verificação automatizada.`;
 
   const rawAcs = Array.isArray(input.acceptanceCriteria) ? input.acceptanceCriteria : [];
   const acLines =
@@ -489,7 +530,7 @@ function buildTaskMarkdown(input) {
 
   const approach =
     String(input.approach || '').trim() ||
-    'Executar implementação incremental nos arquivos declarados e validar com testes.';
+    'Implementar alterações diretas nos arquivos declarados e validar com o oráculo definido.';
 
   const rawFiles = Array.isArray(input.files) ? input.files : [];
   const fileLines =
@@ -508,6 +549,35 @@ function buildTaskMarkdown(input) {
   const today = new Date().toISOString().slice(0, 10);
   const actor = input.actor || 'user';
 
+  const normLabels = normalizeLabels(input.labels);
+  const normDeps = Array.isArray(input.dependsOn)
+    ? input.dependsOn.filter(Boolean)
+    : typeof input.dependsOn === 'string' && input.dependsOn.trim()
+      ? input.dependsOn.split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+  const hasOrchestration = Boolean(
+    input.environment ||
+      normLabels.length > 0 ||
+      input.assignee ||
+      input.priority ||
+      input.parentTaskId ||
+      normDeps.length > 0 ||
+      input.nextInChain,
+  );
+  const orchestrationLines = hasOrchestration
+    ? [
+        '## Orchestration',
+        `- **Environment:** ${input.environment || 'work'}`,
+        `- **Agent:** ${input.assignee || 'unassigned'}`,
+        `- **Priority:** ${input.priority || 'P2'}`,
+        `- **Labels:** ${normLabels.length > 0 ? normLabels.join(', ') : 'none'}`,
+        `- **Parent:** ${input.parentTaskId || 'none'}`,
+        `- **Depends on:** ${normDeps.length > 0 ? normDeps.join(', ') : 'none'}`,
+        `- **Next in chain:** ${input.nextInChain || 'none'}`,
+        '',
+      ]
+    : [];
+
   return [
     `# Task: ${title}`,
     '',
@@ -520,6 +590,7 @@ function buildTaskMarkdown(input) {
     '## Proof',
     proof,
     '',
+    ...orchestrationLines,
     '## Problem',
     problem,
     '',
@@ -637,6 +708,12 @@ export function createStore(rootDir) {
       }
       board.config.autoRunOnInProgress = patch.autoRunOnInProgress;
     }
+    if (patch.autoCommitOnReady !== undefined) {
+      if (typeof patch.autoCommitOnReady !== 'boolean') {
+        throw new StoreError('INVALID_CONFIG', 'autoCommitOnReady deve ser boolean', 400);
+      }
+      board.config.autoCommitOnReady = patch.autoCommitOnReady;
+    }
     if (patch.maxConcurrentRuns !== undefined) {
       const n = Number(patch.maxConcurrentRuns);
       if (!Number.isInteger(n) || n < 1 || n > 10) {
@@ -676,6 +753,20 @@ export function createStore(rootDir) {
         );
       }
       board.config.boardViewMode = patch.boardViewMode;
+    }
+    if (patch.autoArchiveDays !== undefined) {
+      const days = Number(patch.autoArchiveDays);
+      if (!Number.isInteger(days) || days < 0 || days > 365) {
+        throw new StoreError('INVALID_CONFIG', 'autoArchiveDays deve ser inteiro entre 0 e 365', 400);
+      }
+      board.config.autoArchiveDays = days;
+    }
+    if (patch.autoExpireDays !== undefined) {
+      const days = Number(patch.autoExpireDays);
+      if (!Number.isInteger(days) || days < 0 || days > 365) {
+        throw new StoreError('INVALID_CONFIG', 'autoExpireDays deve ser inteiro entre 0 e 365', 400);
+      }
+      board.config.autoExpireDays = days;
     }
     writeBoard(board);
     return board.config;
@@ -842,12 +933,17 @@ export function createStore(rootDir) {
     const tier = TIERS.includes(rawMeta.tier) ? rawMeta.tier : 'T2';
     const type = TYPES.includes(rawMeta.type) ? rawMeta.type : 'Feature';
     const priority = PRIORITIES.includes(rawMeta.priority) ? rawMeta.priority : 'P2';
+    const environment = ENVIRONMENTS.includes(rawMeta.environment) ? rawMeta.environment : 'work';
     const sensitiveSurface = Boolean(rawMeta.sensitiveSurface);
     const userFacing = Boolean(rawMeta.userFacing);
     const meta = {
       priority,
       tier,
       type,
+      environment,
+      labels: normalizeLabels(rawMeta.labels),
+      parentTaskId: rawMeta.parentTaskId || null,
+      dependsOn: Array.isArray(rawMeta.dependsOn) ? rawMeta.dependsOn : [],
       boardLane: statusToDefaultLane(taskParsed.status, { ...rawMeta, type }),
       assignee: rawMeta.assignee || null,
       reviewer: rawMeta.reviewer || null,
@@ -859,6 +955,9 @@ export function createStore(rootDir) {
       order: typeof rawMeta.order === 'number' ? rawMeta.order : 0,
       blockedNeedsUser: Boolean(rawMeta.blockedNeedsUser),
       blockedFrom: taskParsed.blockedFrom || rawMeta.blockedFrom || null,
+      archived: Boolean(rawMeta.archived),
+      archivedAt: rawMeta.archivedAt || null,
+      expiresAt: rawMeta.expiresAt || null,
       schedule: rawMeta.schedule || null,
       githubIssue: rawMeta.githubIssue || null,
       createdAt: rawMeta.createdAt || new Date(taskParsed.mtimeMs || Date.now()).toISOString(),
@@ -951,6 +1050,19 @@ export function createStore(rootDir) {
       throw new StoreError('INVALID_PRIORITY', `Prioridade inválida: "${priority}"`, 400);
     }
 
+    const environment = input.environment || 'work';
+    if (!ENVIRONMENTS.includes(environment)) {
+      throw new StoreError(
+        'INVALID_ENVIRONMENT',
+        `Ambiente inválido: "${environment}". Use ${ENVIRONMENTS.join(', ')}.`,
+        400,
+      );
+    }
+
+    const labels = normalizeLabels(input.labels);
+    const parentTaskId = normalizeParentTaskId(input.parentTaskId);
+    const dependsOn = normalizeDependsOn(input.dependsOn);
+
     const assignee = input.assignee || null;
     const reviewer = input.reviewer || null;
     const reviewCheck = validateReviewerAssignment({ tier, assignee, reviewer });
@@ -981,7 +1093,16 @@ export function createStore(rootDir) {
     validateTaskId(candidateId);
 
     const filePath = resolveTaskFile(candidateId);
-    const markdown = buildTaskMarkdown({ ...input, title, acceptanceCriteria: acs });
+    const markdown = buildTaskMarkdown({
+      ...input,
+      title,
+      priority,
+      environment,
+      labels,
+      parentTaskId,
+      dependsOn,
+      acceptanceCriteria: acs,
+    });
     atomicWriteFile(filePath, markdown);
 
     const now = new Date().toISOString();
@@ -992,6 +1113,10 @@ export function createStore(rootDir) {
       priority,
       tier,
       type,
+      environment,
+      labels,
+      parentTaskId,
+      dependsOn,
       boardLane,
       assignee,
       reviewer,
@@ -1002,6 +1127,9 @@ export function createStore(rootDir) {
       order: typeof input.order === 'number' ? input.order : nextOrder,
       blockedNeedsUser: false,
       blockedFrom: null,
+      archived: false,
+      archivedAt: null,
+      expiresAt: null,
       schedule: input.schedule || null,
       githubIssue: input.githubIssue || null,
       createdAt: now,
@@ -1017,6 +1145,205 @@ export function createStore(rootDir) {
     writeBoard(board);
 
     return readTaskById(candidateId, board);
+  }
+
+  function validateTaskDraft(draft = {}) {
+    const title = typeof draft.title === 'string' ? draft.title.trim() : '';
+    if (!title) {
+      throw new StoreError('TITLE_REQUIRED', 'Título obrigatório', 400);
+    }
+    const boardLane = draft.boardLane || 'planned';
+    if (!PLANNING_LANES.includes(boardLane)) {
+      throw new StoreError(
+        'INVALID_LANE',
+        `Raia de criação inválida: "${boardLane}". Use ${PLANNING_LANES.join(', ')}.`,
+        400,
+      );
+    }
+    const tier = draft.tier || 'T2';
+    if (!TIERS.includes(tier)) {
+      throw new StoreError('INVALID_TIER', `Tier inválido: "${tier}"`, 400);
+    }
+    const type = draft.type || (boardLane === 'to_fix' ? 'Bug' : 'Feature');
+    if (!TYPES.includes(type)) {
+      throw new StoreError('INVALID_TYPE', `Tipo inválido: "${type}"`, 400);
+    }
+    const priority = draft.priority || 'P2';
+    if (!PRIORITIES.includes(priority)) {
+      throw new StoreError('INVALID_PRIORITY', `Prioridade inválida: "${priority}"`, 400);
+    }
+    const environment = draft.environment || 'work';
+    if (!ENVIRONMENTS.includes(environment)) {
+      throw new StoreError(
+        'INVALID_ENVIRONMENT',
+        `Ambiente inválido: "${environment}". Use ${ENVIRONMENTS.join(', ')}.`,
+        400,
+      );
+    }
+    const reviewCheck = validateReviewerAssignment({
+      tier,
+      assignee: draft.assignee || null,
+      reviewer: draft.reviewer || null,
+    });
+    if (!reviewCheck.ok) {
+      throw new StoreError(reviewCheck.code, reviewCheck.message, reviewCheck.statusCode);
+    }
+    const quickCreate = Boolean(draft.quickCreate);
+    const acs = Array.isArray(draft.acceptanceCriteria)
+      ? draft.acceptanceCriteria.filter((a) => (typeof a === 'string' ? a.trim() : a?.text?.trim()))
+      : [];
+    if (!quickCreate && tier !== 'Prototype' && acs.length === 0) {
+      throw new StoreError(
+        'AC_REQUIRED',
+        `Informe ao menos 1 critério de aceite para "${title}"`,
+        400,
+      );
+    }
+  }
+
+  function createTaskChain(input = {}) {
+    const rawTasks = Array.isArray(input.tasks) ? input.tasks : [];
+    if (rawTasks.length === 0) {
+      throw new StoreError('CHAIN_TASKS_REQUIRED', 'Informe ao menos 1 tarefa na cadeia.', 400);
+    }
+
+    const defaultEnv = input.environment || 'work';
+    if (!ENVIRONMENTS.includes(defaultEnv)) {
+      throw new StoreError(
+        'INVALID_ENVIRONMENT',
+        `Ambiente inválido: "${defaultEnv}". Use ${ENVIRONMENTS.join(', ')}.`,
+        400,
+      );
+    }
+    const baseLabels = normalizeLabels(input.labels);
+    const defaultLane = input.boardLane || 'planned';
+    const defaultActor = input.actor || 'maestro';
+
+    // Validate parent upfront
+    let existingParentId = null;
+    let parentDraft = null;
+    if (typeof input.parent === 'string' && input.parent.trim()) {
+      existingParentId = normalizeParentTaskId(input.parent);
+      const foundParent = readTaskById(existingParentId);
+      if (!foundParent) {
+        throw new StoreError('NOT_FOUND', `Tarefa pai não encontrada: ${existingParentId}`, 404);
+      }
+    } else if (input.parent && typeof input.parent === 'object') {
+      parentDraft = {
+        ...input.parent,
+        boardLane: input.parent.boardLane || defaultLane,
+        environment: input.parent.environment || defaultEnv,
+        labels: normalizeLabels([...baseLabels, ...(normalizeLabels(input.parent.labels))]),
+        aiEngine: input.parent.aiEngine || input.aiEngine,
+        actor: input.parent.actor || defaultActor,
+      };
+      validateTaskDraft(parentDraft);
+    }
+
+    // Index steps by symbolic key and validate all drafts before touching disk
+    const steps = [];
+    const stepByKey = new Map();
+    for (let i = 0; i < rawTasks.length; i++) {
+      const raw = rawTasks[i];
+      if (!raw || typeof raw !== 'object') {
+        throw new StoreError('INVALID_CHAIN_STEP', `Etapa #${i + 1} da cadeia inválida.`, 400);
+      }
+      const key = String(raw.key || raw.id || `S${i + 1}`).trim();
+      if (stepByKey.has(key)) {
+        throw new StoreError('DUPLICATE_STEP_KEY', `Chave duplicada na cadeia: "${key}"`, 400);
+      }
+      const mergedStep = {
+        ...raw,
+        key,
+        boardLane: raw.boardLane || defaultLane,
+        environment: raw.environment || defaultEnv,
+        labels: normalizeLabels([...baseLabels, ...(normalizeLabels(raw.labels))]),
+        aiEngine: raw.aiEngine || input.aiEngine,
+        actor: raw.actor || defaultActor,
+        rawDependsOn: Array.isArray(raw.dependsOn)
+          ? raw.dependsOn.map((d) => String(d || '').trim()).filter(Boolean)
+          : typeof raw.dependsOn === 'string'
+            ? raw.dependsOn.split(',').map((d) => d.trim()).filter(Boolean)
+            : [],
+      };
+      validateTaskDraft(mergedStep);
+      stepByKey.set(key, mergedStep);
+      steps.push(mergedStep);
+    }
+
+    // Validate external dependsOn IDs and build adjacency for topological sort + cycle check
+    const dependents = new Map(steps.map((s) => [s.key, []]));
+    for (const step of steps) {
+      for (const dep of step.rawDependsOn) {
+        if (dep === step.key) {
+          throw new StoreError('SELF_DEPENDENCY', `Etapa "${step.key}" não pode depender de si mesma.`, 400);
+        }
+        if (stepByKey.has(dep)) {
+          dependents.get(dep).push(step.key);
+        } else {
+          validateTaskId(dep);
+        }
+      }
+    }
+
+    const visitState = new Map(); // 0/undefined = unvisited, 1 = visiting, 2 = visited
+    const topoOrder = [];
+    const visit = (key) => {
+      const st = visitState.get(key);
+      if (st === 1) {
+        throw new StoreError('DEPENDENCY_CYCLE', `Ciclo de dependências detectado em "${key}".`, 400);
+      }
+      if (st === 2) return;
+      visitState.set(key, 1);
+      const step = stepByKey.get(key);
+      for (const dep of step.rawDependsOn) {
+        if (stepByKey.has(dep)) visit(dep);
+      }
+      visitState.set(key, 2);
+      topoOrder.push(step);
+    };
+    for (const step of steps) {
+      visit(step.key);
+    }
+
+    // Materialize parent (if object) then tasks in topological order
+    let createdParent = null;
+    if (parentDraft) {
+      createdParent = createTask(parentDraft);
+      existingParentId = createdParent.id;
+    }
+
+    const idMap = {};
+    const createdTasks = [];
+    for (const step of topoOrder) {
+      const resolvedDeps = step.rawDependsOn.map((dep) => idMap[dep] || dep);
+      const nextSteps = (dependents.get(step.key) || []).map((k) => {
+        const nextStep = stepByKey.get(k);
+        return nextStep?.assignee ? `${nextStep.assignee} (${k}: ${nextStep.title})` : `${k}: ${nextStep.title}`;
+      });
+      const created = createTask({
+        ...step,
+        parentTaskId: step.parentTaskId || existingParentId || null,
+        dependsOn: resolvedDeps,
+        nextInChain: step.nextInChain || (nextSteps.length > 0 ? nextSteps.join('; ') : null),
+      });
+      idMap[step.key] = created.id;
+      createdTasks.push(created);
+    }
+
+    recordActivity({
+      actor: defaultActor,
+      engine: input.aiEngine || null,
+      type: 'chain_created',
+      taskId: createdParent ? createdParent.id : createdTasks[0]?.id || null,
+      message: `Cadeia criada com ${createdTasks.length} tarefa(s) (${defaultEnv})`,
+    });
+
+    return {
+      parent: createdParent,
+      tasks: createdTasks,
+      idMap,
+    };
   }
 
   function updateTask(taskId, patch = {}, { actor = 'user', expectedMtimeMs } = {}) {
@@ -1042,6 +1369,22 @@ export function createStore(rootDir) {
     if (patch.priority !== undefined && !PRIORITIES.includes(patch.priority)) {
       throw new StoreError('INVALID_PRIORITY', `Prioridade inválida: "${patch.priority}"`, 400);
     }
+    if (patch.environment !== undefined && !ENVIRONMENTS.includes(patch.environment)) {
+      throw new StoreError(
+        'INVALID_ENVIRONMENT',
+        `Ambiente inválido: "${patch.environment}". Use ${ENVIRONMENTS.join(', ')}.`,
+        400,
+      );
+    }
+    const nextLabels = patch.labels !== undefined ? normalizeLabels(patch.labels) : normalizeLabels(meta.labels);
+    const nextParentTaskId =
+      patch.parentTaskId !== undefined ? normalizeParentTaskId(patch.parentTaskId, taskId) : meta.parentTaskId || null;
+    const nextDependsOn =
+      patch.dependsOn !== undefined
+        ? normalizeDependsOn(patch.dependsOn, taskId)
+        : Array.isArray(meta.dependsOn)
+          ? meta.dependsOn
+          : [];
     if (patch.schedule && patch.schedule.destination && !DESTINATIONS.includes(patch.schedule.destination)) {
       throw new StoreError('INVALID_DESTINATION', `Destino inválido: "${patch.schedule.destination}"`, 400);
     }
@@ -1129,6 +1472,10 @@ export function createStore(rootDir) {
           : promoted && meta.type === 'Prototype'
             ? 'Feature'
             : meta.type,
+      environment: patch.environment !== undefined ? patch.environment : meta.environment || 'work',
+      labels: nextLabels,
+      parentTaskId: nextParentTaskId,
+      dependsOn: nextDependsOn,
       boardLane:
         patch.boardLane !== undefined && PLANNING_LANES.includes(patch.boardLane) && task.status === 'PLANNING'
           ? patch.boardLane
@@ -1146,6 +1493,9 @@ export function createStore(rootDir) {
       blockedNeedsUser:
         patch.blockedNeedsUser !== undefined ? Boolean(patch.blockedNeedsUser) : meta.blockedNeedsUser,
       blockedFrom: meta.blockedFrom || null,
+      archived: patch.archived !== undefined ? Boolean(patch.archived) : Boolean(meta.archived),
+      archivedAt: patch.archivedAt !== undefined ? patch.archivedAt : meta.archivedAt || null,
+      expiresAt: patch.expiresAt !== undefined ? patch.expiresAt : meta.expiresAt || null,
       schedule: patch.schedule !== undefined ? patch.schedule : meta.schedule,
       githubIssue: patch.githubIssue !== undefined ? patch.githubIssue : meta.githubIssue,
       createdAt: meta.createdAt || new Date().toISOString(),
@@ -1281,7 +1631,48 @@ export function createStore(rootDir) {
     });
     writeBoard(board);
 
-    return readTaskById(taskId, board);
+    const movedTask = readTaskById(taskId, board);
+    if (!options._skipParentSync && movedTask?.meta?.parentTaskId) {
+      syncParentStatus(movedTask.meta.parentTaskId, { actor });
+    }
+    return movedTask;
+  }
+
+  function syncParentStatus(parentId, { actor = 'system' } = {}) {
+    const allTasks = listTasks();
+    let parent = allTasks.find((t) => t.id === parentId);
+    if (!parent || parent.meta?.archived) return;
+    const children = allTasks.filter((t) => !t.meta?.archived && t.meta?.parentTaskId === parentId);
+    if (children.length === 0) return;
+
+    const activeOrDone = new Set(['IN_PROGRESS', 'IN_REVIEW', 'READY_TO_COMMIT', 'COMMITTED', 'SHIPPED']);
+    const reviewOrDone = new Set(['IN_REVIEW', 'READY_TO_COMMIT', 'COMMITTED', 'SHIPPED']);
+
+    if (parent.status === 'PLANNING' && children.some((c) => activeOrDone.has(c.status)) && parent.valid !== false) {
+      try {
+        moveTask(parentId, {
+          toStatus: 'IN_PROGRESS',
+          actor,
+          _skipParentSync: true,
+          ignoreDependencies: true,
+        });
+        parent = readTaskById(parentId);
+      } catch {
+        return;
+      }
+    }
+
+    if (parent && parent.status === 'IN_PROGRESS' && children.every((c) => reviewOrDone.has(c.status))) {
+      try {
+        moveTask(parentId, {
+          toStatus: 'IN_REVIEW',
+          actor,
+          _skipParentSync: true,
+        });
+      } catch {
+        // ignore if parent cannot auto-advance
+      }
+    }
   }
 
   function blockTask(taskId, { reason, blockedNeedsUser = false, actor = 'user', expectedMtimeMs } = {}) {
@@ -1308,6 +1699,133 @@ export function createStore(rootDir) {
       actor,
       expectedMtimeMs,
     });
+  }
+
+  function archiveTask(taskId, { actor = 'user', nowMs = Date.now() } = {}) {
+    validateTaskId(taskId);
+    const board = readBoard();
+    const task = readTaskById(taskId, board);
+    if (!task) {
+      throw new StoreError('NOT_FOUND', `Tarefa não encontrada: ${taskId}`, 404);
+    }
+    if (task.lock) {
+      throw new StoreError('TASK_LOCKED', `Tarefa bloqueada por lock de ${task.lock.agent}`, 409, {
+        holder: task.lock,
+      });
+    }
+    const existingMeta = board.tasks[taskId] || { ...task.meta };
+    const archivedAt = new Date(nowMs).toISOString();
+    const expireDays = Number(board.config?.autoExpireDays ?? DEFAULT_CONFIG.autoExpireDays);
+    const expiresAt = expireDays > 0 ? new Date(nowMs + expireDays * 86400000).toISOString() : null;
+
+    board.tasks[taskId] = {
+      ...existingMeta,
+      archived: true,
+      archivedAt,
+      expiresAt,
+    };
+    pushActivity(board, {
+      actor,
+      type: 'task_archived',
+      taskId,
+      message: `Card arquivado (${task.title})`,
+    });
+    writeBoard(board);
+    return readTaskById(taskId, board);
+  }
+
+  function unarchiveTask(taskId, { actor = 'user' } = {}) {
+    validateTaskId(taskId);
+    const board = readBoard();
+    const task = readTaskById(taskId, board);
+    if (!task) {
+      throw new StoreError('NOT_FOUND', `Tarefa não encontrada: ${taskId}`, 404);
+    }
+    const existingMeta = board.tasks[taskId] || { ...task.meta };
+    board.tasks[taskId] = {
+      ...existingMeta,
+      archived: false,
+      archivedAt: null,
+      expiresAt: null,
+    };
+    pushActivity(board, {
+      actor,
+      type: 'task_unarchived',
+      taskId,
+      message: `Card desarquivado (${task.title})`,
+    });
+    writeBoard(board);
+    return readTaskById(taskId, board);
+  }
+
+  function pruneTasks({ nowMs = Date.now(), actor = 'system' } = {}) {
+    const board = readBoard();
+    const autoArchiveDays = Number(board.config?.autoArchiveDays ?? DEFAULT_CONFIG.autoArchiveDays);
+    const autoExpireDays = Number(board.config?.autoExpireDays ?? DEFAULT_CONFIG.autoExpireDays);
+    const tasks = listTasks();
+    const archivableStatuses = new Set(['COMMITTED', 'SHIPPED', 'CANCELLED', 'SUPERSEDED']);
+    const archived = [];
+    const deleted = [];
+
+    for (const task of tasks) {
+      if (task.lock) continue;
+      const meta = board.tasks[task.id] || { ...task.meta };
+      const isArchived = Boolean(meta.archived);
+
+      // 1. Auto-archive completed/closed cards older than autoArchiveDays
+      if (!isArchived && autoArchiveDays > 0 && archivableStatuses.has(task.status)) {
+        const refMs = task.mtimeMs || Date.parse(meta.createdAt || '') || nowMs;
+        if (nowMs - refMs >= autoArchiveDays * 86400000) {
+          const archivedAt = new Date(nowMs).toISOString();
+          const expiresAt =
+            autoExpireDays > 0 ? new Date(nowMs + autoExpireDays * 86400000).toISOString() : null;
+          board.tasks[task.id] = {
+            ...meta,
+            archived: true,
+            archivedAt,
+            expiresAt,
+          };
+          archived.push(task.id);
+          continue;
+        }
+      }
+
+      // 2. Auto-delete expired archived cards
+      if (isArchived && autoExpireDays > 0) {
+        const expMs = meta.expiresAt ? Date.parse(meta.expiresAt) : NaN;
+        const archMs = meta.archivedAt ? Date.parse(meta.archivedAt) : task.mtimeMs || nowMs;
+        const expired = Number.isFinite(expMs)
+          ? nowMs >= expMs
+          : nowMs - archMs >= autoExpireDays * 86400000;
+        if (expired) {
+          const filePath = resolveTaskFile(task.id);
+          try {
+            if (existsSync(filePath)) unlinkSync(filePath);
+          } catch {
+            // ignore unlink error if already removed
+          }
+          delete board.tasks[task.id];
+          deleted.push(task.id);
+        }
+      }
+    }
+
+    if (archived.length > 0 || deleted.length > 0) {
+      pushActivity(board, {
+        actor,
+        type: 'tasks_pruned',
+        taskId: deleted[0] || archived[0] || null,
+        message: `Limpeza TTL: ${archived.length} arquivado(s), ${deleted.length} expirado(s)`,
+      });
+      writeBoard(board);
+    }
+
+    return {
+      archived,
+      deleted,
+      autoArchiveDays,
+      autoExpireDays,
+    };
   }
 
   // ---- Atomic Queue Claim & Release ----
@@ -1348,6 +1866,15 @@ export function createStore(rootDir) {
           `Conflito de arquivos (RN-05) com ${overlaps[0].taskId}: ${overlaps[0].files.join(', ')}`,
           409,
           { overlaps },
+        );
+      }
+      const unmet = findUnmetDependencies(task, allTasks);
+      if (unmet.length > 0) {
+        throw new StoreError(
+          'UNMET_DEPENDENCIES',
+          `Dependência(s) pendente(s): ${unmet.map((u) => u.taskId).join(', ')}`,
+          409,
+          { unmetDependencies: unmet },
         );
       }
     } else if (task.status === 'IN_REVIEW') {
@@ -1727,11 +2254,15 @@ export function createStore(rootDir) {
     listTasks,
     getTask: (id) => readTaskById(id),
     createTask,
+    createTaskChain,
     updateTask,
     toggleAc,
     moveTask,
     blockTask,
     unblockTask,
+    archiveTask,
+    unarchiveTask,
+    pruneTasks,
     acquireLock,
     releaseLock,
     getLock,

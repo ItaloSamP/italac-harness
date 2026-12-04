@@ -673,4 +673,330 @@ describe('Harness Hub Server (S4) & CLI E2E', () => {
     const syncJson = JSON.parse(syncOut);
     assert.equal(syncJson.ok, true);
   });
+
+  it('POST /api/tasks/chain, GET /api/tasks filters, and CLI create / plan --stdin work end-to-end', async () => {
+    const chainRes = await fetch(`${baseUrl}/api/tasks/chain`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        environment: 'company',
+        labels: ['sprint-1', 'backend'],
+        tasks: [
+          {
+            key: 'S1',
+            title: 'API endpoint chain S1',
+            priority: 'P1',
+            assignee: '@developer',
+            acceptanceCriteria: ['Endpoint responde 200'],
+            files: ['hub/chain-s1.mjs'],
+          },
+          {
+            key: 'S2',
+            title: 'API endpoint chain S2',
+            priority: 'P1',
+            assignee: '@qa-engineer',
+            dependsOn: ['S1'],
+            acceptanceCriteria: ['Teste E2E passa'],
+            files: ['hub/chain-s2.mjs'],
+          },
+        ],
+      }),
+    });
+    assert.equal(chainRes.status, 201);
+    const chainBody = await chainRes.json();
+    assert.equal(chainBody.ok, true);
+    assert.equal(chainBody.tasks.length, 2);
+    assert.deepEqual(chainBody.tasks[1].meta.dependsOn, [chainBody.idMap.S1]);
+
+    const filteredRes = await fetch(`${baseUrl}/api/tasks?environment=company&label=backend`);
+    assert.equal(filteredRes.status, 200);
+    const filteredBody = await filteredRes.json();
+    assert.ok(filteredBody.tasks.some((t) => t.id === chainBody.idMap.S1));
+    assert.ok(filteredBody.tasks.some((t) => t.id === chainBody.idMap.S2));
+
+    // CLI create
+    const cliCreateOut = execFileSync(
+      process.execPath,
+      [
+        HUB_CLI,
+        'create',
+        '--title',
+        'CLI orchestrated card',
+        '--agent',
+        '@developer',
+        '--priority',
+        'P0',
+        '--env',
+        'personal',
+        '--labels',
+        'estudo,automacao',
+        '--ac',
+        'Arquivo criado com metadados',
+        '--file',
+        'scripts/cli-created.mjs',
+        '--root',
+        tmpDir,
+        '--json',
+      ],
+      { encoding: 'utf8' },
+    );
+    const cliCreated = JSON.parse(cliCreateOut);
+    assert.equal(cliCreated.ok, true);
+    assert.equal(cliCreated.task.meta.environment, 'personal');
+    assert.deepEqual(cliCreated.task.meta.labels, ['estudo', 'automacao']);
+
+    // CLI plan --stdin
+    const planPayload = JSON.stringify({
+      environment: 'work',
+      labels: ['cli-chain'],
+      tasks: [
+        {
+          key: 'A',
+          title: 'CLI Plan Step A',
+          assignee: '@tech-lead',
+          quickCreate: true,
+          files: ['scripts/plan-a.mjs'],
+        },
+        {
+          key: 'B',
+          title: 'CLI Plan Step B',
+          assignee: '@developer',
+          dependsOn: ['A'],
+          quickCreate: true,
+          files: ['scripts/plan-b.mjs'],
+        },
+      ],
+    });
+    const cliPlanOut = execFileSync(
+      process.execPath,
+      [HUB_CLI, 'plan', '--stdin', '--root', tmpDir, '--json'],
+      { encoding: 'utf8', input: planPayload },
+    );
+    const cliPlanJson = JSON.parse(cliPlanOut);
+    assert.equal(cliPlanJson.ok, true);
+    assert.equal(cliPlanJson.tasks.length, 2);
+    assert.deepEqual(cliPlanJson.tasks[1].meta.dependsOn, [cliPlanJson.idMap.A]);
+  });
+
+  it('supports POST /api/tasks/:id/archive, unarchive, prune, ?archived=, TTL config, and CLI archive/unarchive/prune', async () => {
+    const createRes = await fetch(`${baseUrl}/api/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'HTTP Archive Lifecycle',
+        quickCreate: true,
+        assignee: '@developer',
+        files: ['hub/archive-http.mjs'],
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const taskId = (await createRes.json()).task.id;
+
+    // Update TTL config
+    const cfgRes = await fetch(`${baseUrl}/api/config`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ autoArchiveDays: 5, autoExpireDays: 14 }),
+    });
+    assert.equal(cfgRes.status, 200);
+    const cfgBody = await cfgRes.json();
+    assert.equal(cfgBody.config.autoArchiveDays, 5);
+    assert.equal(cfgBody.config.autoExpireDays, 14);
+
+    // Archive via HTTP
+    const archRes = await fetch(`${baseUrl}/api/tasks/${taskId}/archive`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actor: 'user' }),
+    });
+    assert.equal(archRes.status, 200);
+    const archBody = await archRes.json();
+    assert.equal(archBody.task.meta.archived, true);
+    assert.ok(archBody.task.meta.expiresAt);
+
+    // ?archived=true / ?archived=false
+    const onlyArchived = await (await fetch(`${baseUrl}/api/tasks?archived=true`)).json();
+    assert.ok(onlyArchived.tasks.some((t) => t.id === taskId));
+    const onlyActive = await (await fetch(`${baseUrl}/api/tasks?archived=false`)).json();
+    assert.equal(onlyActive.tasks.some((t) => t.id === taskId), false);
+
+    // Unarchive via HTTP
+    const unarchRes = await fetch(`${baseUrl}/api/tasks/${taskId}/unarchive`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actor: 'user' }),
+    });
+    assert.equal(unarchRes.status, 200);
+    assert.equal((await unarchRes.json()).task.meta.archived, false);
+
+    // Prune via HTTP
+    const pruneRes = await fetch(`${baseUrl}/api/tasks/prune`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actor: 'user' }),
+    });
+    assert.equal(pruneRes.status, 200);
+    const pruneBody = await pruneRes.json();
+    assert.equal(pruneBody.ok, true);
+    assert.equal(pruneBody.autoArchiveDays, 5);
+    assert.equal(pruneBody.autoExpireDays, 14);
+
+    // CLI archive / unarchive / prune
+    const cliArch = JSON.parse(
+      execFileSync(process.execPath, [HUB_CLI, 'archive', taskId, '--root', tmpDir, '--json'], {
+        encoding: 'utf8',
+      }),
+    );
+    assert.equal(cliArch.task.meta.archived, true);
+
+    const cliUnarch = JSON.parse(
+      execFileSync(process.execPath, [HUB_CLI, 'unarchive', taskId, '--root', tmpDir, '--json'], {
+        encoding: 'utf8',
+      }),
+    );
+    assert.equal(cliUnarch.task.meta.archived, false);
+
+    const cliPrune = JSON.parse(
+      execFileSync(process.execPath, [HUB_CLI, 'prune', '--root', tmpDir, '--json'], {
+        encoding: 'utf8',
+      }),
+    );
+    assert.equal(cliPrune.ok, true);
+  });
+
+  it('auto-commits locally on READY_TO_COMMIT and supports POST /api/tasks/:id/commit', async () => {
+    const gitRepo = createTempRepo();
+    const gitHub = createServer({
+      rootDir: gitRepo,
+      port: 0,
+      skipCliCheck: true,
+      mockStepDelayMs: 5,
+    });
+    const info = await gitHub.start();
+    const gitBaseUrl = info.url;
+    try {
+      execFileSync('git', ['init', '-q'], { cwd: gitRepo });
+      execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: gitRepo });
+      execFileSync('git', ['config', 'user.email', 'test@example.invalid'], { cwd: gitRepo });
+      execFileSync('git', ['config', 'commit.gpgsign', 'false'], { cwd: gitRepo });
+      writeFileSync(join(gitRepo, 'README.md'), 'init\n', 'utf8');
+      execFileSync('git', ['add', 'README.md'], { cwd: gitRepo });
+      execFileSync('git', ['commit', '-q', '-m', 'chore: init'], { cwd: gitRepo });
+
+      // 1. Auto-commit when moving IN_REVIEW -> READY_TO_COMMIT
+      mkdirSync(join(gitRepo, 'src'), { recursive: true });
+      writeFileSync(join(gitRepo, 'src', 'feature.mjs'), 'export const x = 1;\n', 'utf8');
+
+      const c1 = await (
+        await fetch(`${gitBaseUrl}/api/tasks`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: 'Auto commit feature',
+            assignee: '@developer',
+            reviewer: '@code-reviewer',
+            acceptanceCriteria: ['Feature exporta x'],
+            files: ['src/feature.mjs'],
+          }),
+        })
+      ).json();
+      assert.equal(c1.ok, true);
+      const t1 = c1.task.id;
+
+      await fetch(`${gitBaseUrl}/api/tasks/${t1}/move`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ toStatus: 'IN_PROGRESS', actor: '@developer', skipAutoRun: true }),
+      });
+      await fetch(`${gitBaseUrl}/api/tasks/${t1}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ toggleAc: { index: 0, done: true, evidence: 'ok' } }),
+      });
+      await fetch(`${gitBaseUrl}/api/tasks/${t1}/move`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ toStatus: 'IN_REVIEW', actor: '@developer' }),
+      });
+      await fetch(`${gitBaseUrl}/api/tasks/${t1}/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reviewer: '@code-reviewer' }),
+      });
+
+      const readyRes = await fetch(`${gitBaseUrl}/api/tasks/${t1}/move`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ toStatus: 'READY_TO_COMMIT', actor: '@code-reviewer' }),
+      });
+      assert.equal(readyRes.status, 200);
+      const readyBody = await readyRes.json();
+      assert.ok(readyBody.commit?.commitHash, 'Expected automatic commitHash');
+      assert.equal(readyBody.task.status, 'COMMITTED');
+      assert.ok(readyBody.commit.stagedFiles.includes('src/feature.mjs'));
+
+      // 2. Manual POST /api/tasks/:id/commit when moved with skipAutoCommit: true
+      writeFileSync(join(gitRepo, 'src', 'manual.mjs'), 'export const y = 2;\n', 'utf8');
+      const c2 = await (
+        await fetch(`${gitBaseUrl}/api/tasks`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: 'Manual commit button flow',
+            assignee: '@developer',
+            reviewer: '@code-reviewer',
+            acceptanceCriteria: ['Manual exporta y'],
+            files: ['src/manual.mjs'],
+          }),
+        })
+      ).json();
+      const t2 = c2.task.id;
+
+      await fetch(`${gitBaseUrl}/api/tasks/${t2}/move`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ toStatus: 'IN_PROGRESS', actor: '@developer', skipAutoRun: true }),
+      });
+      await fetch(`${gitBaseUrl}/api/tasks/${t2}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ toggleAc: { index: 0, done: true, evidence: 'ok' } }),
+      });
+      await fetch(`${gitBaseUrl}/api/tasks/${t2}/move`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ toStatus: 'IN_REVIEW', actor: '@developer' }),
+      });
+      await fetch(`${gitBaseUrl}/api/tasks/${t2}/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reviewer: '@code-reviewer' }),
+      });
+      const skipRes = await (
+        await fetch(`${gitBaseUrl}/api/tasks/${t2}/move`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            toStatus: 'READY_TO_COMMIT',
+            actor: '@code-reviewer',
+            skipAutoCommit: true,
+          }),
+        })
+      ).json();
+      assert.equal(skipRes.task.status, 'READY_TO_COMMIT');
+
+      const manualCommitRes = await fetch(`${gitBaseUrl}/api/tasks/${t2}/commit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.equal(manualCommitRes.status, 200);
+      const manualBody = await manualCommitRes.json();
+      assert.ok(manualBody.commitHash);
+      assert.equal(manualBody.task.status, 'COMMITTED');
+    } finally {
+      await gitHub.stop();
+      rmSync(gitRepo, { recursive: true, force: true });
+    }
+  });
 });

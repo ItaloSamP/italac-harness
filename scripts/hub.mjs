@@ -2,17 +2,25 @@
 // Unified Agent & Operator CLI for Harness Hub.
 // Usage:
 //   node scripts/hub.mjs serve   [--port 7331] [--open] [--root <path>]
-//   node scripts/hub.mjs queue   [--agent <@agent>] [--bucket build|review|commit] [--json] [--root <path>]
-//   node scripts/hub.mjs claim   <taskId> --agent <agent> [--ai <engine> | --engine <engine>] [--json] [--root <path>]
-//   node scripts/hub.mjs release <taskId> [--agent <agent>] [--force] [--reason <text>] [--json] [--root <path>]
+//   node scripts/hub.mjs create  --title <text> [--agent <@agent>] [--priority P0..P3] [--env work|company|personal] [--labels a,b] [--depends-on id1,id2] [--json] [--root <path>]
+//   node scripts/hub.mjs plan    [--stdin | --file <path>] [--json] [--root <path>]
+//   node scripts/hub.mjs queue     [--agent <@agent>] [--bucket build|review|commit] [--json] [--root <path>]
+//   node scripts/hub.mjs claim     <taskId> --agent <agent> [--ai <engine> | --engine <engine>] [--json] [--root <path>]
+//   node scripts/hub.mjs release   <taskId> [--agent <agent>] [--force] [--reason <text>] [--json] [--root <path>]
+//   node scripts/hub.mjs archive   <taskId> [--json] [--root <path>]
+//   node scripts/hub.mjs unarchive <taskId> [--json] [--root <path>]
+//   node scripts/hub.mjs prune     [--json] [--root <path>]
+//   node scripts/hub.mjs commit    <taskId> [--message <text>] [--no-gate] [--json] [--root <path>]
 //   node scripts/hub.mjs status  [--json] [--root <path>]
 //   node scripts/hub.mjs sync    [--check] [--dry-run] [--force] [--platform <id>] [--json] [--root <path>]
 //   node scripts/hub.mjs --help
 
+import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getAdaptersStatus, PLATFORMS, syncAdapters } from '../hub/lib/adapters.mjs';
+import { commitTask } from '../hub/lib/committer.mjs';
 import { createStore, StoreError } from '../hub/lib/store.mjs';
 import { createServer } from '../hub/server.mjs';
 
@@ -30,10 +38,16 @@ function printHelp() {
       '',
       'Usage:',
       '  node scripts/hub.mjs serve   [--port 7331] [--open] [--root <path>]',
+      '  node scripts/hub.mjs create  --title <text> [--agent <@agent>] [--reviewer <@agent>] [--priority P0..P3] [--tier T2|T3|Hotfix|Prototype] [--type Feature|Bug|...] [--lane planned|scheduled|to_fix|queued] [--env work|company|personal] [--labels a,b] [--parent <taskId>] [--depends-on id1,id2] [--problem <text>] [--approach <text>] [--proof <oracle>] [--ac <text>] [--file <path>] [--quick] [--ai <engine>] [--json] [--root <path>]',
+      '  node scripts/hub.mjs plan    [--stdin | --file <jsonPath>] [--json] [--root <path>]',
       '  node scripts/hub.mjs queue   [--agent <@agent>] [--bucket build|review|commit] [--json] [--root <path>]',
       '  node scripts/hub.mjs claim   <taskId> --agent <agent> [--ai <engine>] [--json] [--root <path>]',
-      '  node scripts/hub.mjs release <taskId> [--agent <agent>] [--force] [--reason <text>] [--json] [--root <path>]',
-      '  node scripts/hub.mjs status  [--json] [--root <path>]',
+      '  node scripts/hub.mjs release   <taskId> [--agent <agent>] [--force] [--reason <text>] [--json] [--root <path>]',
+      '  node scripts/hub.mjs archive   <taskId> [--json] [--root <path>]',
+      '  node scripts/hub.mjs unarchive <taskId> [--json] [--root <path>]',
+      '  node scripts/hub.mjs prune     [--json] [--root <path>]',
+      '  node scripts/hub.mjs commit    <taskId> [--message <text>] [--no-gate] [--json] [--root <path>]',
+      '  node scripts/hub.mjs status    [--json] [--root <path>]',
       '  node scripts/hub.mjs sync    [--check] [--dry-run] [--force] [--platform all|antigravity|codex|cursor] [--json] [--root <path>]',
       '  node scripts/hub.mjs --help',
       '',
@@ -86,8 +100,27 @@ function parseFlags(argv) {
     open: false,
     noOpen: false,
     agent: null,
+    reviewer: null,
     bucket: null,
     engine: null,
+    title: null,
+    priority: null,
+    tier: null,
+    type: null,
+    lane: null,
+    environment: null,
+    labels: [],
+    parent: null,
+    dependsOn: [],
+    problem: null,
+    approach: null,
+    proof: null,
+    acs: [],
+    files: [],
+    quick: false,
+    stdin: false,
+    message: null,
+    noGate: false,
     force: false,
     reason: null,
     check: false,
@@ -113,6 +146,16 @@ function parseFlags(argv) {
       flags.check = true;
     } else if (arg === '--dry-run') {
       flags.dryRun = true;
+    } else if (arg === '--quick') {
+      flags.quick = true;
+    } else if (arg === '--stdin') {
+      flags.stdin = true;
+    } else if (arg === '--no-gate') {
+      flags.noGate = true;
+    } else if (arg === '--message' || arg === '-m') {
+      const val = argv[++i];
+      if (!val) throw new Error(`${arg} requires a commit message`);
+      flags.message = val;
     } else if (arg === '--root') {
       const val = argv[++i];
       if (!val) throw new Error('--root requires a directory path');
@@ -125,6 +168,66 @@ function parseFlags(argv) {
       const val = argv[++i];
       if (!val) throw new Error('--agent requires an agent name');
       flags.agent = normalizeAgent(val);
+    } else if (arg === '--reviewer') {
+      const val = argv[++i];
+      if (!val) throw new Error('--reviewer requires an agent name');
+      flags.reviewer = normalizeAgent(val);
+    } else if (arg === '--title') {
+      const val = argv[++i];
+      if (!val) throw new Error('--title requires text');
+      flags.title = val;
+    } else if (arg === '--priority') {
+      const val = argv[++i];
+      if (!val) throw new Error('--priority requires P0..P3');
+      flags.priority = val.trim().toUpperCase();
+    } else if (arg === '--tier') {
+      const val = argv[++i];
+      if (!val) throw new Error('--tier requires a tier');
+      flags.tier = val.trim();
+    } else if (arg === '--type') {
+      const val = argv[++i];
+      if (!val) throw new Error('--type requires a type');
+      flags.type = val.trim();
+    } else if (arg === '--lane') {
+      const val = argv[++i];
+      if (!val) throw new Error('--lane requires a planning lane');
+      flags.lane = val.trim();
+    } else if (arg === '--env' || arg === '--environment') {
+      const val = argv[++i];
+      if (!val) throw new Error(`${arg} requires work|company|personal`);
+      flags.environment = val.trim().toLowerCase();
+    } else if (arg === '--labels') {
+      const val = argv[++i];
+      if (!val) throw new Error('--labels requires comma-separated values');
+      flags.labels.push(...val.split(',').map((s) => s.trim()).filter(Boolean));
+    } else if (arg === '--parent') {
+      const val = argv[++i];
+      if (!val) throw new Error('--parent requires a taskId');
+      flags.parent = val.trim();
+    } else if (arg === '--depends-on') {
+      const val = argv[++i];
+      if (!val) throw new Error('--depends-on requires comma-separated taskIds');
+      flags.dependsOn.push(...val.split(',').map((s) => s.trim()).filter(Boolean));
+    } else if (arg === '--problem') {
+      const val = argv[++i];
+      if (!val) throw new Error('--problem requires text');
+      flags.problem = val;
+    } else if (arg === '--approach') {
+      const val = argv[++i];
+      if (!val) throw new Error('--approach requires text');
+      flags.approach = val;
+    } else if (arg === '--proof') {
+      const val = argv[++i];
+      if (!val) throw new Error('--proof requires an oracle');
+      flags.proof = val;
+    } else if (arg === '--ac') {
+      const val = argv[++i];
+      if (!val) throw new Error('--ac requires text');
+      flags.acs.push(val);
+    } else if (arg === '--file') {
+      const val = argv[++i];
+      if (!val) throw new Error('--file requires a path');
+      flags.files.push(val);
     } else if (arg === '--bucket') {
       const val = argv[++i];
       if (!val || !VALID_BUCKETS.has(val)) {
@@ -179,6 +282,84 @@ async function cmdServe(flags) {
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+}
+
+function cmdCreate(positionals, flags) {
+  const title = flags.title || positionals[0] || '';
+  if (!title) {
+    throw new Error('create requires --title <text> or a positional title');
+  }
+  const store = createStore(flags.root);
+  const task = store.createTask({
+    title,
+    assignee: flags.agent || null,
+    reviewer: flags.reviewer || null,
+    priority: flags.priority || 'P2',
+    tier: flags.tier || 'T2',
+    type: flags.type || undefined,
+    boardLane: flags.lane || 'planned',
+    environment: flags.environment || 'work',
+    labels: flags.labels,
+    parentTaskId: flags.parent || null,
+    dependsOn: flags.dependsOn,
+    problem: flags.problem || undefined,
+    approach: flags.approach || undefined,
+    proof: flags.proof || undefined,
+    acceptanceCriteria: flags.acs,
+    files: flags.files,
+    quickCreate: flags.quick || flags.acs.length === 0,
+    aiEngine: flags.engine || undefined,
+    actor: 'maestro',
+  });
+
+  if (flags.json) {
+    console.log(JSON.stringify({ ok: true, task }, null, 2));
+  } else {
+    console.log(
+      `Created ${task.id} (${task.meta.priority} · ${task.meta.environment} · ${task.meta.assignee || 'unassigned'}) -> ${task.filePath}`,
+    );
+  }
+  return 0;
+}
+
+function cmdPlan(positionals, flags) {
+  let rawJson = '';
+  const fileArg = flags.files[0] || positionals[0] || null;
+  if (flags.stdin) {
+    rawJson = readFileSync(0, 'utf8');
+  } else if (fileArg) {
+    rawJson = readFileSync(resolve(flags.root, fileArg), 'utf8');
+  } else {
+    throw new Error('plan requires --stdin or --file <jsonPath>');
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(rawJson);
+  } catch (err) {
+    throw new Error(`Invalid JSON payload: ${err.message}`);
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new Error('Plan payload must be a JSON object with { tasks: [...] }');
+  }
+
+  const store = createStore(flags.root);
+  const result = store.createTaskChain(payload);
+
+  if (flags.json) {
+    console.log(JSON.stringify({ ok: true, ...result }, null, 2));
+  } else {
+    if (result.parent) {
+      console.log(`Parent: ${result.parent.id} (${result.parent.meta.environment})`);
+    }
+    for (const t of result.tasks) {
+      const deps = t.meta.dependsOn?.length ? ` [after: ${t.meta.dependsOn.join(', ')}]` : '';
+      console.log(
+        `  ${t.meta.priority} | ${(t.meta.assignee || '-').padEnd(16)} | ${t.meta.environment.padEnd(8)} | ${t.id}${deps}`,
+      );
+    }
+  }
+  return 0;
 }
 
 function cmdQueue(flags) {
@@ -271,6 +452,60 @@ function cmdRelease(positionals, flags) {
       result.released
         ? `Released lock on ${taskId} (status=${result.task.status})`
         : `No active lock on ${taskId} (status=${result.task.status})`,
+    );
+  }
+  return 0;
+}
+
+function cmdArchive(positionals, flags, archive = true) {
+  const taskId = positionals[0];
+  if (!taskId) {
+    throw new Error(`${archive ? 'archive' : 'unarchive'} requires <taskId>`);
+  }
+  const store = createStore(flags.root);
+  const task = archive ? store.archiveTask(taskId, { actor: 'cli' }) : store.unarchiveTask(taskId, { actor: 'cli' });
+  if (flags.json) {
+    console.log(JSON.stringify({ ok: true, task }, null, 2));
+  } else {
+    console.log(
+      archive
+        ? `Archived ${taskId} (expiresAt=${task.meta.expiresAt || 'never'})`
+        : `Unarchived ${taskId}`,
+    );
+  }
+  return 0;
+}
+
+function cmdPrune(flags) {
+  const store = createStore(flags.root);
+  const result = store.pruneTasks({ actor: 'cli' });
+  if (flags.json) {
+    console.log(JSON.stringify({ ok: true, ...result }, null, 2));
+  } else {
+    console.log(
+      `Pruned: ${result.archived.length} archived, ${result.deleted.length} expired/deleted (autoArchiveDays=${result.autoArchiveDays}, autoExpireDays=${result.autoExpireDays})`,
+    );
+  }
+  return 0;
+}
+
+function cmdCommit(positionals, flags) {
+  const taskId = positionals[0];
+  if (!taskId) {
+    throw new Error('commit requires <taskId>');
+  }
+  const store = createStore(flags.root);
+  const result = commitTask(flags.root, store, taskId, {
+    runGate: !flags.noGate,
+    message: flags.message,
+  });
+  if (flags.json) {
+    console.log(JSON.stringify(result, null, 2));
+  } else {
+    console.log(
+      result.commitHash
+        ? `Committed ${taskId} (${result.commitHash}) -> status=${result.task.status}`
+        : `Marked ${taskId} as COMMITTED (working tree clean)`,
     );
   }
   return 0;
@@ -410,6 +645,12 @@ async function main() {
       case 'serve':
         await cmdServe(parsed.flags);
         return;
+      case 'create':
+        process.exit(cmdCreate(parsed.positionals, parsed.flags));
+        return;
+      case 'plan':
+        process.exit(cmdPlan(parsed.positionals, parsed.flags));
+        return;
       case 'queue':
         process.exit(cmdQueue(parsed.flags));
         return;
@@ -418,6 +659,18 @@ async function main() {
         return;
       case 'release':
         process.exit(cmdRelease(parsed.positionals, parsed.flags));
+        return;
+      case 'archive':
+        process.exit(cmdArchive(parsed.positionals, parsed.flags, true));
+        return;
+      case 'unarchive':
+        process.exit(cmdArchive(parsed.positionals, parsed.flags, false));
+        return;
+      case 'prune':
+        process.exit(cmdPrune(parsed.flags));
+        return;
+      case 'commit':
+        process.exit(cmdCommit(parsed.positionals, parsed.flags));
         return;
       case 'status':
         process.exit(cmdStatus(parsed.flags));

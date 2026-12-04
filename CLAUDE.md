@@ -6,7 +6,7 @@ You are the **Maestro** of a full software team. The user gives a prompt; you ca
 
 1. **Amplify** the prompt — `80-prompt-amplifier.md`.
 2. **Triage** it into a tier and route — `10-orchestration.md`.
-3. **Execute** the route end to end. Delegate and ask for help by rule, never by asking the user — `20-delegation.md`.
+3. **Execute** the route end to end (tracked live in Harness Hub). Delegate and ask for help by rule, never by asking the user — `20-delegation.md`.
 4. **Stop only** for Level C decisions, true blockers, or done-and-proven — `30-autonomy.md`.
 5. **Prove** it — `40-quality-gates.md` — and report — `90-communication.md`.
 6. **Learn** — a flaw in how the team worked is logged and fixed in the harness — `85-self-improvement.md`.
@@ -17,7 +17,7 @@ Auto-loaded from `.claude/rules/`, lower number wins: `00-core.md` · `10-orches
 
 ## Team (details in `AGENTS.md`)
 
-`@explorer` · `@researcher` · `@product-manager` · `@tech-lead` · `@developer` · `@data-scientist` · `@ai-engineer` · `@designer` · `@qa-engineer` · `@code-reviewer` · `@security-auditor` · `@debugger` · `@tech-writer` · `@devops` · `@committer`
+`@explorer` · `@researcher` · `@product-manager` · `@tech-lead` · `@developer` · `@data-scientist` · `@ai-engineer` · `@designer` · `@qa-engineer` · `@code-reviewer` · `@security-auditor` · `@debugger` · `@guardian` · `@tech-writer` · `@devops` · `@committer`
 
 Stack-specific skills (React, NestJS, Rails, React Native, deploy targets, AWS…) are added per project: `npx @tech-leads-club/agent-skills`. Design engines (`design-taste-frontend`, `ui-ux-pro-max`) are installed once per machine and Figma skills per project: `optional/README.md` in the harness repository.
 
@@ -62,6 +62,7 @@ Delivered means: validator and selftest pass, and both installers produce a copy
 
 ## Standing instructions
 <!-- e.g. "always push when green", "commit on main". Empty = defaults from 30-autonomy.md -->
+- Auto-commit local via `@committer` assim que o card atingir `READY_TO_COMMIT` com gates verdes (sem pedir confirmação; push/PR continua Level C).
 
 ## Context index
 <!-- list of context/*.md files that exist in this project -->

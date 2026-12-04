@@ -101,6 +101,7 @@ const ui = {
   github: { loading: false, mode: 'demo', issues: [], error: null, hint: '', loaded: false },
   ghFilterSearch: '',
   ghFilterKind: 'all',
+  ghFilterRepo: 'all',
   ghSelectedKey: null,
   activeTaskId: null,
   activeAgentName: null,
@@ -996,10 +997,11 @@ async function handleMoveTask(taskId, { toLane, toStatus, reason = null, blocked
   }
 }
 
-async function handleRunTaskNow(taskId) {
+async function handleRunTaskNow(taskId, explicitAgent = '') {
   const task = (state.tasks || []).find((t) => t.id === taskId);
   if (!task) return;
-  if (!task.meta?.assignee) {
+  const agent = explicitAgent || task.meta?.assignee;
+  if (!agent) {
     openModal(renderAssignAndRunModal(task, state));
     return;
   }
@@ -1007,7 +1009,7 @@ async function handleRunTaskNow(taskId) {
     const res = await api.runTask(taskId, {
       engine: task.meta?.aiEngine || state.config?.defaultEngine || 'mock',
       mode: 'impl',
-      agent: task.meta.assignee,
+      agent,
     });
     if (res.run) {
       registerRun(res.run);
@@ -1019,6 +1021,19 @@ async function handleRunTaskNow(taskId) {
     await fetchState({ silent: true });
   } catch (err) {
     showToast('Não foi possível iniciar execução', err.message, { type: 'error', persistent: true });
+  }
+}
+
+async function handleCommitTaskNow(taskId) {
+  if (!taskId) return;
+  try {
+    showToast('Executando @committer…', 'Validando gates e comitando localmente.', { type: 'info' });
+    const res = await api.commitTask(taskId, {});
+    const label = res.commitHash ? `Commit ${res.commitHash} criado` : 'Card marcado como COMMITTED';
+    showToast('Commit realizado', `${label} (${res.task?.title || taskId})`, { type: 'success' });
+    await fetchState({ silent: true });
+  } catch (err) {
+    showToast('Commit bloqueado', err.message, { type: 'error', persistent: true });
   }
 }
 
@@ -1045,6 +1060,12 @@ async function handleRunGates(only = null) {
     ui.runningGate = false;
     renderView();
   }
+}
+
+// Re-render whichever GitHub Inbox surface is showing (full page and/or the side drawer).
+function rerenderGithub() {
+  if (ui.view === 'github') renderView();
+  if (ui.githubDrawerOpen) renderOpenDrawers();
 }
 
 function openAdaptersModal() {
@@ -1541,6 +1562,14 @@ document.addEventListener('click', async (e) => {
       case 'refresh-github':
         await loadGithubIssues();
         break;
+      case 'gh-set-repo':
+        ui.ghFilterRepo = actionEl.getAttribute('data-repo') || 'all';
+        rerenderGithub();
+        break;
+      case 'gh-set-kind':
+        ui.ghFilterKind = actionEl.getAttribute('data-kind') || 'all';
+        rerenderGithub();
+        break;
       case 'open-gh-preview':
         openGithubPreview(actionEl.getAttribute('data-gh-key'));
         break;
@@ -1596,7 +1625,10 @@ document.addEventListener('click', async (e) => {
         break;
       }
       case 'run-task-now':
-        await handleRunTaskNow(actionEl.getAttribute('data-task-id'));
+        await handleRunTaskNow(actionEl.getAttribute('data-task-id'), actionEl.getAttribute('data-agent') || '');
+        break;
+      case 'commit-task-now':
+        await handleCommitTaskNow(actionEl.getAttribute('data-task-id'));
         break;
       case 'stop-run':
         await handleStopRun(actionEl.getAttribute('data-run-id'));
@@ -1653,6 +1685,47 @@ document.addEventListener('click', async (e) => {
           } else {
             showToast('Erro ao desbloquear tarefa', err.message, { type: 'error', persistent: true });
           }
+        }
+        break;
+      }
+      case 'archive-task': {
+        const taskId = actionEl.getAttribute('data-task-id');
+        closeContextMenu();
+        if (!taskId) break;
+        try {
+          const res = await api.archiveTask(taskId, { actor: 'user' });
+          if (ui.selectedTaskId === taskId) ui.selectedTaskId = null;
+          showToast('Card arquivado', res.task?.title || taskId, { type: 'success' });
+          await fetchState({ silent: true });
+        } catch (err) {
+          showToast('Erro ao arquivar card', err.message, { type: 'error' });
+        }
+        break;
+      }
+      case 'unarchive-task': {
+        const taskId = actionEl.getAttribute('data-task-id');
+        closeContextMenu();
+        if (!taskId) break;
+        try {
+          const res = await api.unarchiveTask(taskId, { actor: 'user' });
+          showToast('Card desarquivado', res.task?.title || taskId, { type: 'success' });
+          await fetchState({ silent: true });
+        } catch (err) {
+          showToast('Erro ao desarquivar card', err.message, { type: 'error' });
+        }
+        break;
+      }
+      case 'prune-tasks': {
+        try {
+          const res = await api.pruneTasks({ actor: 'user' });
+          showToast(
+            'Limpeza TTL concluída',
+            `${res.archived?.length || 0} arquivado(s), ${res.deleted?.length || 0} expirado(s).`,
+            { type: 'success' },
+          );
+          await fetchState({ silent: true });
+        } catch (err) {
+          showToast('Erro na limpeza TTL', err.message, { type: 'error' });
         }
         break;
       }
@@ -1856,12 +1929,6 @@ document.addEventListener('change', async (e) => {
     return;
   }
 
-  if (e.target.hasAttribute('data-gh-kind')) {
-    ui.ghFilterKind = e.target.value;
-    renderView();
-    return;
-  }
-
   if (e.target.hasAttribute('data-queue-agent')) {
     ui.queueAgentFilter = e.target.value;
     renderView();
@@ -1875,9 +1942,16 @@ document.addEventListener('change', async (e) => {
     const task = (state.tasks || []).find((t) => t.id === taskId);
     if (!task) return;
     try {
+      const value =
+        metaField === 'labels'
+          ? String(e.target.value || '')
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : e.target.value || null;
       await api.updateTask(taskId, {
         expectedMtimeMs: task.mtimeMs,
-        meta: { [metaField]: e.target.value || null },
+        meta: { [metaField]: value },
       });
       showToast('Salvo', `${metaField} atualizado.`, { type: 'success' });
       await fetchState({ silent: true });
@@ -1914,6 +1988,20 @@ document.addEventListener('change', async (e) => {
       await fetchState({ silent: true });
     } catch (err) {
       showToast('Erro ao atualizar agenda', err.message, { type: 'error' });
+    }
+    return;
+  }
+
+  // TTL auto-archive / auto-expire config updates
+  const ttlKey = e.target.getAttribute('data-config-ttl');
+  if (ttlKey) {
+    const val = Number(e.target.value);
+    try {
+      await api.updateConfig({ [ttlKey]: val });
+      showToast('Configuração TTL salva', `${ttlKey} = ${val} dia(s)`, { type: 'success' });
+      await fetchState({ silent: true });
+    } catch (err) {
+      showToast('Erro ao salvar TTL', err.message, { type: 'error' });
     }
     return;
   }
@@ -1975,7 +2063,15 @@ document.addEventListener('input', (e) => {
   }
   if (e.target.hasAttribute('data-gh-search')) {
     ui.ghFilterSearch = e.target.value;
-    renderView();
+    const inDrawer = Boolean(e.target.closest('#github-drawer'));
+    const caret = e.target.selectionStart;
+    rerenderGithub();
+    // The list re-renders the whole panel, so put the cursor back where the user was typing.
+    const input = (inDrawer ? el.githubDrawer : el.main).querySelector('[data-gh-search]');
+    if (input) {
+      input.focus();
+      input.setSelectionRange(caret, caret);
+    }
     return;
   }
   if (e.target.hasAttribute('data-schedule-search')) {
@@ -2080,6 +2176,11 @@ document.addEventListener('submit', async (e) => {
         priority: String(fd.get('priority') || 'P2'),
         tier,
         type: String(fd.get('type') || 'Feature'),
+        environment: String(fd.get('environment') || 'work'),
+        labels: String(fd.get('labels') || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
         assignee: String(fd.get('assignee') || '') || null,
         aiEngine: String(fd.get('aiEngine') || 'mock'),
         problem: String(fd.get('problem') || '').trim() || `Resolver: ${title}`,

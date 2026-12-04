@@ -39,6 +39,7 @@ Do it **inline** when the Maestro already has the context and the output is smal
 - **Fresh eyes are the point** — review, security audit, QA of work the Maestro just wrote. The author never grades its own work on T2+.
 - **Read a lot, return a little** — codebase mapping, web/doc research, log digging.
 - **Parallelism** — two or more slices with no shared files.
+- **In-flight guardian** — during T2+, T3, AI feature, and parallel builds, pair `@guardian` as the live validation & surgical repair wingman (`WATCH` alongside active implementers or `REPAIR` on exclusive scope) so lint, typecheck, test, security spot-checks, and doc drift are fixed before `/audit` (never replaces `/audit`).
 - **Risk isolation** — irreversible git/deploy actions go through `@committer` / `@devops`.
 - **Different toolset** — browser, Figma, CI.
 
@@ -60,3 +61,9 @@ Do it **inline** when the Maestro already has the context and the output is smal
 ## Progress
 
 For T2+ keep the task file status current: `PLANNING → IN_PROGRESS → IN_REVIEW → READY_TO_COMMIT → COMMITTED → SHIPPED`; abandoned work ends as `CANCELLED` or `SUPERSEDED: <task file>`. The status is what a new session reads to resume. The Maestro writes `BLOCKED(<previous>): <reason>` when work stops on a user decision or an external blocker, and on resume restores the status written in the parentheses.
+
+## Hub-first live tracking
+
+Track every T2+ task live in Harness Hub so progress is visible on the board:
+- Hub live (`http://127.0.0.1:7331`): create/chain via `POST /api/tasks/chain`, move statuses, update ACs with evidence (`PATCH /api/tasks/:id`), sync adapters (`POST /api/adapters/sync`), run gates (`POST /api/gates/run`), and auto-commit locally on `READY_TO_COMMIT` (`POST /api/tasks/:id/commit`).
+- Hub offline: use `node scripts/hub.mjs plan --stdin` / `create` / `claim` / `release`. Archive finished cards or let TTL pruning keep the board clean.
