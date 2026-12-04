@@ -56,6 +56,7 @@ A handoff is a report, not proof. Never relay "tests pass" to the user without t
 | Situation | Bring in |
 |-----------|----------|
 | Same failure after **2** fix attempts | `@debugger` |
+| In-flight build, lint, test, contract, security spot-check or doc drift error during execution (or parallel slice acceleration) | `@guardian` |
 | Need to understand code outside your scope / "where is X" across the repo | `@explorer` |
 | Unknown library/API behaviour, version-specific docs, error not explained by the code | `@researcher` |
 | Change would alter architecture, a public contract or the data model beyond the task file | `@tech-lead` |

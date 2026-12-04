@@ -86,7 +86,7 @@ Projetado para operar com segurança em ambientes regulados (instituições fina
 
 ---
 
-## O Time (15 Especialistas)
+## O Time (16 Especialistas)
 
 | Agente | Papel principal | Escreve |
 |--------|-----------------|---------|
@@ -102,6 +102,7 @@ Projetado para operar com segurança em ambientes regulados (instituições fina
 | `@code-reviewer` | Revisão independente e adversarial (código + integridade de dados) | relatório de review |
 | `@security-auditor` | Auditoria de explorabilidade, OWASP, LC 105/LGPD e MCP | relatórios de segurança |
 | `@debugger` | Causa raiz pelo método científico + fix mínimo + regressão | fix + teste, `.specs/logs/debug-*` |
+| `@guardian` | Monitor em tempo de execução, validador contínuo e reparo cirúrgico de erros | fixes em escopo exclusivo, `.specs/logs/guardian-*` |
 | `@tech-writer` | Documentação, `context/*.md`, ADRs e diagramas | markdown |
 | `@devops` | Build, CI/CD, ambiente, containers, deploy | config, pipelines, scripts |
 | `@committer` | Único agente que executa commit, push e abertura de PR | histórico git |
@@ -146,11 +147,11 @@ Cada projeto declara `Kind` e comandos na seção `## Verification` do seu `CLAU
 ```text
 italac-harness/
 ├── CLAUDE.md                 Constituição do time + seção específica do projeto
-├── AGENTS.md                 Elenco dos 15 agentes e regras inegociáveis
+├── AGENTS.md                 Elenco dos 16 agentes e regras inegociáveis
 ├── install.ps1 · install.sh  Instaladores/atualizadores (-Pack, -Mcp, -Force)
 ├── .claude/                  Fonte canônica nativa (Claude Code)
 │   ├── rules/                12 políticas numeradas (menor número vence)
-│   ├── agents/               15 perfis de especialistas
+│   ├── agents/               16 perfis de especialistas
 │   ├── skills/               33 skills core (14 próprias + 19 adaptadas/vendored)
 │   ├── templates/            Task file, context/*.md e settings.harness.json
 │   └── hooks/                Hook de status no início da sessão
@@ -173,7 +174,7 @@ italac-harness/
 
 | Documento | O que define |
 |-----------|--------------|
-| [AGENTS.md](AGENTS.md) | Roster dos 15 agentes e regras inegociáveis |
+| [AGENTS.md](AGENTS.md) | Roster dos 16 agentes e regras inegociáveis |
 | [optional/README.md](optional/README.md) | Motores de design, packs opcionais e catálogo de MCPs |
 | [optional/packs/data/README.md](optional/packs/data/README.md) | Detalhamento das 13 skills do Pack `data` |
 | [context/DECISIONS.md](context/DECISIONS.md) | ADRs 001–007 (Hub, persistência dual, locks, SSE, Multi-AI, packs & segurança bancária) |

@@ -38,11 +38,12 @@ Read only the files to change. Minimal diff, existing conventions. Typecheck/lin
 ### 4. Security spot-check
 Sensitive surface touched → `/security-checker` on changed files. Fix findings now.
 
-### 5. Self-verify (all must hold)
+### 5. Self-verify & `@guardian` checkpoint (all must hold)
 - [ ] Typecheck / lint / build pass — command output seen
 - [ ] Scoped tests pass — command output seen
 - [ ] Each AC exercised for real where possible (HTTP call, CLI run, browser) — evidence written next to the AC
 - [ ] `git diff` re-read: no debug code, no unrelated changes, no leftovers
+- [ ] For T2+/AI/multi-file builds, dispatch `@guardian` (`WATCH` alongside implementers or `REPAIR` on exclusive scope after a failed check) to fix mechanical errors and doc drift before `/audit`
 
 ### 6. Help rules (do not spin)
 Same failure twice → `@debugger`. Design wall → `@tech-lead`. Unknown API → `@researcher`. Full table: `.claude/rules/20-delegation.md`.
@@ -56,7 +57,7 @@ Set `Status: IN_REVIEW` and run `/audit <task-file>`.
 ## After a fan-out
 
 1. Read every handoff. Dispatch any `NEEDS`. Apply each `INTEGRATION:` change to the hot files yourself. You are the only writer of the task file: write each slice's AC evidence into it and append one `## Log` line per returned slice and per applied `INTEGRATION:` change.
-2. Integrate: run typecheck + the union of scoped tests on the combined tree. Conflicts or integration failures → fix inline (you have the full picture).
+2. Integrate: run typecheck + the union of scoped tests on the combined tree. For integration errors or parallel slice acceleration, dispatch `@guardian` (`REPAIR` on exclusive scope, or `WATCH` during the fan-out) before handing to `/audit`.
 3. Continue at step 7.
 
 ## Fix pass (after audit findings or test failures)
