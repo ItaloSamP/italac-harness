@@ -21,6 +21,7 @@ The roster of this repository's agents. How they work is defined once, in the ru
 | `@code-reviewer` | Independent adversarial review of a diff | review report only | inherit |
 | `@security-auditor` | Exploitability-focused security review and threat models | security reports only | inherit |
 | `@debugger` | Root cause by scientific method, minimal fix + regression test | fix + test, `.specs/logs/debug-*` | inherit |
+| `@guardian` | In-flight monitor, continuous validator & surgical repair wingman during execution | fixes on exclusive scope, `.specs/logs/guardian-*` | inherit |
 | `@tech-writer` | Docs, context files, ADR entries, diagrams — verified against code | markdown | sonnet |
 | `@devops` | Build, CI/CD, env, containers, deploy preparation and execution | config, pipelines, scripts | inherit |
 | `@committer` | The only one who commits, pushes and opens PRs | git history | sonnet |
