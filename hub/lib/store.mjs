@@ -1973,6 +1973,77 @@ export function createStore(rootDir) {
   }
 
   // ---- Read-only Repository Readers ----
+  function readAgentProfile(agentFile) {
+    const empty = {
+      filePath: null,
+      description: '',
+      tools: [],
+      model: null,
+      headline: '',
+      stance: '',
+      hardRules: [],
+      method: [],
+    };
+    if (!agentFile || !existsSync(agentFile)) return empty;
+    try {
+      const raw = readFileSync(agentFile, 'utf8').replace(/\r\n/g, '\n');
+      const fmMatch = raw.match(/^---\n([\s\S]*?)\n---\n?/);
+      const fm = {};
+      if (fmMatch) {
+        for (const line of fmMatch[1].split('\n')) {
+          const kv = line.match(/^([A-Za-z_-]+):\s*(.*)$/);
+          if (kv) fm[kv[1]] = kv[2].trim().replace(/^['"]|['"]$/g, '');
+        }
+      }
+      const body = fmMatch ? raw.slice(fmMatch[0].length) : raw;
+      const headlineMatch = body.match(/^#\s+(.+)$/m);
+      const headline = headlineMatch ? headlineMatch[1].trim() : '';
+
+      let stance = '';
+      if (headlineMatch) {
+        const afterH1 = body.slice(headlineMatch.index + headlineMatch[0].length);
+        const beforeH2 = afterH1.split(/^## /m)[0] || '';
+        stance = beforeH2.replace(/\s+/g, ' ').trim();
+      }
+
+      const parseListSection = (title) => {
+        const sec = extractSection(body, title);
+        if (!sec) return [];
+        return sec
+          .split('\n')
+          .map((l) => l.trim())
+          .filter((l) => /^(?:\d+\.|[-*])\s+/.test(l))
+          .map((l) =>
+            l
+              .replace(/^(?:\d+\.|[-*])\s+/, '')
+              .replace(/\*\*/g, '')
+              .trim(),
+          )
+          .filter(Boolean);
+      };
+
+      const tools = fm.tools
+        ? fm.tools
+            .split(',')
+            .map((t) => t.trim())
+            .filter(Boolean)
+        : [];
+
+      return {
+        filePath: relative(root, agentFile).replace(/\\/g, '/'),
+        description: fm.description || '',
+        tools,
+        model: fm.model || null,
+        headline,
+        stance,
+        hardRules: parseListSection('Hard rules'),
+        method: parseListSection('Method'),
+      };
+    } catch {
+      return empty;
+    }
+  }
+
   function readRoster(tasks = null, queue = null) {
     const agentsMdPath = join(root, 'AGENTS.md');
     const roster = [];
@@ -2001,12 +2072,20 @@ export function createStore(rootDir) {
               const writes = cells[2];
               const model = cells[3];
               const agentFile = join(agentsDir, `${slug}.md`);
+              const profile = readAgentProfile(agentFile);
               roster.push({
                 name,
                 role,
                 writes,
-                model,
+                model: profile.model || model,
                 fileExists: existsSync(agentFile),
+                filePath: profile.filePath,
+                description: profile.description,
+                tools: profile.tools,
+                headline: profile.headline,
+                stance: profile.stance,
+                hardRules: profile.hardRules,
+                method: profile.method,
                 readOnly: writes.toLowerCase() === 'nothing',
                 reportsOnly: writes.toLowerCase().includes('report'),
                 status: 'idle',
@@ -2015,6 +2094,8 @@ export function createStore(rootDir) {
                 claimedAt: null,
                 queueCount: 0,
                 scheduledCount: 0,
+                openCount: 0,
+                completedCount: 0,
               });
             }
           } else if (inTable) {
@@ -2029,15 +2110,21 @@ export function createStore(rootDir) {
       for (const file of readdirSync(agentsDir).filter((f) => f.endsWith('.md')).sort()) {
         const slug = file.slice(0, -3);
         const name = `@${slug}`;
-        const raw = readFileSync(join(agentsDir, file), 'utf8');
-        const descMatch = raw.match(/^description:\s*(.+)$/m);
-        const modelMatch = raw.match(/^model:\s*(.+)$/m);
+        const agentFile = join(agentsDir, file);
+        const profile = readAgentProfile(agentFile);
         roster.push({
           name,
-          role: descMatch ? descMatch[1].trim() : slug,
+          role: profile.description || slug,
           writes: READ_ONLY_AGENTS.has(name) ? 'nothing' : 'in scope',
-          model: modelMatch ? modelMatch[1].trim() : 'inherit',
+          model: profile.model || 'inherit',
           fileExists: true,
+          filePath: profile.filePath,
+          description: profile.description,
+          tools: profile.tools,
+          headline: profile.headline,
+          stance: profile.stance,
+          hardRules: profile.hardRules,
+          method: profile.method,
           readOnly: name === '@explorer',
           reportsOnly: name === '@code-reviewer' || name === '@security-auditor',
           status: 'idle',
@@ -2046,6 +2133,8 @@ export function createStore(rootDir) {
           claimedAt: null,
           queueCount: 0,
           scheduledCount: 0,
+          openCount: 0,
+          completedCount: 0,
         });
       }
     }
@@ -2067,8 +2156,20 @@ export function createStore(rootDir) {
         agent.queueCount = q.eligible.filter((i) => i.targetAgent === agent.name).length;
         agent.scheduledCount = tasks.filter(
           (t) =>
+            !t.meta?.archived &&
             t.meta?.schedule?.day &&
             (t.meta.schedule.agent || t.meta.assignee) === agent.name,
+        ).length;
+        agent.openCount = tasks.filter(
+          (t) =>
+            !t.meta?.archived &&
+            t.meta?.assignee === agent.name &&
+            !['COMMITTED', 'SHIPPED', 'CANCELLED', 'SUPERSEDED'].includes(t.status),
+        ).length;
+        agent.completedCount = tasks.filter(
+          (t) =>
+            t.meta?.assignee === agent.name &&
+            (t.status === 'COMMITTED' || t.status === 'SHIPPED'),
         ).length;
       }
     }

@@ -486,6 +486,11 @@ describe('Harness Hub S1 — Store, State Machine & Atomic Locks', () => {
       assert.ok(explorer);
       assert.equal(explorer.readOnly, true);
       assert.equal(explorer.fileExists, true);
+      assert.equal(explorer.filePath, '.claude/agents/explorer.md');
+      assert.ok(explorer.description.length > 20);
+      assert.ok(Array.isArray(explorer.tools) && explorer.tools.includes('Read'));
+      assert.ok(Array.isArray(explorer.hardRules) && explorer.hardRules.length >= 3);
+      assert.ok(Array.isArray(explorer.method) && explorer.method.length >= 3);
       const ds = roster.find((a) => a.name === '@data-scientist');
       assert.ok(ds);
       assert.equal(ds.fileExists, true);
@@ -493,6 +498,10 @@ describe('Harness Hub S1 — Store, State Machine & Atomic Locks', () => {
       assert.ok(guardian);
       assert.equal(guardian.fileExists, true);
       assert.equal(guardian.readOnly, false);
+      assert.equal(guardian.filePath, '.claude/agents/guardian.md');
+      assert.ok(guardian.tools.includes('Bash'));
+      assert.ok(guardian.hardRules.length >= 5);
+      assert.ok(guardian.method.length >= 5);
 
       const incidents = repoStore.readIncidents();
       assert.ok(Array.isArray(incidents.open));

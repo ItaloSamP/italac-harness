@@ -1743,8 +1743,9 @@ export function renderQueueView(state, ui) {
 export function renderScheduleView(state, ui) {
   const days = getWeekDays(ui.scheduleWeekOffset || 0);
   const rangeLabel = `${days[0].dayNum} ${days[0].monthShort} – ${days[6].dayNum} ${days[6].monthShort}`;
-  const tasks = (state.tasks || []).filter((t) => !isTerminalStatus(t.status));
-  const unscheduled = tasks.filter((t) => !t.meta?.schedule?.day);
+  const tasks = (state.tasks || []).filter((t) => !t.meta?.archived && !isTerminalStatus(t.status));
+  const isCompletedStatus = (status) => status === 'COMMITTED' || status === 'SHIPPED';
+  const unscheduled = tasks.filter((t) => !t.meta?.schedule?.day && !isCompletedStatus(t.status));
   const weekIso = new Set(days.map((d) => d.iso));
   const scheduledInWeek = tasks.filter((t) => weekIso.has(t.meta?.schedule?.day)).length;
 
@@ -1846,7 +1847,7 @@ export function renderAgentsView(state, ui = {}) {
   const activeCount = enrichedRoster.filter((x) => x.isRunning).length;
   const idleCount = Math.max(0, enrichedRoster.length - activeCount);
 
-  const rosterOpen = isAccordionOpen(ui, 'agents-roster', activeCount > 0);
+  const rosterOpen = isAccordionOpen(ui, 'agents-roster', true);
   const openIncOpen = isAccordionOpen(ui, 'agents-incidents-open', openIncidents.length > 0);
   const fixedIncOpen = isAccordionOpen(ui, 'agents-incidents-fixed', false);
 
@@ -1876,12 +1877,23 @@ export function renderAgentsView(state, ui = {}) {
               const roleText = currentTask
                 ? `${agent.role || 'Especialista'} · ${currentTask.title}`
                 : agent.role || 'Especialista do time';
+              const permBadge = agent.readOnly
+                ? '<span class="badge badge-info">Read-only</span>'
+                : agent.reportsOnly
+                  ? '<span class="badge badge-neutral">Relatórios</span>'
+                  : '<span class="badge badge-neutral">Escrita</span>';
+              const openCount = Number(agent.openCount || 0);
+              const completedCount = Number(agent.completedCount || 0);
 
               return `
-              <button type="button" class="agent-row ${isRunning ? 'is-running' : ''}" role="listitem" data-action="open-agent-drawer" data-agent="${escapeHtml(agent.name)}" title="Abrir histórico e detalhes de ${escapeHtml(agent.name)}">
+              <button type="button" class="agent-row ${isRunning ? 'is-running' : ''}" role="listitem" data-action="open-agent-drawer" data-agent="${escapeHtml(agent.name)}" title="Abrir perfil completo e histórico de ${escapeHtml(agent.name)}">
                 <span class="agent-row-name mono">${escapeHtml(agent.name)}</span>
                 <span class="agent-row-role">${escapeHtml(roleText)}</span>
                 <span class="agent-row-status">
+                  <span class="badge badge-neutral mono">${escapeHtml(agent.model || 'inherit')}</span>
+                  ${permBadge}
+                  ${openCount > 0 ? `<span class="badge badge-accent mono">${openCount} aberta(s)</span>` : ''}
+                  ${completedCount > 0 ? `<span class="badge badge-pass mono">${completedCount} entregue(s)</span>` : ''}
                   ${statusBadge}
                   <span class="agent-row-chevron" aria-hidden="true">${icon('chevron-right', 14)}</span>
                 </span>
@@ -2767,24 +2779,88 @@ export function renderConflictModal(taskId) {
 export function renderAgentDrawer(agent, state) {
   if (!agent) return '';
   const history = (state.activity || []).filter((e) => e.actor === agent.name).slice(0, 20);
-  const assigned = (state.tasks || []).filter((t) => t.meta?.assignee === agent.name && !isTerminalStatus(t.status));
+  const allTasks = state.tasks || [];
+  const assigned = allTasks.filter(
+    (t) =>
+      !t.meta?.archived &&
+      t.meta?.assignee === agent.name &&
+      !['COMMITTED', 'SHIPPED', 'CANCELLED', 'SUPERSEDED'].includes(t.status),
+  );
+  const completedCount = allTasks.filter(
+    (t) => t.meta?.assignee === agent.name && (t.status === 'COMMITTED' || t.status === 'SHIPPED'),
+  ).length;
+  const tools = Array.isArray(agent.tools) ? agent.tools : [];
+  const hardRules = Array.isArray(agent.hardRules) ? agent.hardRules : [];
+  const method = Array.isArray(agent.method) ? agent.method : [];
+  const queueCli = `node scripts/hub.mjs queue --agent ${agent.name}`;
 
   return `
     <div class="drawer-header">
-      <div>
+      <div style="min-width:0;">
         <h2 class="modal-title mono">${escapeHtml(agent.name)}</h2>
-        <p class="panel-subtitle">${escapeHtml(agent.role || '')}</p>
+        <p class="panel-subtitle">${escapeHtml(agent.headline || agent.role || '')}</p>
       </div>
-      <button type="button" class="btn btn-ghost btn-icon" data-action="close-drawers" aria-label="Fechar">${icon('x', 16)}</button>
+      <div style="display:flex;gap:6px;flex-shrink:0;">
+        <button type="button" class="btn btn-secondary btn-sm" data-action="copy-text" data-copy="${escapeHtml(queueCli)}" title="Copiar comando de fila CLI">
+          ${icon('copy', 13)} CLI
+        </button>
+        <button type="button" class="btn btn-ghost btn-icon" data-action="close-drawers" aria-label="Fechar">${icon('x', 16)}</button>
+      </div>
     </div>
     <div class="drawer-body">
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <span class="badge badge-neutral mono">modelo: ${escapeHtml(agent.model || 'inherit')}</span>
         <span class="badge badge-neutral">escreve: ${escapeHtml(agent.writes || '—')}</span>
+        ${agent.filePath ? `<span class="badge badge-info mono">${escapeHtml(agent.filePath)}</span>` : ''}
+        <span class="badge badge-accent mono">${assigned.length} aberta(s)</span>
+        <span class="badge badge-pass mono">${completedCount} entregue(s)</span>
       </div>
 
+      ${
+        agent.stance || agent.description || agent.role
+          ? `<div class="section-block">
+              <span class="section-heading">Sobre &amp; Quando usar</span>
+              ${agent.stance ? `<div style="font-size:var(--text-sm);color:var(--text-primary);line-height:1.5;">${escapeHtml(agent.stance)}</div>` : ''}
+              ${agent.description ? `<p class="panel-subtitle" style="margin-top:4px;line-height:1.5;">${escapeHtml(agent.description)}</p>` : `<p class="panel-subtitle">${escapeHtml(agent.role || '')}</p>`}
+            </div>`
+          : ''
+      }
+
+      ${
+        tools.length > 0
+          ? `<div class="section-block">
+              <span class="section-heading">Ferramentas liberadas (${tools.length})</span>
+              <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                ${tools.map((tool) => `<span class="badge badge-neutral mono">${escapeHtml(tool)}</span>`).join('')}
+              </div>
+            </div>`
+          : ''
+      }
+
+      ${
+        hardRules.length > 0
+          ? `<div class="section-block">
+              <span class="section-heading">Regras duras (${hardRules.length})</span>
+              <div style="display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--text-secondary);line-height:1.45;">
+                ${hardRules.map((rule, idx) => `<div><strong class="mono">${idx + 1}.</strong> ${escapeHtml(rule)}</div>`).join('')}
+              </div>
+            </div>`
+          : ''
+      }
+
+      ${
+        method.length > 0
+          ? `<div class="section-block">
+              <span class="section-heading">Método de trabalho (${method.length})</span>
+              <div style="display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--text-secondary);line-height:1.45;">
+                ${method.map((step, idx) => `<div><strong class="mono">${idx + 1}.</strong> ${escapeHtml(step)}</div>`).join('')}
+              </div>
+            </div>`
+          : ''
+      }
+
       <div class="section-block">
-        <span class="section-heading">Tarefas atribuídas (${assigned.length})</span>
+        <span class="section-heading">Tarefas abertas atribuídas (${assigned.length})</span>
         ${
           assigned.length === 0
             ? `<p class="panel-subtitle">Nenhuma tarefa aberta atribuída.</p>`
