@@ -1,7 +1,7 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, utimesSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -477,11 +477,11 @@ describe('Harness Hub S1 — Store, State Machine & Atomic Locks', () => {
   });
 
   describe('Read-only repository readers (real workspace)', () => {
-    it('reads 15 agents from AGENTS.md, incidents.jsonl, and gates from CLAUDE.md', () => {
+    it('reads 16 agents from AGENTS.md, incidents.jsonl, and gates from CLAUDE.md', () => {
       const repoStore = createStore(REPO_ROOT);
 
       const roster = repoStore.readRoster();
-      assert.equal(roster.length, 15);
+      assert.equal(roster.length, 16);
       const explorer = roster.find((a) => a.name === '@explorer');
       assert.ok(explorer);
       assert.equal(explorer.readOnly, true);
@@ -489,6 +489,10 @@ describe('Harness Hub S1 — Store, State Machine & Atomic Locks', () => {
       const ds = roster.find((a) => a.name === '@data-scientist');
       assert.ok(ds);
       assert.equal(ds.fileExists, true);
+      const guardian = roster.find((a) => a.name === '@guardian');
+      assert.ok(guardian);
+      assert.equal(guardian.fileExists, true);
+      assert.equal(guardian.readOnly, false);
 
       const incidents = repoStore.readIncidents();
       assert.ok(Array.isArray(incidents.open));
@@ -501,6 +505,296 @@ describe('Harness Hub S1 — Store, State Machine & Atomic Locks', () => {
       const harnessGate = gates.find((g) => g.name === 'harness');
       assert.equal(harnessGate.status, 'pass');
       assert.equal(typeof harnessGate.warnings, 'number'); // value depends on the last local gate log
+    });
+  });
+
+  describe('Coordinated Chains, Environments, Labels & Dependency Blocking', () => {
+    it('creates tasks with environment, normalized labels, parentTaskId, dependsOn and validates rejections', () => {
+      const parent = store.createTask({
+        title: 'Épico de Integração CRM',
+        environment: 'company',
+        labels: ['CRM', 'Backend API', 'crm', 'Integração!'],
+        priority: 'P1',
+        assignee: '@tech-lead',
+        acceptanceCriteria: ['Arquitetura documentada e aprovada'],
+        files: ['docs/crm.md'],
+      });
+      assert.equal(parent.meta.environment, 'company');
+      assert.deepEqual(parent.meta.labels, ['crm', 'backend-api', 'integracao']);
+
+      const child = store.createTask({
+        title: 'Conector Webhook CRM',
+        environment: 'company',
+        labels: 'webhook, crm',
+        parentTaskId: parent.id,
+        dependsOn: [parent.id],
+        assignee: '@developer',
+        acceptanceCriteria: ['Webhook validado com HMAC'],
+        files: ['src/crm-webhook.mjs'],
+      });
+      assert.equal(child.meta.parentTaskId, parent.id);
+      assert.deepEqual(child.meta.dependsOn, [parent.id]);
+
+      const updated = store.updateTask(child.id, {
+        environment: 'personal',
+        labels: ['estudo', 'node-24'],
+      });
+      assert.equal(updated.meta.environment, 'personal');
+      assert.deepEqual(updated.meta.labels, ['estudo', 'node-24']);
+
+      assert.throws(
+        () => store.createTask({ title: 'Invalid Env', environment: 'invalid', quickCreate: true }),
+        (err) => err instanceof StoreError && err.code === 'INVALID_ENVIRONMENT' && err.statusCode === 400,
+      );
+      assert.throws(
+        () => store.updateTask(child.id, { dependsOn: [child.id] }),
+        (err) => err instanceof StoreError && err.code === 'SELF_DEPENDENCY' && err.statusCode === 400,
+      );
+    });
+
+    it('createTaskChain resolves symbolic dependencies, links parent, passes validate-task.mjs, and rejects cycles', () => {
+      assert.throws(
+        () =>
+          store.createTaskChain({
+            environment: 'work',
+            tasks: [
+              { key: 'S1', title: 'Passo A', dependsOn: ['S2'], quickCreate: true },
+              { key: 'S2', title: 'Passo B', dependsOn: ['S1'], quickCreate: true },
+            ],
+          }),
+        (err) => err instanceof StoreError && err.code === 'DEPENDENCY_CYCLE' && err.statusCode === 400,
+      );
+
+      const chain = store.createTaskChain({
+        environment: 'company',
+        labels: ['pipeline', 'auth'],
+        parent: {
+          title: 'Fluxo de Autenticação OAuth',
+          assignee: '@tech-lead',
+          priority: 'P1',
+          acceptanceCriteria: ['Fluxo OAuth completo e auditado'],
+          files: ['docs/oauth.md'],
+        },
+        tasks: [
+          {
+            key: 'S2',
+            title: 'Implementar endpoints OAuth',
+            assignee: '@developer',
+            priority: 'P1',
+            labels: ['backend'],
+            dependsOn: ['S1'],
+            acceptanceCriteria: ['GET /auth/callback retorna 200'],
+            files: ['src/auth/routes.mjs'],
+          },
+          {
+            key: 'S1',
+            title: 'Definir schema de tokens OAuth',
+            assignee: '@tech-lead',
+            priority: 'P0',
+            labels: ['schema'],
+            acceptanceCriteria: ['Tabela oauth_tokens especificada'],
+            files: ['src/auth/schema.sql'],
+          },
+        ],
+      });
+
+      assert.ok(chain.parent);
+      assert.equal(chain.tasks.length, 2);
+      // Topological order creates S1 before S2
+      assert.equal(chain.tasks[0].id, chain.idMap.S1);
+      assert.equal(chain.tasks[1].id, chain.idMap.S2);
+      assert.equal(chain.tasks[0].meta.parentTaskId, chain.parent.id);
+      assert.deepEqual(chain.tasks[1].meta.dependsOn, [chain.idMap.S1]);
+      assert.deepEqual(chain.tasks[1].meta.labels, ['pipeline', 'auth', 'backend']);
+
+      for (const created of [chain.parent, ...chain.tasks]) {
+        const out = runRealValidator(join(tmpRoot, created.filePath));
+        assert.match(out, /Task file: PASS/);
+        const md = readFileSync(join(tmpRoot, created.filePath), 'utf8');
+        assert.match(md, /^## Orchestration/m);
+      }
+    });
+
+    it('blocks queue eligibility and IN_PROGRESS transition until dependencies are COMMITTED', () => {
+      const chain = store.createTaskChain({
+        environment: 'work',
+        tasks: [
+          {
+            key: 'S1',
+            title: 'Base schema',
+            boardLane: 'queued',
+            assignee: '@developer',
+            reviewer: '@code-reviewer',
+            acceptanceCriteria: ['Schema criado'],
+            files: ['src/s1.mjs'],
+          },
+          {
+            key: 'S2',
+            title: 'Consumer service',
+            boardLane: 'queued',
+            assignee: '@qa-engineer',
+            reviewer: '@code-reviewer',
+            dependsOn: ['S1'],
+            acceptanceCriteria: ['Serviço testado'],
+            files: ['src/s2.mjs'],
+          },
+        ],
+      });
+
+      const s1Id = chain.idMap.S1;
+      const s2Id = chain.idMap.S2;
+
+      const queueBefore = store.getQueue();
+      assert.ok(queueBefore.eligible.some((i) => i.taskId === s1Id));
+      const s2Ineligible = queueBefore.ineligible.find((i) => i.taskId === s2Id);
+      assert.ok(s2Ineligible);
+      assert.match(s2Ineligible.reason, /Aguardando dependência/);
+
+      assert.throws(
+        () => store.moveTask(s2Id, { toStatus: 'IN_PROGRESS', actor: '@qa-engineer' }),
+        (err) => err instanceof StoreError && err.code === 'UNMET_DEPENDENCIES' && err.statusCode === 409,
+      );
+
+      // Advance S1 to COMMITTED
+      store.moveTask(s1Id, { toStatus: 'IN_PROGRESS', actor: '@developer' });
+      store.toggleAc(s1Id, 0, { done: true, evidence: 'ok', actor: '@developer' });
+      store.moveTask(s1Id, { toStatus: 'IN_REVIEW', actor: '@developer' });
+      store.updateTask(s1Id, { reviewersApproved: ['@code-reviewer'] }, { actor: '@code-reviewer' });
+      store.moveTask(s1Id, { toStatus: 'READY_TO_COMMIT', actor: '@code-reviewer' });
+      store.moveTask(s1Id, { toStatus: 'COMMITTED', actor: '@committer' });
+
+      const queueAfter = store.getQueue();
+      assert.ok(queueAfter.eligible.some((i) => i.taskId === s2Id));
+      const movedS2 = store.moveTask(s2Id, { toStatus: 'IN_PROGRESS', actor: '@qa-engineer' });
+      assert.equal(movedS2.status, 'IN_PROGRESS');
+    });
+
+    it('excludes parent cards from build queue and auto-syncs parent status as subtasks advance', () => {
+      const chain = store.createTaskChain({
+        environment: 'work',
+        parent: {
+          title: 'Épico Pai Auto-Sync',
+          assignee: '@tech-lead',
+          reviewer: '@code-reviewer',
+          acceptanceCriteria: ['Subtarefas entregues'],
+          files: ['docs/epic.md'],
+        },
+        tasks: [
+          {
+            key: 'S1',
+            title: 'Subtarefa 1',
+            boardLane: 'queued',
+            assignee: '@developer',
+            reviewer: '@code-reviewer',
+            acceptanceCriteria: ['S1 feita'],
+            files: ['src/sub1.mjs'],
+          },
+          {
+            key: 'S2',
+            title: 'Subtarefa 2',
+            boardLane: 'queued',
+            assignee: '@qa-engineer',
+            reviewer: '@code-reviewer',
+            acceptanceCriteria: ['S2 feita'],
+            files: ['src/sub2.mjs'],
+          },
+        ],
+      });
+
+      const parentId = chain.parent.id;
+      const s1Id = chain.idMap.S1;
+      const s2Id = chain.idMap.S2;
+
+      const initialQueue = store.getQueue();
+      assert.equal(initialQueue.eligible.some((i) => i.taskId === parentId && i.kind === 'build'), false);
+      assert.equal(initialQueue.ineligible.some((i) => i.taskId === parentId && i.kind === 'build'), false);
+
+      store.moveTask(s1Id, { toStatus: 'IN_PROGRESS', actor: '@developer' });
+      assert.equal(store.getTask(parentId).status, 'IN_PROGRESS');
+
+      store.moveTask(s2Id, { toStatus: 'IN_PROGRESS', actor: '@qa-engineer' });
+      store.moveTask(s1Id, { toStatus: 'IN_REVIEW', actor: '@developer' });
+      assert.equal(store.getTask(parentId).status, 'IN_PROGRESS');
+
+      store.moveTask(s2Id, { toStatus: 'IN_REVIEW', actor: '@qa-engineer' });
+      assert.equal(store.getTask(parentId).status, 'IN_REVIEW');
+    });
+  });
+
+  describe('Archiving & TTL Auto-Prune', () => {
+    it('archives, unarchives, blocks archiving locked tasks, and excludes archived from queue', () => {
+      const task = store.createTask({
+        title: 'Card para arquivar',
+        assignee: '@developer',
+        boardLane: 'queued',
+        quickCreate: true,
+        files: ['src/arch.mjs'],
+      });
+      assert.equal(task.meta.archived, false);
+      assert.ok(store.getQueue().eligible.some((i) => i.taskId === task.id));
+
+      // Lock prevents archiving
+      store.acquireLock(task.id, { agent: '@developer', engine: 'mock' });
+      assert.throws(
+        () => store.archiveTask(task.id),
+        (err) => err instanceof StoreError && err.code === 'TASK_LOCKED' && err.statusCode === 409,
+      );
+      store.releaseLock(task.id, { agent: '@developer' });
+
+      const archived = store.archiveTask(task.id, { actor: 'user' });
+      assert.equal(archived.meta.archived, true);
+      assert.ok(archived.meta.archivedAt);
+      assert.ok(archived.meta.expiresAt);
+      assert.equal(store.getQueue().eligible.some((i) => i.taskId === task.id), false);
+
+      const unarchived = store.unarchiveTask(task.id, { actor: 'user' });
+      assert.equal(unarchived.meta.archived, false);
+      assert.equal(unarchived.meta.archivedAt, null);
+      assert.equal(unarchived.meta.expiresAt, null);
+      assert.ok(store.getQueue().eligible.some((i) => i.taskId === task.id));
+    });
+
+    it('pruneTasks auto-archives old closed/committed tasks, spares active ones, and deletes expired cards', () => {
+      store.updateConfig({ autoArchiveDays: 7, autoExpireDays: 30 });
+
+      const active = store.createTask({
+        title: 'Ativa em planning',
+        quickCreate: true,
+        files: ['src/active.mjs'],
+      });
+      const cancelled = store.createTask({
+        title: 'Cancelada antiga',
+        quickCreate: true,
+        files: ['src/old-cancelled.mjs'],
+      });
+      store.moveTask(cancelled.id, { toStatus: 'CANCELLED', actor: 'user' });
+
+      const expiredTask = store.createTask({
+        title: 'Arquivada expirada',
+        quickCreate: true,
+        files: ['src/expired.mjs'],
+      });
+      const now = Date.now();
+      const thirtyFiveDaysAgo = now - 35 * 86400000;
+      store.archiveTask(expiredTask.id, { actor: 'user', nowMs: thirtyFiveDaysAgo });
+
+      // Simulate cancelled file being 10 days old
+      const cancelledAbs = join(tmpRoot, cancelled.filePath);
+      const tenDaysAgo = new Date(now - 10 * 86400000);
+      utimesSync(cancelledAbs, tenDaysAgo, tenDaysAgo);
+
+      // Simulate active file also being 10 days old (must NOT be auto-archived)
+      const activeAbs = join(tmpRoot, active.filePath);
+      utimesSync(activeAbs, tenDaysAgo, tenDaysAgo);
+
+      const res = store.pruneTasks({ nowMs: now, actor: 'system' });
+      assert.deepEqual(res.archived, [cancelled.id]);
+      assert.deepEqual(res.deleted, [expiredTask.id]);
+
+      assert.equal(store.getTask(active.id).meta.archived, false);
+      assert.equal(store.getTask(cancelled.id).meta.archived, true);
+      assert.equal(store.getTask(expiredTask.id), null);
+      assert.equal(existsSync(join(tmpRoot, expiredTask.filePath)), false);
     });
   });
 });

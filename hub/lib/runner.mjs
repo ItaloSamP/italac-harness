@@ -172,6 +172,11 @@ export function buildExecutionPrompt(task, options = {}) {
   const agentIdentity = readAgentIdentity(rootDir, normalizedAgent);
   const rawTaskFile = task?.raw || readTaskMarkdown(rootDir, taskId);
 
+  const environment = task?.meta?.environment || 'work';
+  const labels = Array.isArray(task?.meta?.labels) ? task.meta.labels : [];
+  const parentTaskId = task?.meta?.parentTaskId || null;
+  const dependsOn = Array.isArray(task?.meta?.dependsOn) ? task.meta.dependsOn : [];
+
   const sections = [
     `# Harness Hub Execution Brief`,
     ``,
@@ -179,6 +184,10 @@ export function buildExecutionPrompt(task, options = {}) {
     `- **Title:** ${title}`,
     `- **Assigned Agent:** ${normalizedAgent}`,
     `- **Execution Mode:** ${mode} (engine=${engine})`,
+    `- **Environment:** ${environment}`,
+    ...(labels.length > 0 ? [`- **Labels:** ${labels.join(', ')}`] : []),
+    ...(parentTaskId ? [`- **Parent Task:** ${parentTaskId}`] : []),
+    ...(dependsOn.length > 0 ? [`- **Depends On:** ${dependsOn.join(', ')}`] : []),
     ``,
     `## Agent Role`,
     agentIdentity
@@ -225,6 +234,7 @@ export function buildExecutionPrompt(task, options = {}) {
       ? '- You are `@committer`; commit only after all quality gates and reviews pass.'
       : '- **Never run `git commit`** — only `@committer` commits.',
     '- Stay strictly inside `## Files` scope; never weaken a test or disable a check.',
+    '- For in-flight build/lint/test/doc errors, return `NEEDS: @guardian` (or `NEEDS: @debugger` after 2 failed fixes).',
     '- Never log, persist, or echo `GITHUB_TOKEN` or any secret.'
   );
 

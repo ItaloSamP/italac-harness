@@ -6,8 +6,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Ceilings for what every session pays before any work starts. Raising one is a deliberate edit here.
-const MAX_ALWAYS_BYTES = 33500; // CLAUDE.md constitution (up to "# Project") + every .claude/rules/*.md
-const MAX_DESC_CHARS = 19700; // core agent + skill descriptions (installed packs add their declared descBudget)
+const MAX_ALWAYS_BYTES = 36000; // CLAUDE.md constitution (up to "# Project") + every .claude/rules/*.md
+const MAX_DESC_CHARS = 20200; // core agent + skill descriptions (installed packs add their declared descBudget)
 
 const argRoot = process.argv.indexOf('--root');
 const root = resolve(
