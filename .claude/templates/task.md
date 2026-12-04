@@ -10,6 +10,15 @@
 ## Proof
 <external oracle: what proves the result besides us — test suite, type checker, validator, real response, reconciliation>
 
+## Orchestration
+- **Environment:** <work | company | personal>
+- **Agent:** <@agent>
+- **Priority:** <P0 | P1 | P2 | P3>
+- **Labels:** <comma-separated tags>
+- **Parent:** <task-id or none>
+- **Depends on:** <task-id(s) or none>
+- **Next in chain:** <@next-agent / task-id or none>
+
 ## Problem
 <1–2 concrete paragraphs. What breaks or is missing, for whom.>
 

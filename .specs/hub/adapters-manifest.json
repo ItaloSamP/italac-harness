@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "canonicalHash": "4a5e78f7157aa6969d38bb312d758da861e897412e2a5a1cb4003313666fabd7",
-  "updatedAt": "2026-12-01T23:52:42.823Z",
+  "canonicalHash": "89938bbef8aba22cc5fd40ab0cce991f83674812f852d8f55d9818a9afac7ac6",
+  "updatedAt": "2026-12-04T03:25:21.767Z",
   "files": {
     ".gemini/rules/harness.md": {
       "platform": "antigravity",
@@ -13,19 +13,19 @@
     },
     ".agents/rules/harness.md": {
       "platform": "antigravity",
-      "sha256": "6e5ed71ff94edb1ce607de69809317ab6ba242ab4ef179f27bdd6b5bb03dc471",
-      "canonicalHash": "4a5e78f7157aa6969d38bb312d758da861e897412e2a5a1cb4003313666fabd7",
+      "sha256": "1526005c6786a093e628c475b13e48a05bb6576f623acc780f004fa01fb7b372",
+      "canonicalHash": "89938bbef8aba22cc5fd40ab0cce991f83674812f852d8f55d9818a9afac7ac6",
       "ruleCount": 12,
       "promptAmplifierIncluded": true,
-      "syncedAt": "2026-12-01T23:52:42.823Z"
+      "syncedAt": "2026-12-04T03:25:21.767Z"
     },
     ".cursor/rules/harness.mdc": {
       "platform": "cursor",
-      "sha256": "6e971654de57752e8e5393b6369ecdaa506ae565ed2ceccc2dc2285adb934db3",
-      "canonicalHash": "4a5e78f7157aa6969d38bb312d758da861e897412e2a5a1cb4003313666fabd7",
+      "sha256": "bcbd5e6da4bdcce8cd324a3edf32257182f05298b77c3a303b38e2be4c6e6ab1",
+      "canonicalHash": "89938bbef8aba22cc5fd40ab0cce991f83674812f852d8f55d9818a9afac7ac6",
       "ruleCount": 12,
       "promptAmplifierIncluded": true,
-      "syncedAt": "2026-12-01T23:32:55.357Z"
+      "syncedAt": "2026-12-04T03:25:21.767Z"
     }
   }
 }

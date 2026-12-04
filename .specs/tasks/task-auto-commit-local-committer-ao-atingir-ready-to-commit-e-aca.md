@@ -1,6 +1,6 @@
 # Task: Auto-commit local (@committer) ao atingir READY_TO_COMMIT e ação Comitar no Hub
 
-## Status: READY_TO_COMMIT
+## Status: COMMITTED
 <!-- PLANNING → IN_PROGRESS → IN_REVIEW → READY_TO_COMMIT → COMMITTED → SHIPPED | BLOCKED(<previous>): <reason> | CANCELLED | SUPERSEDED: <task file> -->
 
 ## Source
@@ -63,3 +63,4 @@ none
 - 2026-12-04 — @developer — PLANNING → IN_PROGRESS
 - 2026-12-04 — @developer — IN_PROGRESS → IN_REVIEW
 - 2026-12-04 — @code-reviewer — IN_REVIEW → READY_TO_COMMIT
+- 2026-12-04 — @committer — READY_TO_COMMIT → COMMITTED

@@ -2,12 +2,911 @@
   "version": 1,
   "config": {
     "autoRunOnInProgress": true,
+    "autoCommitOnReady": true,
     "maxConcurrentRuns": 2,
     "defaultEngine": "mock",
     "defaultMode": "impl",
     "theme": "dark",
-    "boardViewMode": "dual"
+    "boardViewMode": "dual",
+    "autoArchiveDays": 7,
+    "autoExpireDays": 30
   },
-  "tasks": {},
-  "activity": []
+  "tasks": {
+    "task-agente-guardian-monitor-de-execucao-e-reparo-continuo": {
+      "priority": "P1",
+      "tier": "T2",
+      "type": "Harness",
+      "environment": "work",
+      "labels": [
+        "harness",
+        "agents",
+        "guardian"
+      ],
+      "parentTaskId": null,
+      "dependsOn": [],
+      "boardLane": "done",
+      "assignee": "@tech-lead",
+      "reviewer": "@code-reviewer",
+      "reviewersApproved": [
+        "@code-reviewer"
+      ],
+      "sensitiveSurface": false,
+      "userFacing": false,
+      "aiEngine": "mock",
+      "order": 10,
+      "blockedNeedsUser": false,
+      "blockedFrom": null,
+      "archived": false,
+      "archivedAt": null,
+      "expiresAt": null,
+      "schedule": null,
+      "githubIssue": null,
+      "createdAt": "2026-12-04T02:53:44.946Z"
+    },
+    "task-definir-guardian-evals-e-integrar-regras-do-harness": {
+      "priority": "P1",
+      "tier": "T2",
+      "type": "Harness",
+      "environment": "work",
+      "labels": [
+        "harness",
+        "agents",
+        "guardian",
+        "rules",
+        "evals"
+      ],
+      "parentTaskId": "task-agente-guardian-monitor-de-execucao-e-reparo-continuo",
+      "dependsOn": [],
+      "boardLane": "done",
+      "assignee": "@developer",
+      "reviewer": "@code-reviewer",
+      "reviewersApproved": [
+        "@code-reviewer"
+      ],
+      "sensitiveSurface": false,
+      "userFacing": false,
+      "aiEngine": "mock",
+      "order": 20,
+      "blockedNeedsUser": false,
+      "blockedFrom": null,
+      "schedule": null,
+      "githubIssue": null,
+      "createdAt": "2026-12-04T02:53:44.953Z"
+    },
+    "task-sincronizar-adaptadores-multi-ai-e-validar-gates-do-hub": {
+      "priority": "P1",
+      "tier": "T2",
+      "type": "Harness",
+      "environment": "work",
+      "labels": [
+        "harness",
+        "agents",
+        "guardian",
+        "adapters",
+        "gates"
+      ],
+      "parentTaskId": "task-agente-guardian-monitor-de-execucao-e-reparo-continuo",
+      "dependsOn": [
+        "task-definir-guardian-evals-e-integrar-regras-do-harness"
+      ],
+      "boardLane": "done",
+      "assignee": "@guardian",
+      "reviewer": "@code-reviewer",
+      "reviewersApproved": [
+        "@code-reviewer"
+      ],
+      "sensitiveSurface": false,
+      "userFacing": false,
+      "aiEngine": "mock",
+      "order": 30,
+      "blockedNeedsUser": false,
+      "blockedFrom": null,
+      "schedule": null,
+      "githubIssue": null,
+      "createdAt": "2026-12-04T02:53:44.960Z"
+    },
+    "task-arquivamento-auto-expiracao-ttl-de-cards-e-padrao-hub-first": {
+      "priority": "P1",
+      "tier": "T2",
+      "type": "Feature",
+      "environment": "work",
+      "labels": [
+        "hub",
+        "archive",
+        "ttl",
+        "harness"
+      ],
+      "parentTaskId": null,
+      "dependsOn": [],
+      "boardLane": "done",
+      "assignee": "@tech-lead",
+      "reviewer": "@code-reviewer",
+      "reviewersApproved": [
+        "@code-reviewer"
+      ],
+      "sensitiveSurface": false,
+      "userFacing": false,
+      "aiEngine": "mock",
+      "order": 40,
+      "blockedNeedsUser": false,
+      "blockedFrom": null,
+      "archived": false,
+      "archivedAt": null,
+      "expiresAt": null,
+      "schedule": null,
+      "githubIssue": null,
+      "createdAt": "2026-12-04T03:05:34.164Z"
+    },
+    "task-implementar-archive-unarchive-auto-archive-e-auto-expire-no": {
+      "priority": "P1",
+      "tier": "T2",
+      "type": "Feature",
+      "environment": "work",
+      "labels": [
+        "hub",
+        "archive",
+        "ttl",
+        "harness",
+        "backend",
+        "cli"
+      ],
+      "parentTaskId": "task-arquivamento-auto-expiracao-ttl-de-cards-e-padrao-hub-first",
+      "dependsOn": [],
+      "boardLane": "done",
+      "assignee": "@developer",
+      "reviewer": "@code-reviewer",
+      "reviewersApproved": [
+        "@code-reviewer"
+      ],
+      "sensitiveSurface": false,
+      "userFacing": false,
+      "aiEngine": "mock",
+      "order": 50,
+      "blockedNeedsUser": false,
+      "blockedFrom": null,
+      "archived": false,
+      "archivedAt": null,
+      "expiresAt": null,
+      "schedule": null,
+      "githubIssue": null,
+      "createdAt": "2026-12-04T03:05:34.170Z"
+    },
+    "task-adicionar-ui-de-arquivados-ttl-no-hub-regra-hub-first-e-test": {
+      "priority": "P1",
+      "tier": "T2",
+      "type": "Feature",
+      "environment": "work",
+      "labels": [
+        "hub",
+        "archive",
+        "ttl",
+        "harness",
+        "ui",
+        "rules",
+        "tests"
+      ],
+      "parentTaskId": "task-arquivamento-auto-expiracao-ttl-de-cards-e-padrao-hub-first",
+      "dependsOn": [
+        "task-implementar-archive-unarchive-auto-archive-e-auto-expire-no"
+      ],
+      "boardLane": "done",
+      "assignee": "@developer",
+      "reviewer": "@code-reviewer",
+      "reviewersApproved": [
+        "@code-reviewer"
+      ],
+      "sensitiveSurface": false,
+      "userFacing": false,
+      "aiEngine": "mock",
+      "order": 60,
+      "blockedNeedsUser": false,
+      "blockedFrom": null,
+      "archived": false,
+      "archivedAt": null,
+      "expiresAt": null,
+      "schedule": null,
+      "githubIssue": null,
+      "createdAt": "2026-12-04T03:05:34.176Z"
+    },
+    "task-harness-hub-mvp": {
+      "priority": "P2",
+      "tier": "T2",
+      "type": "Feature",
+      "environment": "work",
+      "labels": [],
+      "parentTaskId": null,
+      "dependsOn": [],
+      "boardLane": "done",
+      "assignee": null,
+      "reviewer": null,
+      "reviewersRequired": [
+        "@code-reviewer"
+      ],
+      "reviewersApproved": [],
+      "sensitiveSurface": false,
+      "userFacing": false,
+      "aiEngine": "mock",
+      "order": 0,
+      "blockedNeedsUser": false,
+      "blockedFrom": null,
+      "archived": true,
+      "archivedAt": "2026-12-04T03:10:48.933Z",
+      "expiresAt": "2027-01-03T03:10:48.933Z",
+      "schedule": null,
+      "githubIssue": null,
+      "createdAt": "2026-11-23T21:57:38.646Z"
+    },
+    "task-auto-commit-local-committer-ao-atingir-ready-to-commit-e-aca": {
+      "priority": "P1",
+      "tier": "T2",
+      "type": "Feature",
+      "environment": "work",
+      "labels": [
+        "hub",
+        "committer",
+        "automation"
+      ],
+      "parentTaskId": null,
+      "dependsOn": [],
+      "boardLane": "done",
+      "assignee": "@developer",
+      "reviewer": "@code-reviewer",
+      "reviewersApproved": [
+        "@code-reviewer"
+      ],
+      "sensitiveSurface": false,
+      "userFacing": false,
+      "aiEngine": "mock",
+      "order": 70,
+      "blockedNeedsUser": false,
+      "blockedFrom": null,
+      "archived": false,
+      "archivedAt": null,
+      "expiresAt": null,
+      "schedule": null,
+      "githubIssue": null,
+      "createdAt": "2026-12-04T03:21:36.626Z"
+    }
+  },
+  "activity": [
+    {
+      "id": "evt-1796354771864-2b9i",
+      "ts": "2026-12-04T03:26:11.864Z",
+      "actor": "@committer",
+      "engine": null,
+      "type": "task_committed",
+      "taskId": "task-adicionar-ui-de-arquivados-ttl-no-hub-regra-hub-first-e-test",
+      "message": "Commit local fe725f3: Adicionar UI de arquivados/TTL no Hub, regra Hub-First e testes"
+    },
+    {
+      "id": "evt-1796354771846-yv0h",
+      "ts": "2026-12-04T03:26:11.846Z",
+      "actor": "@committer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-adicionar-ui-de-arquivados-ttl-no-hub-regra-hub-first-e-test",
+      "message": "READY_TO_COMMIT → COMMITTED"
+    },
+    {
+      "id": "evt-1796354770180-a5vo",
+      "ts": "2026-12-04T03:26:10.180Z",
+      "actor": "@committer",
+      "engine": null,
+      "type": "task_committed",
+      "taskId": "task-implementar-archive-unarchive-auto-archive-e-auto-expire-no",
+      "message": "Commit local 3c7192c: Implementar archive, unarchive, auto-archive e auto-expire no Hub (Store, API e CLI)"
+    },
+    {
+      "id": "evt-1796354770158-pojw",
+      "ts": "2026-12-04T03:26:10.158Z",
+      "actor": "@committer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-implementar-archive-unarchive-auto-archive-e-auto-expire-no",
+      "message": "READY_TO_COMMIT → COMMITTED"
+    },
+    {
+      "id": "evt-1796354768567-hepn",
+      "ts": "2026-12-04T03:26:08.567Z",
+      "actor": "@committer",
+      "engine": null,
+      "type": "task_committed",
+      "taskId": "task-arquivamento-auto-expiracao-ttl-de-cards-e-padrao-hub-first",
+      "message": "Commit local fda7cdd: Arquivamento, Auto-expiração (TTL) de Cards e Padrão Hub-First"
+    },
+    {
+      "id": "evt-1796354768562-dj92",
+      "ts": "2026-12-04T03:26:08.562Z",
+      "actor": "@committer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-arquivamento-auto-expiracao-ttl-de-cards-e-padrao-hub-first",
+      "message": "READY_TO_COMMIT → COMMITTED"
+    },
+    {
+      "id": "evt-1796354767656-yukz",
+      "ts": "2026-12-04T03:26:07.656Z",
+      "actor": "@committer",
+      "engine": null,
+      "type": "task_committed",
+      "taskId": "task-sincronizar-adaptadores-multi-ai-e-validar-gates-do-hub",
+      "message": "Commit local 8620d88: Sincronizar adaptadores Multi-AI e validar gates do Hub"
+    },
+    {
+      "id": "evt-1796354767640-1yya",
+      "ts": "2026-12-04T03:26:07.640Z",
+      "actor": "@committer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-sincronizar-adaptadores-multi-ai-e-validar-gates-do-hub",
+      "message": "READY_TO_COMMIT → COMMITTED"
+    },
+    {
+      "id": "evt-1796354766638-2u3c",
+      "ts": "2026-12-04T03:26:06.638Z",
+      "actor": "@committer",
+      "engine": null,
+      "type": "task_committed",
+      "taskId": "task-definir-guardian-evals-e-integrar-regras-do-harness",
+      "message": "Commit local de09170: Definir @guardian, evals e integrar regras do harness"
+    },
+    {
+      "id": "evt-1796354766622-kluy",
+      "ts": "2026-12-04T03:26:06.622Z",
+      "actor": "@committer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-definir-guardian-evals-e-integrar-regras-do-harness",
+      "message": "READY_TO_COMMIT → COMMITTED"
+    },
+    {
+      "id": "evt-1796354765562-xrx0",
+      "ts": "2026-12-04T03:26:05.562Z",
+      "actor": "@committer",
+      "engine": null,
+      "type": "task_committed",
+      "taskId": "task-agente-guardian-monitor-de-execucao-e-reparo-continuo",
+      "message": "Commit local f5ee3ff: Agente @guardian — Monitor de Execução e Reparo Contínuo"
+    },
+    {
+      "id": "evt-1796354765556-ivov",
+      "ts": "2026-12-04T03:26:05.556Z",
+      "actor": "@committer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-agente-guardian-monitor-de-execucao-e-reparo-continuo",
+      "message": "READY_TO_COMMIT → COMMITTED"
+    },
+    {
+      "id": "evt-1796354765199-74lb",
+      "ts": "2026-12-04T03:26:05.199Z",
+      "actor": "@committer",
+      "engine": null,
+      "type": "task_committed",
+      "taskId": "task-auto-commit-local-committer-ao-atingir-ready-to-commit-e-aca",
+      "message": "Commit local 44d9b49: Auto-commit local (@committer) ao atingir READY_TO_COMMIT e ação Comitar no Hub"
+    },
+    {
+      "id": "evt-1796354765192-npuu",
+      "ts": "2026-12-04T03:26:05.192Z",
+      "actor": "@committer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-auto-commit-local-committer-ao-atingir-ready-to-commit-e-aca",
+      "message": "READY_TO_COMMIT → COMMITTED"
+    },
+    {
+      "id": "evt-1796354764719-0w4n",
+      "ts": "2026-12-04T03:26:04.719Z",
+      "actor": "@code-reviewer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-auto-commit-local-committer-ao-atingir-ready-to-commit-e-aca",
+      "message": "IN_REVIEW → READY_TO_COMMIT"
+    },
+    {
+      "id": "evt-1796354764678-8bvp",
+      "ts": "2026-12-04T03:26:04.678Z",
+      "actor": "@code-reviewer",
+      "engine": null,
+      "type": "task_updated",
+      "taskId": "task-auto-commit-local-committer-ao-atingir-ready-to-commit-e-aca",
+      "message": "Tarefa atualizada (Auto-commit local (@committer) ao atingir READY_TO_COMMIT e ação Comitar no Hub)"
+    },
+    {
+      "id": "evt-1796354764649-3wqs",
+      "ts": "2026-12-04T03:26:04.649Z",
+      "actor": "@developer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-auto-commit-local-committer-ao-atingir-ready-to-commit-e-aca",
+      "message": "IN_PROGRESS → IN_REVIEW"
+    },
+    {
+      "id": "evt-1796354764608-n1h1",
+      "ts": "2026-12-04T03:26:04.608Z",
+      "actor": "@developer",
+      "engine": null,
+      "type": "ac_updated",
+      "taskId": "task-auto-commit-local-committer-ao-atingir-ready-to-commit-e-aca",
+      "message": "AC #2 concluído"
+    },
+    {
+      "id": "evt-1796354764589-hcw7",
+      "ts": "2026-12-04T03:26:04.589Z",
+      "actor": "@developer",
+      "engine": null,
+      "type": "ac_updated",
+      "taskId": "task-auto-commit-local-committer-ao-atingir-ready-to-commit-e-aca",
+      "message": "AC #1 concluído"
+    },
+    {
+      "id": "evt-1796354496687-v8d7",
+      "ts": "2026-12-04T03:21:36.687Z",
+      "actor": "@developer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-auto-commit-local-committer-ao-atingir-ready-to-commit-e-aca",
+      "message": "PLANNING → IN_PROGRESS"
+    },
+    {
+      "id": "evt-1796354496626-tbjz",
+      "ts": "2026-12-04T03:21:36.626Z",
+      "actor": "maestro",
+      "engine": null,
+      "type": "task_created",
+      "taskId": "task-auto-commit-local-committer-ao-atingir-ready-to-commit-e-aca",
+      "message": "Tarefa criada: Auto-commit local (@committer) ao atingir READY_TO_COMMIT e ação Comitar no Hub"
+    },
+    {
+      "id": "evt-1796354457113-g7kc",
+      "ts": "2026-12-04T03:20:57.113Z",
+      "actor": "user",
+      "engine": null,
+      "type": "task_unarchived",
+      "taskId": "task-agente-guardian-monitor-de-execucao-e-reparo-continuo",
+      "message": "Card desarquivado (Agente @guardian — Monitor de Execução e Reparo Contínuo)"
+    },
+    {
+      "id": "evt-1796354425396-8wt6",
+      "ts": "2026-12-04T03:20:25.396Z",
+      "actor": "user",
+      "engine": null,
+      "type": "task_archived",
+      "taskId": "task-agente-guardian-monitor-de-execucao-e-reparo-continuo",
+      "message": "Card arquivado (Agente @guardian — Monitor de Execução e Reparo Contínuo)"
+    },
+    {
+      "id": "evt-1796354335590-hhx7",
+      "ts": "2026-12-04T03:18:55.590Z",
+      "actor": "@tech-lead",
+      "engine": "mock",
+      "type": "run_completed",
+      "taskId": "task-agente-guardian-monitor-de-execucao-e-reparo-continuo",
+      "message": "Execução concluída (mock)"
+    },
+    {
+      "id": "evt-1796354307263-rhbf",
+      "ts": "2026-12-04T03:18:27.263Z",
+      "actor": "@developer",
+      "engine": "mock",
+      "type": "run_completed",
+      "taskId": "task-definir-guardian-evals-e-integrar-regras-do-harness",
+      "message": "Execução concluída (mock)"
+    },
+    {
+      "id": "evt-1796354269664-xx9f",
+      "ts": "2026-12-04T03:17:49.664Z",
+      "actor": "@tech-lead",
+      "engine": "mock",
+      "type": "run_completed",
+      "taskId": "task-agente-guardian-monitor-de-execucao-e-reparo-continuo",
+      "message": "Execução concluída (mock)"
+    },
+    {
+      "id": "evt-1796354205928-iqi1",
+      "ts": "2026-12-04T03:16:45.928Z",
+      "actor": "@code-reviewer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-arquivamento-auto-expiracao-ttl-de-cards-e-padrao-hub-first",
+      "message": "IN_REVIEW → READY_TO_COMMIT"
+    },
+    {
+      "id": "evt-1796354205909-83lh",
+      "ts": "2026-12-04T03:16:45.909Z",
+      "actor": "@code-reviewer",
+      "engine": null,
+      "type": "task_updated",
+      "taskId": "task-arquivamento-auto-expiracao-ttl-de-cards-e-padrao-hub-first",
+      "message": "Tarefa atualizada (Arquivamento, Auto-expiração (TTL) de Cards e Padrão Hub-First)"
+    },
+    {
+      "id": "evt-1796354205895-ov60",
+      "ts": "2026-12-04T03:16:45.895Z",
+      "actor": "@tech-lead",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-arquivamento-auto-expiracao-ttl-de-cards-e-padrao-hub-first",
+      "message": "IN_PROGRESS → IN_REVIEW"
+    },
+    {
+      "id": "evt-1796354205871-ah6o",
+      "ts": "2026-12-04T03:16:45.871Z",
+      "actor": "@tech-lead",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-arquivamento-auto-expiracao-ttl-de-cards-e-padrao-hub-first",
+      "message": "PLANNING → IN_PROGRESS"
+    },
+    {
+      "id": "evt-1796354205835-x3gb",
+      "ts": "2026-12-04T03:16:45.835Z",
+      "actor": "@code-reviewer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-agente-guardian-monitor-de-execucao-e-reparo-continuo",
+      "message": "IN_REVIEW → READY_TO_COMMIT"
+    },
+    {
+      "id": "evt-1796354205813-cucl",
+      "ts": "2026-12-04T03:16:45.813Z",
+      "actor": "@code-reviewer",
+      "engine": null,
+      "type": "task_updated",
+      "taskId": "task-agente-guardian-monitor-de-execucao-e-reparo-continuo",
+      "message": "Tarefa atualizada (Agente @guardian — Monitor de Execução e Reparo Contínuo)"
+    },
+    {
+      "id": "evt-1796354205797-1wu0",
+      "ts": "2026-12-04T03:16:45.797Z",
+      "actor": "@tech-lead",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-agente-guardian-monitor-de-execucao-e-reparo-continuo",
+      "message": "IN_PROGRESS → IN_REVIEW"
+    },
+    {
+      "id": "evt-1796354205762-2bg3",
+      "ts": "2026-12-04T03:16:45.762Z",
+      "actor": "@tech-lead",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-agente-guardian-monitor-de-execucao-e-reparo-continuo",
+      "message": "PLANNING → IN_PROGRESS"
+    },
+    {
+      "id": "evt-1796353893920-ueqc",
+      "ts": "2026-12-04T03:11:33.920Z",
+      "actor": "@tech-lead",
+      "engine": null,
+      "type": "ac_updated",
+      "taskId": "task-arquivamento-auto-expiracao-ttl-de-cards-e-padrao-hub-first",
+      "message": "AC #2 concluído"
+    },
+    {
+      "id": "evt-1796353893908-sja4",
+      "ts": "2026-12-04T03:11:33.908Z",
+      "actor": "@tech-lead",
+      "engine": null,
+      "type": "ac_updated",
+      "taskId": "task-arquivamento-auto-expiracao-ttl-de-cards-e-padrao-hub-first",
+      "message": "AC #1 concluído"
+    },
+    {
+      "id": "evt-1796353893888-d40y",
+      "ts": "2026-12-04T03:11:33.888Z",
+      "actor": "@code-reviewer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-adicionar-ui-de-arquivados-ttl-no-hub-regra-hub-first-e-test",
+      "message": "IN_REVIEW → READY_TO_COMMIT"
+    },
+    {
+      "id": "evt-1796353893866-11c3",
+      "ts": "2026-12-04T03:11:33.866Z",
+      "actor": "@code-reviewer",
+      "engine": null,
+      "type": "task_updated",
+      "taskId": "task-adicionar-ui-de-arquivados-ttl-no-hub-regra-hub-first-e-test",
+      "message": "Tarefa atualizada (Adicionar UI de arquivados/TTL no Hub, regra Hub-First e testes)"
+    },
+    {
+      "id": "evt-1796353893851-ezz5",
+      "ts": "2026-12-04T03:11:33.851Z",
+      "actor": "@developer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-adicionar-ui-de-arquivados-ttl-no-hub-regra-hub-first-e-test",
+      "message": "IN_PROGRESS → IN_REVIEW"
+    },
+    {
+      "id": "evt-1796353893827-k3gx",
+      "ts": "2026-12-04T03:11:33.827Z",
+      "actor": "@developer",
+      "engine": null,
+      "type": "ac_updated",
+      "taskId": "task-adicionar-ui-de-arquivados-ttl-no-hub-regra-hub-first-e-test",
+      "message": "AC #2 concluído"
+    },
+    {
+      "id": "evt-1796353893815-rqyv",
+      "ts": "2026-12-04T03:11:33.815Z",
+      "actor": "@developer",
+      "engine": null,
+      "type": "ac_updated",
+      "taskId": "task-adicionar-ui-de-arquivados-ttl-no-hub-regra-hub-first-e-test",
+      "message": "AC #1 concluído"
+    },
+    {
+      "id": "evt-1796353848945-sn75",
+      "ts": "2026-12-04T03:10:48.945Z",
+      "actor": "system",
+      "engine": null,
+      "type": "tasks_pruned",
+      "taskId": "task-harness-hub-mvp",
+      "message": "Limpeza TTL: 1 arquivado(s), 0 expirado(s)"
+    },
+    {
+      "id": "evt-1796353847448-vqvm",
+      "ts": "2026-12-04T03:10:47.448Z",
+      "actor": "@developer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-adicionar-ui-de-arquivados-ttl-no-hub-regra-hub-first-e-test",
+      "message": "PLANNING → IN_PROGRESS"
+    },
+    {
+      "id": "evt-1796353847401-kada",
+      "ts": "2026-12-04T03:10:47.401Z",
+      "actor": "@code-reviewer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-implementar-archive-unarchive-auto-archive-e-auto-expire-no",
+      "message": "IN_REVIEW → READY_TO_COMMIT"
+    },
+    {
+      "id": "evt-1796353847364-0eqt",
+      "ts": "2026-12-04T03:10:47.364Z",
+      "actor": "@code-reviewer",
+      "engine": null,
+      "type": "task_updated",
+      "taskId": "task-implementar-archive-unarchive-auto-archive-e-auto-expire-no",
+      "message": "Tarefa atualizada (Implementar archive, unarchive, auto-archive e auto-expire no Hub (Store, API e CLI))"
+    },
+    {
+      "id": "evt-1796353847340-mjxq",
+      "ts": "2026-12-04T03:10:47.340Z",
+      "actor": "@developer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-implementar-archive-unarchive-auto-archive-e-auto-expire-no",
+      "message": "IN_PROGRESS → IN_REVIEW"
+    },
+    {
+      "id": "evt-1796353847304-r3t4",
+      "ts": "2026-12-04T03:10:47.304Z",
+      "actor": "@developer",
+      "engine": null,
+      "type": "ac_updated",
+      "taskId": "task-implementar-archive-unarchive-auto-archive-e-auto-expire-no",
+      "message": "AC #2 concluído"
+    },
+    {
+      "id": "evt-1796353847286-n64m",
+      "ts": "2026-12-04T03:10:47.286Z",
+      "actor": "@developer",
+      "engine": null,
+      "type": "ac_updated",
+      "taskId": "task-implementar-archive-unarchive-auto-archive-e-auto-expire-no",
+      "message": "AC #1 concluído"
+    },
+    {
+      "id": "evt-1796353534230-lt9s",
+      "ts": "2026-12-04T03:05:34.230Z",
+      "actor": "@developer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-implementar-archive-unarchive-auto-archive-e-auto-expire-no",
+      "message": "PLANNING → IN_PROGRESS"
+    },
+    {
+      "id": "evt-1796353534181-aena",
+      "ts": "2026-12-04T03:05:34.181Z",
+      "actor": "maestro",
+      "engine": null,
+      "type": "chain_created",
+      "taskId": "task-arquivamento-auto-expiracao-ttl-de-cards-e-padrao-hub-first",
+      "message": "Cadeia criada com 2 tarefa(s) (work)"
+    },
+    {
+      "id": "evt-1796353534176-0aso",
+      "ts": "2026-12-04T03:05:34.176Z",
+      "actor": "maestro",
+      "engine": null,
+      "type": "task_created",
+      "taskId": "task-adicionar-ui-de-arquivados-ttl-no-hub-regra-hub-first-e-test",
+      "message": "Tarefa criada: Adicionar UI de arquivados/TTL no Hub, regra Hub-First e testes"
+    },
+    {
+      "id": "evt-1796353534170-sx92",
+      "ts": "2026-12-04T03:05:34.170Z",
+      "actor": "maestro",
+      "engine": null,
+      "type": "task_created",
+      "taskId": "task-implementar-archive-unarchive-auto-archive-e-auto-expire-no",
+      "message": "Tarefa criada: Implementar archive, unarchive, auto-archive e auto-expire no Hub (Store, API e CLI)"
+    },
+    {
+      "id": "evt-1796353534164-yql5",
+      "ts": "2026-12-04T03:05:34.164Z",
+      "actor": "maestro",
+      "engine": null,
+      "type": "task_created",
+      "taskId": "task-arquivamento-auto-expiracao-ttl-de-cards-e-padrao-hub-first",
+      "message": "Tarefa criada: Arquivamento, Auto-expiração (TTL) de Cards e Padrão Hub-First"
+    },
+    {
+      "id": "evt-1796352892872-9zou",
+      "ts": "2026-12-04T02:54:52.872Z",
+      "actor": "@tech-lead",
+      "engine": null,
+      "type": "ac_updated",
+      "taskId": "task-agente-guardian-monitor-de-execucao-e-reparo-continuo",
+      "message": "AC #2 concluído"
+    },
+    {
+      "id": "evt-1796352892851-edu0",
+      "ts": "2026-12-04T02:54:52.851Z",
+      "actor": "@tech-lead",
+      "engine": null,
+      "type": "ac_updated",
+      "taskId": "task-agente-guardian-monitor-de-execucao-e-reparo-continuo",
+      "message": "AC #1 concluído"
+    },
+    {
+      "id": "evt-1796352892815-u10g",
+      "ts": "2026-12-04T02:54:52.815Z",
+      "actor": "@code-reviewer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-sincronizar-adaptadores-multi-ai-e-validar-gates-do-hub",
+      "message": "IN_REVIEW → READY_TO_COMMIT"
+    },
+    {
+      "id": "evt-1796352892787-s4pd",
+      "ts": "2026-12-04T02:54:52.787Z",
+      "actor": "@code-reviewer",
+      "engine": null,
+      "type": "task_updated",
+      "taskId": "task-sincronizar-adaptadores-multi-ai-e-validar-gates-do-hub",
+      "message": "Tarefa atualizada (Sincronizar adaptadores Multi-AI e validar gates do Hub)"
+    },
+    {
+      "id": "evt-1796352892765-0s07",
+      "ts": "2026-12-04T02:54:52.765Z",
+      "actor": "@guardian",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-sincronizar-adaptadores-multi-ai-e-validar-gates-do-hub",
+      "message": "IN_PROGRESS → IN_REVIEW"
+    },
+    {
+      "id": "evt-1796352892738-yjkh",
+      "ts": "2026-12-04T02:54:52.738Z",
+      "actor": "@guardian",
+      "engine": null,
+      "type": "ac_updated",
+      "taskId": "task-sincronizar-adaptadores-multi-ai-e-validar-gates-do-hub",
+      "message": "AC #2 concluído"
+    },
+    {
+      "id": "evt-1796352892722-szc0",
+      "ts": "2026-12-04T02:54:52.722Z",
+      "actor": "@guardian",
+      "engine": null,
+      "type": "ac_updated",
+      "taskId": "task-sincronizar-adaptadores-multi-ai-e-validar-gates-do-hub",
+      "message": "AC #1 concluído"
+    },
+    {
+      "id": "evt-1796352852677-ovfp",
+      "ts": "2026-12-04T02:54:12.677Z",
+      "actor": "@guardian",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-sincronizar-adaptadores-multi-ai-e-validar-gates-do-hub",
+      "message": "PLANNING → IN_PROGRESS"
+    },
+    {
+      "id": "evt-1796352841702-vj25",
+      "ts": "2026-12-04T02:54:01.702Z",
+      "actor": "@code-reviewer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-definir-guardian-evals-e-integrar-regras-do-harness",
+      "message": "IN_REVIEW → READY_TO_COMMIT"
+    },
+    {
+      "id": "evt-1796352841681-lv1l",
+      "ts": "2026-12-04T02:54:01.681Z",
+      "actor": "@code-reviewer",
+      "engine": null,
+      "type": "task_updated",
+      "taskId": "task-definir-guardian-evals-e-integrar-regras-do-harness",
+      "message": "Tarefa atualizada (Definir @guardian, evals e integrar regras do harness)"
+    },
+    {
+      "id": "evt-1796352841660-owuw",
+      "ts": "2026-12-04T02:54:01.660Z",
+      "actor": "@developer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-definir-guardian-evals-e-integrar-regras-do-harness",
+      "message": "IN_PROGRESS → IN_REVIEW"
+    },
+    {
+      "id": "evt-1796352841640-ldxd",
+      "ts": "2026-12-04T02:54:01.640Z",
+      "actor": "@developer",
+      "engine": null,
+      "type": "ac_updated",
+      "taskId": "task-definir-guardian-evals-e-integrar-regras-do-harness",
+      "message": "AC #2 concluído"
+    },
+    {
+      "id": "evt-1796352841624-cm0o",
+      "ts": "2026-12-04T02:54:01.624Z",
+      "actor": "@developer",
+      "engine": null,
+      "type": "ac_updated",
+      "taskId": "task-definir-guardian-evals-e-integrar-regras-do-harness",
+      "message": "AC #1 concluído"
+    },
+    {
+      "id": "evt-1796352841594-qtxf",
+      "ts": "2026-12-04T02:54:01.594Z",
+      "actor": "@developer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-definir-guardian-evals-e-integrar-regras-do-harness",
+      "message": "PLANNING → IN_PROGRESS"
+    },
+    {
+      "id": "evt-1796352824966-zg99",
+      "ts": "2026-12-04T02:53:44.966Z",
+      "actor": "maestro",
+      "engine": null,
+      "type": "chain_created",
+      "taskId": "task-agente-guardian-monitor-de-execucao-e-reparo-continuo",
+      "message": "Cadeia criada com 2 tarefa(s) (work)"
+    },
+    {
+      "id": "evt-1796352824960-0aex",
+      "ts": "2026-12-04T02:53:44.960Z",
+      "actor": "maestro",
+      "engine": null,
+      "type": "task_created",
+      "taskId": "task-sincronizar-adaptadores-multi-ai-e-validar-gates-do-hub",
+      "message": "Tarefa criada: Sincronizar adaptadores Multi-AI e validar gates do Hub"
+    },
+    {
+      "id": "evt-1796352824953-znde",
+      "ts": "2026-12-04T02:53:44.953Z",
+      "actor": "maestro",
+      "engine": null,
+      "type": "task_created",
+      "taskId": "task-definir-guardian-evals-e-integrar-regras-do-harness",
+      "message": "Tarefa criada: Definir @guardian, evals e integrar regras do harness"
+    },
+    {
+      "id": "evt-1796352824946-5xel",
+      "ts": "2026-12-04T02:53:44.946Z",
+      "actor": "maestro",
+      "engine": null,
+      "type": "task_created",
+      "taskId": "task-agente-guardian-monitor-de-execucao-e-reparo-continuo",
+      "message": "Tarefa criada: Agente @guardian — Monitor de Execução e Reparo Contínuo"
+    }
+  ]
 }

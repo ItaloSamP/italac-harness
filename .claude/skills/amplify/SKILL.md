@@ -1,6 +1,6 @@
 ---
 name: amplify
-description: Deepen a prompt with the four-question specialist pass (unasked expertise, rawest source, methods and tools, external proof) and rewrite it — without executing. Use when the user says "amplify", "improve this prompt", "potencialize", "melhore meu prompt", or wants to see the upgraded prompt before running it. The same pass runs automatically on every prompt via the prompt-amplifier rule; this skill is the explicit, stop-after-rewrite version.
+description: Deepen a prompt with the 4-part specialist pass, map the ordered agent delegation chain, and prepare chained Hub cards (labels, priority, environment) — without executing. Use when the user says "amplify", "improve this prompt", "potencialize", "melhore meu prompt", or wants the upgraded brief before running.
 ---
 
 # Amplify — a deeper task, not a bigger one
@@ -18,7 +18,7 @@ Identify the field the task belongs to, then answer as a top professional in tha
 
 Ground the answers in the current project when there is one: check the repo for what really exists (test runner, CI, schema, logs) rather than naming generic tools.
 
-## The rewrite
+## The rewrite & coordination chain
 
 Rewrite the prompt so that it asks for exactly that:
 
@@ -26,6 +26,8 @@ Rewrite the prompt so that it asks for exactly that:
 - Names the starting source (2), the method (3) and the acceptance proof (4).
 - States what done looks like in checkable terms.
 - Short: one to six sentences. Written in the user's language.
+
+Then break T2+ work into an ordered **Delegation chain** (`S1`, `S2`, …) specifying for each card: `@agent`, skill/method, `priority` (`P0`–`P3`), `labels`, `environment` (`work` | `company` | `personal`), `dependsOn`, and a direct, conclusive issue-style card brief.
 
 ## Output
 
@@ -38,6 +40,26 @@ Rewrite the prompt so that it asks for exactly that:
 
 **Rewritten prompt**
 > …
+
+**Delegation chain**
+| Step | Agent | Skill / Method | Priority | Labels | Env | Depends on |
+|------|-------|----------------|----------|--------|-----|------------|
+| S1   | @…    | …              | P1       | …      | work | –         |
+
+**Issue-style Card Brief**
+- Problem: <1-2 direct sentences>
+- Acceptance criteria: <checkable items>
+- Out of scope: <explicit boundaries>
+- Approach: <concrete files & changes>
+- Files: <paths>
+- Proof: <external oracle>
+
+**Hub command**
+```bash
+node scripts/hub.mjs plan --stdin <<'JSON'
+{ "environment": "work", "tasks": [ ... ] }
+JSON
+```
 
 Also worth doing (not included): <at most one line, or omit>
 ```

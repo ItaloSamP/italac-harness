@@ -1,6 +1,6 @@
 # Task: Sincronizar adaptadores Multi-AI e validar gates do Hub
 
-## Status: READY_TO_COMMIT
+## Status: COMMITTED
 <!-- PLANNING → IN_PROGRESS → IN_REVIEW → READY_TO_COMMIT → COMMITTED → SHIPPED | BLOCKED(<previous>): <reason> | CANCELLED | SUPERSEDED: <task file> -->
 
 ## Source
@@ -58,3 +58,4 @@ none
 - 2026-12-04 — @guardian — PLANNING → IN_PROGRESS
 - 2026-12-04 — @guardian — IN_PROGRESS → IN_REVIEW
 - 2026-12-04 — @code-reviewer — IN_REVIEW → READY_TO_COMMIT
+- 2026-12-04 — @committer — READY_TO_COMMIT → COMMITTED
