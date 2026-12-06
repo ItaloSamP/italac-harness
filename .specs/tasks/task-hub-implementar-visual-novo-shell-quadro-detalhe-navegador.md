@@ -1,6 +1,6 @@
 # Task: Hub: implementar visual novo (shell, quadro, detalhe, navegador)
 
-## Status: READY_TO_COMMIT
+## Status: COMMITTED
 <!-- PLANNING → IN_PROGRESS → IN_REVIEW → READY_TO_COMMIT → COMMITTED → SHIPPED | BLOCKED(<previous>): <reason> | CANCELLED | SUPERSEDED: <task file> -->
 
 ## Source
@@ -60,3 +60,5 @@ HTML com texto vindo do disco/git: tudo via escapeHtml (revisado por code-review
 <!-- date — agent — what happened -->
 - 2026-12-05 — maestro — tarefa criada
 - 2026-12-06 — maestro — implementado; code-reviewer APPROVED (re-check), security-auditor PASSED_WITH_NOTES; gates verdes → READY_TO_COMMIT
+
+- Commit: a16e0d2 feat(hub): redesenho visual, navegador de pastas e reconciliação com git (merged into master)
