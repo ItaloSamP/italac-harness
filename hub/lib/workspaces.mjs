@@ -108,6 +108,18 @@ function isStrictChildPath(baseDir, candidatePath) {
   return target !== base && target.startsWith(baseWithSep);
 }
 
+function isWithin(root, candidatePath) {
+  return normalizeForCompare(root) === normalizeForCompare(candidatePath) || isStrictChildPath(root, candidatePath);
+}
+
+function isHiddenOrIgnoredName(name) {
+  return !name || name.startsWith('.') || name === 'node_modules';
+}
+
+const BROWSE_MAX_ENTRIES = 300;
+const BROWSE_MAX_CHILD_SCAN = 200;
+const MAX_PATH_LENGTH = 1024;
+
 /**
  * Validates a workspace folder ID against traversal, path separators, and hidden dot-folders.
  *
@@ -275,6 +287,7 @@ function detectHasHarness(dirPath) {
  * @param {{
  *   primaryRootDir: string,
  *   workspacesDir?: string,
+ *   homeRootDir?: string,
  *   sse?: { broadcast: (event: string, data: unknown) => void } | null,
  *   onRunUpdate?: (run: object, ctx: object) => void,
  *   mockStepDelayMs?: number,
@@ -286,11 +299,27 @@ export function createWorkspaceManager(options = {}) {
   }
 
   const resolvedPrimary = resolve(options.primaryRootDir);
-  const resolvedWorkspacesDir = options.workspacesDir
+  let resolvedWorkspacesDir = options.workspacesDir
     ? resolve(options.workspacesDir)
     : dirname(resolvedPrimary);
+  const initialWorkspacesDir = resolvedWorkspacesDir;
+  // Ceiling for all folder browsing. A workspacesDir outside it is its own extra ceiling (union).
+  const homeRootDir = options.homeRootDir ? resolve(options.homeRootDir) : dirname(resolvedPrimary);
+  const allowedRoots = [homeRootDir];
+  if (!isWithin(homeRootDir, initialWorkspacesDir)) allowedRoots.push(initialWorkspacesDir);
   const primaryId = basename(resolvedPrimary);
   const primaryNorm = normalizeForCompare(resolvedPrimary);
+
+  // Pinned roots that live outside workspacesDir (e.g. the harness repo itself) stay navigable.
+  /** @type {Map<string, string>} id -> absolute path */
+  const pinnedRoots = new Map();
+  for (const raw of options.pinnedRoots || []) {
+    const abs = resolve(raw);
+    if (normalizeForCompare(abs) === primaryNorm) continue;
+    let id = basename(abs);
+    if (!id || id === primaryId || pinnedRoots.has(id)) id = `${id || 'home'}~home`;
+    pinnedRoots.set(id, abs);
+  }
 
   const sse = options.sse || null;
   const onRunUpdate = typeof options.onRunUpdate === 'function' ? options.onRunUpdate : null;
@@ -381,6 +410,12 @@ export function createWorkspaceManager(options = {}) {
       discovered.set(primaryId, inspectWorkspace(primaryId, resolvedPrimary));
     }
 
+    for (const [id, abs] of pinnedRoots) {
+      if (!discovered.has(id) && existsSync(abs)) {
+        discovered.set(id, { ...inspectWorkspace(id, abs), isPinned: true });
+      }
+    }
+
     const workspaces = Array.from(discovered.values()).sort((a, b) => {
       if (a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1;
       return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
@@ -391,7 +426,16 @@ export function createWorkspaceManager(options = {}) {
 
   function getOrCreateContext(wsMeta) {
     const existing = contexts.get(wsMeta.id);
-    if (existing) return existing;
+    if (existing) {
+      if (normalizeForCompare(existing.path) === normalizeForCompare(wsMeta.path)) return existing;
+      // Same id now points to another folder (base switched): drop the stale context.
+      try {
+        existing.runner.stopAll('Workspace alterado');
+      } catch {
+        // ignore teardown errors
+      }
+      contexts.delete(wsMeta.id);
+    }
 
     const store = createStore(wsMeta.path);
     const ctx = {
@@ -435,6 +479,8 @@ export function createWorkspaceManager(options = {}) {
     const { discovered } = discoverWorkspaces();
     const found = discovered.get(activeId);
     if (found) return found;
+    const activeCtx = contexts.get(activeId);
+    if (activeCtx && existsSync(activeCtx.path)) return inspectWorkspace(activeId, activeCtx.path);
     return inspectWorkspace(primaryId, resolvedPrimary);
   }
 
@@ -451,6 +497,19 @@ export function createWorkspaceManager(options = {}) {
 
     // Explicit symlink escape check on direct candidate before falling back to 404
     const candidatePath = resolve(resolvedWorkspacesDir, safeId);
+    if (pinnedRoots.has(safeId) && !existsSync(candidatePath)) {
+      const { discovered: found } = discoverWorkspaces();
+      const pinned = found.get(safeId);
+      if (!pinned) {
+        throw new StoreError('WORKSPACE_NOT_FOUND', `Workspace não encontrado: "${safeId}"`, 404);
+      }
+      activeId = pinned.id;
+      const pinnedContext = getOrCreateContext(pinned);
+      return {
+        workspace: { ...pinned, activeRunCount: getActiveRunCount(pinned.id) },
+        context: pinnedContext,
+      };
+    }
     if (!isStrictChildPath(resolvedWorkspacesDir, candidatePath)) {
       throw new StoreError(
         'PATH_TRAVERSAL',
@@ -503,6 +562,194 @@ export function createWorkspaceManager(options = {}) {
     };
 
     return { workspace, context };
+  }
+
+  function pathError(code, message, status) {
+    return new StoreError(code, message, status);
+  }
+
+  /**
+   * Resolves a user-supplied path (absolute or relative to homeRoot) and proves it is a real
+   * directory confined to an allowed ceiling (lexically and after resolving symlinks/junctions).
+   */
+  function resolveBrowsePath(input, { allowCeiling = true } = {}) {
+    if (input !== undefined && input !== null && typeof input !== 'string') {
+      throw pathError('INVALID_PATH', 'Caminho inválido.', 400);
+    }
+    const raw = input ?? '';
+    if (raw.length > MAX_PATH_LENGTH || raw.includes('\0')) {
+      throw pathError('INVALID_PATH', 'Caminho inválido.', 400);
+    }
+    if (/^[\\/]{2}/.test(raw)) {
+      throw pathError('PATH_TRAVERSAL', 'Acesso fora da raiz de projetos bloqueado.', 403);
+    }
+    const abs = resolve(homeRootDir, raw);
+    const ceiling = allowedRoots.find((r) => isWithin(r, abs));
+    if (!ceiling || (!allowCeiling && normalizeForCompare(ceiling) === normalizeForCompare(abs))) {
+      throw pathError('PATH_TRAVERSAL', 'Acesso fora da raiz de projetos bloqueado.', 403);
+    }
+    let real;
+    try {
+      real = realpathSync(abs);
+    } catch {
+      throw pathError('PATH_NOT_FOUND', 'Pasta não encontrada.', 404);
+    }
+    let realCeiling;
+    try {
+      realCeiling = realpathSync(ceiling);
+    } catch {
+      throw pathError('PATH_NOT_FOUND', 'Pasta não encontrada.', 404);
+    }
+    if (!isWithin(realCeiling, real)) {
+      throw pathError('PATH_TRAVERSAL', 'Atalho apontando para fora da raiz de projetos bloqueado.', 403);
+    }
+    let isDir = false;
+    try {
+      isDir = statSync(real).isDirectory();
+    } catch {
+      isDir = false;
+    }
+    if (!isDir) throw pathError('NOT_A_DIRECTORY', 'O caminho não é uma pasta.', 400);
+    return { abs, ceiling, realCeiling };
+  }
+
+  function isProjectDir(dirPath) {
+    return existsSync(join(dirPath, '.git')) || detectHasHarness(dirPath);
+  }
+
+  function countChildProjects(dirPath) {
+    let count = 0;
+    let dirents;
+    try {
+      dirents = readdirSync(dirPath, { withFileTypes: true });
+    } catch {
+      return 0;
+    }
+    let scanned = 0;
+    for (const d of dirents) {
+      if (!d.isDirectory() || isHiddenOrIgnoredName(d.name)) continue;
+      if (++scanned > BROWSE_MAX_CHILD_SCAN) break;
+      if (isProjectDir(join(dirPath, d.name))) count += 1;
+    }
+    return count;
+  }
+
+  /**
+   * Lists sub-folders of `path` (default: homeRoot), confined to the allowed ceilings.
+   * Shallow: never recurses beyond one level (childProjectCount).
+   */
+  function browse(inputPath) {
+    const { abs, ceiling, realCeiling } = resolveBrowsePath(inputPath);
+    const activeNorm = normalizeForCompare(getActiveWorkspace().path);
+
+    let dirents = [];
+    try {
+      dirents = readdirSync(abs, { withFileTypes: true });
+    } catch {
+      dirents = [];
+    }
+    const names = dirents
+      .filter((d) => !isHiddenOrIgnoredName(d.name) && (d.isDirectory() || d.isSymbolicLink()))
+      .map((d) => d.name)
+      .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+    const truncated = names.length > BROWSE_MAX_ENTRIES;
+
+    const entries = [];
+    for (const name of names.slice(0, BROWSE_MAX_ENTRIES)) {
+      const childPath = join(abs, name);
+      try {
+        const realChild = realpathSync(childPath);
+        if (!isStrictChildPath(realCeiling, realChild) || !statSync(realChild).isDirectory()) continue;
+      } catch {
+        continue;
+      }
+      const { isGit, gitBranch } = readGitBranch(childPath);
+      const hasHarness = detectHasHarness(childPath);
+      const isProject = isGit || hasHarness;
+      entries.push({
+        name,
+        path: childPath,
+        isGit,
+        gitBranch,
+        hasHarness,
+        taskCount: hasHarness ? countTasksFast(childPath) : 0,
+        isProject,
+        childProjectCount: isProject ? 0 : countChildProjects(childPath),
+        isActive: normalizeForCompare(childPath) === activeNorm,
+      });
+    }
+    const rank = (e) => (e.isProject && e.hasHarness ? 0 : e.isProject ? 1 : e.childProjectCount > 0 ? 2 : 3);
+    entries.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+
+    const atCeiling = normalizeForCompare(abs) === normalizeForCompare(ceiling);
+    const breadcrumb = [{ name: basename(ceiling) || ceiling, path: ceiling }];
+    if (!atCeiling) {
+      const rel = abs.slice(ceiling.length).split(/[\\/]+/).filter(Boolean);
+      let cur = ceiling;
+      for (const seg of rel) {
+        cur = join(cur, seg);
+        breadcrumb.push({ name: seg, path: cur });
+      }
+    }
+
+    return {
+      root: homeRootDir,
+      path: abs,
+      parent: atCeiling ? null : dirname(abs),
+      breadcrumb,
+      entries,
+      truncated,
+    };
+  }
+
+  /** Registers any folder inside the ceiling as a (in-memory) workspace, selects it and returns it. */
+  function openPath(inputPath) {
+    const { abs } = resolveBrowsePath(inputPath, { allowCeiling: false });
+    const name = basename(abs);
+    if (isHiddenOrIgnoredName(name)) {
+      throw pathError('INVALID_WORKSPACE_PATH', 'Pasta oculta não pode ser aberta como projeto.', 400);
+    }
+    const absNorm = normalizeForCompare(abs);
+
+    let id = null;
+    if (absNorm === primaryNorm) {
+      id = primaryId;
+    } else if (normalizeForCompare(dirname(abs)) === normalizeForCompare(resolvedWorkspacesDir)) {
+      id = name;
+    } else {
+      for (const [pid, ppath] of pinnedRoots) {
+        if (normalizeForCompare(ppath) === absNorm) id = pid;
+      }
+      if (!id) {
+        const taken = (c) =>
+          c === primaryId || pinnedRoots.has(c) || existsSync(join(resolvedWorkspacesDir, c));
+        let candidate = name;
+        if (taken(candidate)) candidate = `${name}~${basename(dirname(abs)) || 'root'}`;
+        for (let n = 2; taken(candidate); n += 1) {
+          candidate = `${name}~${basename(dirname(abs)) || 'root'}~${n}`;
+        }
+        id = candidate;
+        pinnedRoots.set(id, abs);
+      }
+    }
+    return selectWorkspace(id);
+  }
+
+  /** Changes the folder whose direct children the switcher lists. Must stay inside the ceiling. */
+  function setBase(inputPath) {
+    const { abs } = resolveBrowsePath(inputPath);
+    // Keep the active workspace reachable if it is not a direct child of the new base.
+    const activeCtx = contexts.get(activeId);
+    resolvedWorkspacesDir = abs;
+    if (
+      activeCtx &&
+      normalizeForCompare(activeCtx.path) !== primaryNorm &&
+      normalizeForCompare(dirname(activeCtx.path)) !== normalizeForCompare(abs) &&
+      ![...pinnedRoots.values()].some((p) => normalizeForCompare(p) === normalizeForCompare(activeCtx.path))
+    ) {
+      pinnedRoots.set(activeId, activeCtx.path);
+    }
+    return listWorkspaces();
   }
 
   function installHarnessIntoTarget(targetPath) {
@@ -742,8 +989,14 @@ export function createWorkspaceManager(options = {}) {
       return activeId;
     },
     primaryRootDir: resolvedPrimary,
-    workspacesDir: resolvedWorkspacesDir,
+    get workspacesDir() {
+      return resolvedWorkspacesDir;
+    },
+    homeRootDir,
     listWorkspaces,
+    browse,
+    openPath,
+    setBase,
     getActiveWorkspace,
     getActiveContext,
     selectWorkspace,

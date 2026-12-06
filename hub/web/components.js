@@ -3,6 +3,8 @@
  * Vanilla ES Module — Zero dependencies, strict HTML escaping (XSS-safe).
  */
 
+import { ISSUE_TYPES, TYPE_ORDER, RISKS, buildIssueMarkdown, buildPrMarkdown } from './issue-template.js';
+
 export function escapeHtml(value) {
   if (value === null || value === undefined) return '';
   return String(value)
@@ -77,6 +79,9 @@ const ICONS = {
   folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
   'folder-open': '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><path d="M2 10h20"/>',
   'git-branch': '<line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>',
+  'arrow-up': '<line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>',
+  home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
 };
 
@@ -394,6 +399,11 @@ function renderAccordion({
    View 1: Mission Control
    ========================================================================== */
 
+function greetingForNow() {
+  const h = new Date().getHours();
+  return h < 5 ? 'Boa madrugada' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+}
+
 export function renderMissionControl(state, ui) {
   const tasks = state.tasks || [];
   const activeRuns = state.activeRuns || [];
@@ -461,77 +471,41 @@ export function renderMissionControl(state, ui) {
 
   return `
     <div class="mc-stack">
-      <!-- Quick Actions Bar -->
-      <div class="mc-quick-actions">
-        <div class="mc-quick-actions-left">
-          <span class="badge badge-pill badge-neutral mono">${tasks.length} tarefas no repositório</span>
-          <span class="badge badge-pill ${activeRuns.length > 0 ? 'badge-running' : 'badge-neutral'}">
-            ${activeRuns.length > 0 ? '<span class="pulse-dot"></span>' : ''}
-            ${activeRuns.length} ${activeRuns.length === 1 ? 'execução ativa' : 'execuções ativas'}
-          </span>
-          ${p0Open > 0 ? `<span class="badge badge-pill badge-p0">${p0Open} P0 abertas</span>` : ''}
+      <header class="mc-greeting">
+        <div>
+          <h2 class="mc-greeting-title">${greetingForNow()}</h2>
+          <p class="mc-greeting-sub">Tudo o que precisa de você agora, em ordem de urgência.${p0Open > 0 ? ` ${p0Open} P0 abertas.` : ''}</p>
         </div>
-        <div class="mc-quick-actions-right">
-          <button type="button" class="btn btn-primary btn-sm" data-action="open-new-task" ${writeDisabled}>
-            ${icon('plus', 14)} Nova tarefa
+        <div class="mc-greeting-actions">
+          <button type="button" class="btn btn-secondary" data-action="run-gates" ${ui.runningGate || ui.disconnected ? 'disabled' : ''}>
+            ${icon(ui.runningGate ? 'spinner' : 'play', 14, ui.runningGate ? 'spin' : '')} Rodar gates
           </button>
-          <button type="button" class="btn btn-secondary btn-sm" data-action="run-gates" ${ui.runningGate || ui.disconnected ? 'disabled' : ''}>
-            ${icon(ui.runningGate ? 'spinner' : 'play', 14, ui.runningGate ? 'spin' : '')} Rodar Gate
-          </button>
+          <button type="button" class="btn btn-primary" data-action="open-new-task" ${writeDisabled}>${icon('plus', 14)} Nova tarefa</button>
         </div>
-      </div>
+      </header>
 
-      <!-- KPI Row -->
-      <div class="kpi-grid">
-        <button type="button" class="kpi-card" data-action="goto-kanban-filter" data-filter="all">
-          <div class="kpi-label"><span>Em Execução</span>${icon('play', 14)}</div>
-          <div class="kpi-value ${inProgressCount + activeRuns.length > 0 ? 'is-running' : ''}">${inProgressCount}</div>
-          <div class="kpi-sub">${inReviewCount} em revisão · ${activeRuns.length} runs</div>
-        </button>
+      ${renderReconcileBanner(state, ui)}
 
-        <button type="button" class="kpi-card" data-action="goto-kanban-filter" data-filter="blocked">
-          <div class="kpi-label"><span>Bloqueadas</span>${icon('ban', 14)}</div>
-          <div class="kpi-value ${blockedTasks.length > 0 ? 'is-danger' : ''}">${blockedTasks.length}</div>
-          <div class="kpi-sub">${waitingUser.length} aguardando você</div>
+      <div class="stat-grid">
+        <button type="button" class="stat-tile" data-action="open-preview" data-tab="IN_PROGRESS" aria-haspopup="dialog">
+          <span class="stat-label"><i class="stat-dot" style="background:var(--life-in-progress)"></i>Em execução</span>
+          <span class="stat-value ${inProgressCount + activeRuns.length > 0 ? 'is-running' : ''}">${inProgressCount}</span>
+          <span class="stat-sub">${inReviewCount} em revisão · ${activeRuns.length} ${activeRuns.length === 1 ? 'run' : 'runs'}</span>
         </button>
-
-        <button type="button" class="kpi-card" data-action="goto-kanban-filter" data-filter="in_review">
-          <div class="kpi-label"><span>Em Revisão</span>${icon('check-circle', 14)}</div>
-          <div class="kpi-value ${inReviewCount > 0 ? 'is-warn' : ''}">${inReviewCount}</div>
-          <div class="kpi-sub">${countsByStatus.READY_TO_COMMIT} prontas p/ commit</div>
+        <button type="button" class="stat-tile" data-action="goto-kanban-filter" data-filter="waiting">
+          <span class="stat-label"><i class="stat-dot" style="background:var(--life-in-review)"></i>Aguardando você</span>
+          <span class="stat-value ${waitingUser.length + blockedTasks.length > 0 ? 'is-warn' : ''}">${waitingUser.length}</span>
+          <span class="stat-sub">${blockedTasks.length} ${blockedTasks.length === 1 ? 'bloqueada' : 'bloqueadas'}</span>
         </button>
-
-        <button type="button" class="kpi-card" data-action="jump-gates">
-          <div class="kpi-label"><span>Saúde dos Gates</span>${icon('terminal', 14)}</div>
-          <div class="kpi-value ${gateSummaryClass}">${escapeHtml(gateSummaryLabel)}</div>
-          <div class="kpi-sub">${gates.length} gates monitorados</div>
+        <button type="button" class="stat-tile" data-action="open-preview" data-tab="DONE" aria-haspopup="dialog">
+          <span class="stat-label"><i class="stat-dot" style="background:var(--life-ready)"></i>Prontas p/ commit</span>
+          <span class="stat-value">${countsByStatus.READY_TO_COMMIT}</span>
+          <span class="stat-sub">${countsByStatus.COMMITTED} comitadas · ${countsByStatus.SHIPPED} publicadas</span>
         </button>
-
-        <button type="button" class="kpi-card" data-action="goto-kanban-filter" data-filter="all">
-          <div class="kpi-label"><span>Progresso de ACs</span><span class="mono">${acPct}%</span></div>
-          <div class="kpi-value">${acDone}<span style="font-size:var(--text-md);color:var(--text-muted)">/${acTotal}</span></div>
-          <div class="progress-track"><div class="progress-fill" style="width:${acPct}%"></div></div>
-        </button>
-      </div>
-
-      <!-- Lifecycle Strip -->
-      <div class="lifecycle-strip" aria-label="Distribuição por status do ciclo">
-        ${lifecycleItems
-          .map(
-            (item) => `
-          <button type="button" class="lifecycle-chip" data-action="goto-kanban-filter" data-filter="status:${escapeHtml(item.key)}">
-            <span class="lifecycle-dot" style="background:${item.color}"></span>
-            <span>${escapeHtml(item.label)}</span>
-            <strong class="mono tabular">${item.count}</strong>
-          </button>
-        `
-          )
-          .join('')}
-        <button type="button" class="lifecycle-chip" data-action="goto-kanban-filter" data-filter="bug">
-          ${icon('bug', 13)} <span>Correção</span> <strong class="mono tabular">${bugCount}</strong>
-        </button>
-        <button type="button" class="lifecycle-chip" data-action="goto-kanban-filter" data-filter="prototype">
-          ${icon('flask', 13)} <span>Protótipo</span> <strong class="mono tabular">${protoCount}</strong>
+        <button type="button" class="stat-tile" data-action="goto-kanban-filter" data-filter="all">
+          <span class="stat-label"><i class="stat-dot" style="background:var(--life-committed)"></i>ACs comprovados</span>
+          <span class="stat-value">${acDone}<span class="stat-of"> / ${acTotal}</span></span>
+          <span class="stat-sub">${acPct}% · <span class="stat-bar"><span class="stat-bar-fill" style="width:${acPct}%"></span></span></span>
         </button>
       </div>
 
@@ -680,6 +654,23 @@ export function renderMissionControl(state, ui) {
         </div>
 
         <div class="mc-col">
+          <section class="panel pipeline-panel" aria-label="Pipeline">
+            <div class="panel-header"><h2 class="panel-title">Pipeline</h2><span class="panel-subtitle">Clique para ver os cards</span></div>
+            <ul class="pipeline-rows">
+${lifecycleItems
+  .filter((i) => !['CANCELLED'].includes(i.key))
+  .map((item) => {
+    const maxCount = Math.max(1, ...lifecycleItems.map((i) => i.count));
+    const tab = PREVIEW_TAB_FOR[item.key];
+    return `<li><button type="button" class="pipeline-row" ${tab ? `data-action="open-preview" data-tab="${tab}" aria-haspopup="dialog"` : `data-action="goto-kanban-filter" data-filter="status:${escapeHtml(item.key)}"`}>
+      <span class="pipeline-row-label"><i class="stat-dot" style="background:${item.color}"></i>${escapeHtml(item.label)}</span>
+      <span class="pipeline-row-bar"><span class="pipeline-row-fill" style="width:${Math.round((item.count / maxCount) * 100)}%;background:${item.color}"></span></span>
+      <span class="mono tabular pipeline-row-count">${item.count}</span>${icon('chevron-right', 13)}
+    </button></li>`;
+  })
+  .join('')}
+            </ul>
+          </section>
           <!-- Incidentes Recentes (Gaveta) -->
           ${renderAccordion({
             id: 'mc-incidents',
@@ -826,18 +817,15 @@ export function renderTaskCard(task, state, ui, { compact = false } = {}) {
     >
       <div class="task-card-top">
         <div class="task-card-badges">
-          <span class="badge ${prioClass(prio)} mono">${escapeHtml(prio)}</span>
-          <span class="badge badge-neutral mono">${escapeHtml(tier)}</span>
-          <span class="badge badge-info">${escapeHtml(getEnvironmentLabel(env))}</span>
-          ${labels.slice(0, 3).map((lbl) => `<span class="badge badge-neutral mono">${escapeHtml(lbl)}</span>`).join('')}
-          ${deps.length > 0 ? `<span class="badge badge-neutral mono" title="Depende de: ${escapeHtml(deps.join(', '))}">${icon('git-branch', 11)} ${deps.length}</span>` : ''}
-          ${parentTaskId ? `<span class="badge badge-neutral mono" title="Subtarefa de ${escapeHtml(parentTaskId)}">${icon('layers', 11)} sub</span>` : ''}
+          <span class="prio-pill is-${escapeHtml(String(prio).toLowerCase())} mono"><i class="prio-dot"></i>${escapeHtml(prio)}</span>
+          <span class="task-card-tier mono">${escapeHtml(tier)}</span>
           ${task.meta?.type === 'Bug' || task.meta?.type === 'Hotfix' ? `<span class="badge badge-warn">${icon('bug', 11)} Correção</span>` : ''}
           ${task.meta?.tier === 'Prototype' ? `<span class="badge badge-info">${icon('flask', 11)} Protótipo</span>` : ''}
           ${task.status === 'COMMITTED' ? `<span class="badge badge-pass">${icon('lock', 11)} Comitado</span>` : ''}
           ${task.status === 'SHIPPED' ? `<span class="badge badge-pass">${icon('rocket', 11)} Publicado</span>` : ''}
           ${showLevelC && task.status !== 'COMMITTED' ? `<span class="badge badge-warn">Level C</span>` : ''}
         </div>
+        <span class="task-card-avatar" title="${escapeHtml(task.meta?.assignee || 'Sem agente')}" aria-hidden="true">${escapeHtml(String(task.meta?.assignee || '?').replace(/^@/, '').charAt(0).toUpperCase())}</span>
         <button
           type="button"
           class="btn btn-ghost btn-icon btn-sm"
@@ -848,13 +836,8 @@ export function renderTaskCard(task, state, ui, { compact = false } = {}) {
         >${icon('more-vertical', 14)}</button>
       </div>
 
-      <div>
-        <div class="task-card-title" title="${escapeHtml(task.title)}">${escapeHtml(task.title)}</div>
-        <div class="task-card-id mono">
-          <span>${escapeHtml(task.id)}</span>
-          ${task.meta?.githubIssue?.number ? `<span class="badge badge-neutral mono">#${escapeHtml(task.meta.githubIssue.number)}</span>` : ''}
-        </div>
-      </div>
+      <div class="task-card-title" title="${escapeHtml(task.title)} (${escapeHtml(task.id)})">${escapeHtml(task.title)}</div>
+      ${labels.length > 0 || task.meta?.githubIssue?.number || parentTaskId ? `<div class="task-card-labels mono">${escapeHtml(labels.slice(0, 3).join(' · '))}${task.meta?.githubIssue?.number ? ` #${escapeHtml(task.meta.githubIssue.number)}` : ''}${parentTaskId ? ' · sub' : ''}</div>` : ''}
 
       ${
         isInvalid
@@ -883,19 +866,13 @@ export function renderTaskCard(task, state, ui, { compact = false } = {}) {
       ${
         !compact
           ? `<div class="task-card-footer">
-              <div class="task-card-footer-left">
-                <span class="mono" style="color:${task.meta?.assignee ? 'var(--text-primary)' : 'var(--text-muted)'}">
-                  ${escapeHtml(task.meta?.assignee || 'Sem agente')}
-                </span>
-                ${task.meta?.aiEngine ? `<span class="badge badge-neutral mono">${escapeHtml(task.meta.aiEngine)}</span>` : ''}
+              <div class="task-card-progress" title="Critérios de aceite">
+                <span class="task-card-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${acTotal}" aria-valuenow="${acDone}" aria-label="Critérios de aceite concluídos"><span class="task-card-bar-fill" style="width:${acTotal ? Math.round((acDone / acTotal) * 100) : 0}%"></span></span>
+                <span class="mono tabular">${acDone}/${acTotal} ACs</span>
               </div>
               <div class="task-card-footer-right">
-                ${acTotal > 0 ? `<span class="mono tabular" title="Critérios de aceite">${icon('check-circle', 11)} ${acDone}/${acTotal}</span>` : ''}
-                ${
-                  task.meta?.schedule?.day
-                    ? `<span class="badge ${overdue ? 'badge-danger' : 'badge-neutral'} mono">${overdue ? 'Atrasada · ' : ''}${escapeHtml(formatDayShort(task.meta.schedule.day))}</span>`
-                    : ''
-                }
+                ${task.meta?.schedule?.day ? `<span class="badge ${overdue ? 'badge-danger' : 'badge-neutral'} mono">${overdue ? 'Atrasada · ' : ''}${escapeHtml(formatDayShort(task.meta.schedule.day))}</span>` : ''}
+                ${deps.length > 0 ? `<span class="task-card-deps mono" title="Depende de: ${escapeHtml(deps.join(', '))}">${icon('link', 12)} ${deps.length}</span>` : ''}
               </div>
             </div>`
           : ''
@@ -989,7 +966,196 @@ function renderKanbanColumn(col, cards, state, ui, { allowQuickCreate = false } 
   `;
 }
 
+
+/* ---- Visão geral: preview pop-up (Planejado / Em execução / Em revisão / Concluído) ---- */
+const PREVIEW_TAB_FOR = { PLANNING: 'PLANNING', IN_PROGRESS: 'IN_PROGRESS', IN_REVIEW: 'IN_REVIEW', READY_TO_COMMIT: 'DONE', COMMITTED: 'DONE', SHIPPED: 'DONE' };
+const PREVIEW_TABS = [
+  { id: 'PLANNING', label: 'Planejado', statuses: ['PLANNING'] },
+  { id: 'IN_PROGRESS', label: 'Em execução', statuses: ['IN_PROGRESS'] },
+  { id: 'IN_REVIEW', label: 'Em revisão', statuses: ['IN_REVIEW'] },
+  { id: 'DONE', label: 'Concluído', statuses: ['READY_TO_COMMIT', 'COMMITTED', 'SHIPPED'] },
+];
+
+export function renderPreviewModal(state, tabId = 'IN_PROGRESS') {
+  const live = (state.tasks || []).filter((t) => !t.meta?.archived);
+  const tabs = PREVIEW_TABS.map((tab) => ({ ...tab, items: live.filter((t) => tab.statuses.includes(t.status)) }));
+  const current = tabs.find((t) => t.id === tabId) || tabs[1];
+  const rows = current.items
+    .map((t) => {
+      const prio = t.meta?.priority || 'P2';
+      const total = t.acceptanceCriteria?.length || 0;
+      const done = t.acceptanceCriteria?.filter((a) => a.done).length || 0;
+      const pct = total ? Math.round((done / total) * 100) : 0;
+      return `
+        <li>
+          <button type="button" class="preview-row" data-action="open-task" data-task-id="${escapeHtml(t.id)}">
+            <span class="prio-pill is-${escapeHtml(String(prio).toLowerCase())} mono"><i class="prio-dot"></i>${escapeHtml(prio)}</span>
+            <span class="preview-row-main">
+              <span class="preview-row-title">${escapeHtml(t.title)}</span>
+              <span class="preview-row-meta mono">${escapeHtml(t.meta?.assignee || 'Sem agente')} · ${escapeHtml(t.id)}</span>
+            </span>
+            <span class="preview-row-progress"><span class="task-card-bar"><span class="task-card-bar-fill" style="width:${pct}%"></span></span><span class="mono tabular">${done}/${total} ACs</span></span>
+            <span class="preview-row-go" aria-hidden="true">${icon('chevron-right', 15)}</span>
+          </button>
+        </li>`;
+    })
+    .join('');
+  return `
+    <section class="modal preview-modal" role="dialog" aria-modal="true" aria-labelledby="preview-title">
+      <header class="preview-head">
+        <h2 id="preview-title" class="preview-title">Pipeline</h2>
+        <button type="button" class="btn btn-ghost btn-icon" data-action="close-modal" aria-label="Fechar">${icon('x', 16)}</button>
+      </header>
+      <div class="preview-tabs" role="tablist" aria-label="Etapas do pipeline">
+        ${tabs.map((t) => `<button type="button" role="tab" aria-selected="${t.id === current.id}" class="preview-tab ${t.id === current.id ? 'is-active' : ''}" data-action="open-preview" data-tab="${t.id}">${escapeHtml(t.label)} <span class="mono">${t.items.length}</span></button>`).join('')}
+      </div>
+      <div class="preview-body">
+        ${rows ? `<ul class="preview-list">${rows}</ul>` : `<div class="fnav-empty"><strong>Nenhum card em ${escapeHtml(current.label)}</strong><span>Quando houver cards nesta etapa, eles aparecem aqui.</span></div>`}
+      </div>
+      <footer class="preview-foot">
+        <button type="button" class="btn btn-secondary btn-sm" data-action="goto-kanban-filter" data-filter="all">Abrir no Quadro</button>
+      </footer>
+    </section>`;
+}
+
+const PIPELINE_COLUMNS = [
+  { id: 'in_progress', title: 'Em execução', lane: 'in_progress', status: 'IN_PROGRESS', accent: 'var(--life-in-progress)', hint: 'Agente trabalhando' },
+  { id: 'in_review', title: 'Em revisão', lane: 'in_review', status: 'IN_REVIEW', accent: 'var(--life-in-review)', hint: 'Revisão independente' },
+  { id: 'done', title: 'Concluído', lane: 'ready', status: 'READY_TO_COMMIT', accent: 'var(--life-committed)', hint: 'Pronto ou comitado' },
+];
+
+function isDepSatisfied(depId, allTasks) {
+  const dep = allTasks.find((t) => t.id === depId);
+  if (!dep) return true; // unknown dependency never blocks
+  return dep.status === 'COMMITTED' || dep.status === 'SHIPPED';
+}
+
+function renderPipelinePlanned(planned, allTasks, state, ui) {
+  const ready = [];
+  const waiting = [];
+  for (const t of planned) {
+    const deps = Array.isArray(t.meta?.dependsOn) ? t.meta.dependsOn : [];
+    (deps.some((d) => !isDepSatisfied(d, allTasks)) ? waiting : ready).push(t);
+  }
+  const writeDisabled = ui.disconnected ? 'disabled' : '';
+  const expanded = isAccordionOpen(ui, 'pipeline-waiting', false);
+  const shown = expanded ? waiting : waiting.slice(0, 3);
+  const hidden = waiting.length - shown.length;
+  const isQuickOpen = ui.quickCreateLane === 'planned';
+  return `
+    <div class="kanban-col pipeline-col" data-drop-lane="planned" data-drop-status="PLANNING" aria-label="Coluna Planejado (${planned.length})">
+      <div class="kanban-col-header" style="border-top-color:var(--life-planning);">
+        <div class="kanban-col-title-wrap">
+          <span class="kanban-col-title">Planejado</span>
+          <span class="kanban-col-count mono">${planned.length}</span>
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon btn-sm" data-action="open-quick-create" data-lane="planned" title="Nova tarefa em Planejado" aria-label="Nova tarefa em Planejado" ${writeDisabled}>${icon('plus', 14)}</button>
+      </div>
+      <div class="kanban-col-body">
+        ${isQuickOpen ? renderInlineQuickCreate('planned', state.roster) : ''}
+        <div class="pipeline-group-label is-ready">Pronto para começar <span class="mono">${ready.length}</span></div>
+        ${ready.length === 0 ? '<div class="kanban-col-empty">Nada pronto para começar</div>' : ready.map((t) => renderTaskCard(t, state, ui)).join('')}
+        ${waiting.length > 0 ? `<div class="pipeline-group-label is-waiting">Aguardando dependência <span class="mono">${waiting.length}</span></div>
+        ${shown.map((t) => renderTaskCard(t, state, ui)).join('')}
+        ${waiting.length > 3 ? `<button type="button" class="pipeline-more" data-action="toggle-accordion" data-accordion-id="pipeline-waiting" data-accordion-open="${expanded ? 'true' : 'false'}" aria-expanded="${expanded ? 'true' : 'false'}">${expanded ? 'Recolher cadeia' : `+ ${hidden} aguardando · ver cadeia`}</button>` : ''}` : ''}
+      </div>
+    </div>`;
+}
+
 export function renderKanban(state, ui) {
+  return renderReconcileBanner(state, ui) + renderKanbanBoard(state, ui);
+}
+
+/* ---- Reconcile with git (never auto-applies: the user selects and confirms) ---- */
+const RECON_STATUS = { PLANNING: 'Planejado', IN_PROGRESS: 'Em execução', IN_REVIEW: 'Em revisão', READY_TO_COMMIT: 'Pronto', COMMITTED: 'Comitado', SHIPPED: 'Publicado' };
+const RECON_CONF = { high: 'Alta', medium: 'Média', low: 'Baixa' };
+
+export function reconcileCounts(ui) {
+  const d = ui.reconcile?.data;
+  return { proposals: d?.proposals?.length || 0, blocked: d?.blocked?.length || 0 };
+}
+
+export function renderReconcileBanner(state, ui) {
+  const r = ui.reconcile || {};
+  const { proposals, blocked } = reconcileCounts(ui);
+  const undo = r.undo;
+  const undoBar = undo
+    ? `<div class="recon-undo" role="status">
+        <span>${icon('check-circle', 15)} ${undo.applied} ${undo.applied === 1 ? 'card atualizado' : 'cards atualizados'} a partir do git${undo.skipped ? ` · ${undo.skipped} ignorado(s)` : ''}.</span>
+        <span class="recon-undo-actions">
+          ${undo.token ? `<button type="button" class="btn btn-secondary btn-sm" data-action="reconcile-undo" ${r.busy ? 'disabled' : ''}>Desfazer</button>` : ''}
+          <button type="button" class="btn btn-ghost btn-icon btn-sm" data-action="reconcile-dismiss-undo" aria-label="Fechar aviso">${icon('x', 14)}</button>
+        </span>
+      </div>`
+    : '';
+  if (proposals === 0 && blocked === 0) return undoBar;
+  const d = r.data;
+  const parts = [];
+  if (proposals) parts.push(`${proposals} ${proposals === 1 ? 'card pode' : 'cards podem'} mudar de coluna`);
+  if (blocked) parts.push(`${blocked} ${blocked === 1 ? 'bloqueado' : 'bloqueados'} para revisão manual`);
+  const since = d?.commitsSinceOldestOpenCard;
+  return `${undoBar}
+    <section class="recon-banner" aria-label="Divergências entre o repositório e o quadro">
+      <span class="recon-icon" aria-hidden="true">${icon('git-branch', 20)}</span>
+      <div class="recon-text">
+        <h2 class="recon-title">O repositório avançou além do quadro</h2>
+        <p class="recon-sub">${escapeHtml(parts.join(' · '))}${typeof since === 'number' && since > 0 ? ` · ${since} commits desde o card aberto mais antigo` : ''}. Nada é alterado sem a sua confirmação.</p>
+      </div>
+      <div class="recon-actions">
+        <button type="button" class="btn btn-secondary" data-action="open-reconcile">${icon('list-ordered', 14)} Ver divergências</button>
+        <button type="button" class="btn btn-primary" data-action="open-reconcile" ${ui.disconnected ? 'disabled' : ''}>${icon('refresh', 14)} Reconciliar com git</button>
+      </div>
+    </section>`;
+}
+
+export function renderReconcileModal(state, ui) {
+  const d = ui.reconcile?.data || { proposals: [], blocked: [] };
+  const selected = ui.reconcile?.selected || new Set();
+  const item = (p) => {
+    const conf = ['high', 'medium', 'low'].includes(p.confidence) ? p.confidence : 'low';
+    const commits = Array.isArray(p.commits) ? p.commits : [];
+    const ev = Array.isArray(p.acEvidence) ? p.acEvidence : [];
+    return `
+      <li class="recon-item">
+        <label class="recon-check">
+          <input type="checkbox" data-action="reconcile-toggle" data-task-id="${escapeHtml(p.taskId)}" ${selected.has(p.taskId) ? 'checked' : ''} aria-label="Reconciliar ${escapeHtml(p.title)}" />
+        </label>
+        <div class="recon-item-main">
+          <div class="recon-item-head">
+            <strong class="recon-item-title">${escapeHtml(p.title)}</strong>
+            <span class="recon-conf is-${conf}">Confiança ${RECON_CONF[conf]}</span>
+          </div>
+          <div class="recon-move mono">${escapeHtml(RECON_STATUS[p.fromStatus] || p.fromStatus)} ${icon('chevron-right', 12)} ${escapeHtml(RECON_STATUS[p.toStatus] || p.toStatus)}${p.desiredStatus && p.desiredStatus !== p.toStatus ? ` (alvo: ${escapeHtml(RECON_STATUS[p.desiredStatus] || p.desiredStatus)})` : ''}</div>
+          ${p.reason ? `<p class="recon-reason">${escapeHtml(p.reason)}</p>` : ''}
+          ${commits.length ? `<ul class="recon-commits mono">${commits.slice(0, 5).map((c) => `<li><span class="recon-hash">${escapeHtml(String(c.hash || '').slice(0, 7))}</span> ${escapeHtml(c.subject)}</li>`).join('')}${commits.length > 5 ? `<li>+${commits.length - 5} commits</li>` : ''}</ul>` : ''}
+          ${ev.length ? `<p class="recon-ev mono">${ev.length} ${ev.length === 1 ? 'AC com evidência' : 'ACs com evidência'}</p>` : ''}
+        </div>
+      </li>`;
+  };
+  const blocked = (d.blocked || [])
+    .map((b) => `<li class="recon-item is-blocked"><span class="recon-lock" aria-hidden="true">${icon('lock', 14)}</span><div class="recon-item-main"><strong class="recon-item-title">${escapeHtml(b.title)}</strong><p class="recon-reason">${escapeHtml(b.reason || 'Sem motivo informado')}</p></div></li>`)
+    .join('');
+  const n = selected.size;
+  return `
+    <section class="modal recon-modal" role="dialog" aria-modal="true" aria-labelledby="recon-title">
+      <header class="preview-head">
+        <h2 id="recon-title" class="preview-title">Divergências com o git</h2>
+        <button type="button" class="btn btn-ghost btn-icon" data-action="close-modal" aria-label="Fechar">${icon('x', 16)}</button>
+      </header>
+      <div class="preview-body">
+        <h3 class="recon-section">Propostas <span class="mono">${(d.proposals || []).length}</span></h3>
+        ${(d.proposals || []).length ? `<ul class="recon-list">${d.proposals.map(item).join('')}</ul>` : '<p class="recon-reason">Nenhuma proposta.</p>'}
+        ${blocked ? `<h3 class="recon-section">Bloqueados <span class="mono">${d.blocked.length}</span></h3><p class="recon-reason">Somente leitura: precisam de decisão manual.</p><ul class="recon-list">${blocked}</ul>` : ''}
+      </div>
+      <footer class="preview-foot recon-foot">
+        <span class="recon-note">Confiança baixa vem desmarcada. Nada é aplicado sem este botão.</span>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="close-modal">Cancelar</button>
+        <button type="button" class="btn btn-primary btn-sm" id="recon-apply-btn" data-action="reconcile-apply" ${n === 0 || ui.reconcile?.busy || ui.disconnected ? 'disabled' : ''}>Reconciliar selecionados (${n})</button>
+      </footer>
+    </section>`;
+}
+
+function renderKanbanBoard(state, ui) {
   const allTasks = state.tasks || [];
   const filtered = filterTasks(allTasks, ui.kanbanFilters);
   const archivedAll = allTasks.filter((t) => Boolean(t.meta?.archived));
@@ -1013,6 +1179,9 @@ export function renderKanban(state, ui) {
     <div class="kanban-toolbar">
       <div class="kanban-toolbar-row">
         <div class="segmented" role="tablist" aria-label="Modo de visualização do Kanban">
+          <button type="button" role="tab" aria-selected="${ui.kanbanMode === 'pipeline'}" class="segmented-btn ${ui.kanbanMode === 'pipeline' ? 'is-active' : ''}" data-action="set-kanban-mode" data-mode="pipeline">
+            Pipeline
+          </button>
           <button type="button" role="tab" aria-selected="${ui.kanbanMode === 'dual'}" class="segmented-btn ${ui.kanbanMode === 'dual' ? 'is-active' : ''}" data-action="set-kanban-mode" data-mode="dual">
             Dois Quadros: Planejamento + Execução
           </button>
@@ -1022,17 +1191,8 @@ export function renderKanban(state, ui) {
         </div>
 
         <div class="kanban-ops">
-          <label class="toggle-row" title="Quando ativo, mover um card para Em Execução dispara automaticamente o agente e abre o Console ao Vivo">
-            <span class="toggle-label-text">Auto-executar</span>
-            <button type="button" role="switch" aria-checked="${autoRun}" class="toggle ${autoRun ? 'is-checked' : ''}" data-action="toggle-autorun">
-              <span class="toggle-thumb"></span>
-            </button>
-          </label>
           <button type="button" class="btn btn-secondary btn-sm" data-action="open-github-drawer">
             ${icon('github', 14)} GitHub Inbox <span class="badge badge-neutral mono">${escapeHtml(ghCount)}</span>
-          </button>
-          <button type="button" class="btn btn-primary btn-sm" data-action="open-new-task" ${ui.disconnected ? 'disabled' : ''}>
-            ${icon('plus', 14)} Nova tarefa
           </button>
         </div>
       </div>
@@ -1206,6 +1366,25 @@ export function renderKanban(state, ui) {
       }
     </div>`,
   });
+
+  if (ui.kanbanMode === 'pipeline') {
+    const planned = filtered.filter((t) => t.status === 'PLANNING' && !t.meta?.archived);
+    const flagged = filteredBlocked.length;
+    return `
+      ${toolbar}
+      <div class="boards-stack">
+        <div class="pipeline-board">
+          ${renderPipelinePlanned(planned, allTasks, state, ui)}
+          ${PIPELINE_COLUMNS.map((col) => {
+            const cards = filtered.filter((t) => !t.meta?.archived && (col.id === 'done' ? ['READY_TO_COMMIT', 'COMMITTED', 'SHIPPED'].includes(t.status) : t.status === col.status));
+            return renderKanbanColumn(col, cards, state, ui);
+          }).join('')}
+        </div>
+        ${flagged > 0 ? blockedStrip : ''}
+        ${closedCollapsible}
+      </div>
+    `;
+  }
 
   if (ui.kanbanMode === 'unified') {
     return `
@@ -1756,6 +1935,7 @@ export function renderScheduleView(state, ui) {
 
   const draggable = !ui.disconnected ? 'true' : 'false';
 
+  const calEvents = Array.isArray(ui.calendar?.events) ? ui.calendar.events : [];
   const card = (t, { scheduled }) => {
     const sch = t.meta?.schedule || {};
     const dest = sch.destination || 'working_tree';
@@ -1763,42 +1943,67 @@ export function renderScheduleView(state, ui) {
     const overdue = scheduled && isOverdue(t);
     const done = t.status === 'COMMITTED' || t.status === 'SHIPPED';
     const agent = (scheduled ? sch.agent : null) || t.meta?.assignee || 'Sem agente';
+    const prio = t.meta?.priority || 'P2';
     return `
-      <article class="sched-card" draggable="${draggable}" data-schedule-drag="${escapeHtml(t.id)}" data-action="open-schedule-modal" data-task-id="${escapeHtml(t.id)}">
+      <article class="sched-card" draggable="${draggable}" data-schedule-drag="${escapeHtml(t.id)}" data-action="open-schedule-modal" data-task-id="${escapeHtml(t.id)}" tabindex="0" aria-label="${escapeHtml(t.title)}: abrir agendamento">
         <div class="sched-card-top">
-          <span class="badge ${prioClass(t.meta?.priority)} mono">${escapeHtml(t.meta?.priority || 'P2')}</span>
+          <span class="sched-grip" aria-hidden="true">${icon('grip', 12)}</span>
+          <span class="prio-pill is-${escapeHtml(String(prio).toLowerCase())} mono"><i class="prio-dot"></i>${escapeHtml(prio)}</span>
           ${done ? `<span class="badge badge-pass">Concluída</span>` : overdue ? `<span class="badge badge-danger">Atrasada</span>` : ''}
-          ${levelC ? `<span class="badge badge-warn" title="${escapeHtml(getDestinationLabel(dest))}">${icon('alert-triangle', 11)} Level C</span>` : ''}
+          <span class="task-card-avatar" title="${escapeHtml(agent)}" aria-hidden="true">${escapeHtml(String(agent).replace(/^@/, '').charAt(0).toUpperCase() || '?')}</span>
         </div>
         <div class="sched-card-title">${escapeHtml(t.title)}</div>
         <div class="sched-card-agent mono">${escapeHtml(agent)}</div>
+        ${scheduled ? `<span class="sched-dest ${levelC ? 'is-levelc' : ''}" title="${levelC ? 'Destino Level C: pede confirmação antes de executar' : escapeHtml(getDestinationLabel(dest))}">${levelC ? icon('alert-triangle', 12) : '<i class="fnav-dot"></i>'} ${escapeHtml(getDestinationLabel(dest))}${levelC ? ' · pede confirmação' : ''}</span>` : ''}
       </article>`;
   };
+
+  const levelCCount = tasks.filter((t) => weekIso.has(t.meta?.schedule?.day) && isLevelCDestination(t.meta?.schedule?.destination)).length;
+  const dayLoad = days.map((d) => tasks.filter((t) => t.meta?.schedule?.day === d.iso).length);
+  const freeDays = days.filter((d, i) => dayLoad[i] === 0 && !d.isToday).length;
+  const trayOpen = isAccordionOpen(ui, 'sched-tray', true);
+  const firstUnscheduled = filteredUnscheduled[0] || unscheduled[0];
 
   return `
     <div class="sched-stack">
       <div class="schedule-header">
-        <div class="schedule-nav">
-          <button type="button" class="btn btn-secondary btn-sm" data-action="schedule-week" data-delta="-1" aria-label="Semana anterior">${icon('chevron-left', 14)}</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-action="schedule-week" data-delta="0">Hoje</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-action="schedule-week" data-delta="1" aria-label="Próxima semana">${icon('chevron-right', 14)}</button>
-          <strong class="schedule-range">${escapeHtml(rangeLabel)}</strong>
+        <p class="page-sub">Quando cada card será executado, por qual agente e com qual destino.</p>
+        <div class="schedule-controls">
+          <div class="schedule-nav">
+            <button type="button" class="btn btn-secondary btn-icon btn-sm" data-action="schedule-week" data-delta="-1" aria-label="Semana anterior">${icon('chevron-left', 14)}</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="schedule-week" data-delta="0" title="Voltar para a semana atual"><strong class="schedule-range">${escapeHtml(rangeLabel)}</strong></button>
+            <button type="button" class="btn btn-secondary btn-icon btn-sm" data-action="schedule-week" data-delta="1" aria-label="Próxima semana">${icon('chevron-right', 14)}</button>
+          </div>
+          <button type="button" class="btn btn-primary" data-action="open-schedule-modal" data-task-id="${escapeHtml(firstUnscheduled?.id || '')}" ${!firstUnscheduled || ui.disconnected ? 'disabled' : ''} title="${firstUnscheduled ? 'Agendar o primeiro card sem data' : 'Todos os cards abertos já têm data'}">${icon('plus', 14)} Agendar card</button>
         </div>
-        <span class="schedule-summary mono tabular">${scheduledInWeek} na semana · ${unscheduled.length} sem data</span>
       </div>
 
-      <div class="schedule-grid">
+      <div class="sched-chips" role="list" aria-label="Resumo da semana">
+        <span class="sched-chip" role="listitem"><i class="stat-dot" style="background:var(--life-in-progress)"></i>${scheduledInWeek} ${scheduledInWeek === 1 ? 'card na semana' : 'cards na semana'}</span>
+        <span class="sched-chip ${levelCCount ? 'is-warn' : ''}" role="listitem"><i class="stat-dot" style="background:var(--life-in-review)"></i>${levelCCount} pede confirmação</span>
+        <span class="sched-chip" role="listitem"><i class="stat-dot" style="background:var(--life-committed)"></i>${freeDays} ${freeDays === 1 ? 'dia livre' : 'dias livres'} para encaixar</span>
+      </div>
+
+      <div class="schedule-grid sched-lanes">
         ${days
-          .map((day) => {
+          .map((day, i) => {
             const dayTasks = tasks.filter((t) => t.meta?.schedule?.day === day.iso);
+            const rotina = calEvents.filter((ev) => ev.date === day.iso && ev.status !== 'done');
+            const empty = dayTasks.length === 0 && rotina.length === 0;
+            const mode = day.isToday ? 'is-today' : empty ? 'is-free' : 'has-cards';
             return `
-            <div class="day-col ${day.isToday ? 'is-today' : ''}" data-schedule-drop-day="${escapeHtml(day.iso)}">
+            <div class="day-col sched-lane ${mode}" data-schedule-drop-day="${escapeHtml(day.iso)}" role="group" aria-label="${escapeHtml(day.shortName)} ${escapeHtml(day.dayNum)}${day.isToday ? ', hoje' : ''}">
               <div class="day-col-header">
-                <span class="day-col-name">${escapeHtml(day.shortName)} <span class="mono tabular">${escapeHtml(day.dayNum)}</span></span>
-                ${day.isToday ? `<span class="badge badge-accent">Hoje</span>` : dayTasks.length > 0 ? `<span class="day-col-count mono tabular">${dayTasks.length}</span>` : ''}
+                <span class="day-col-name"><strong class="sched-daynum">${escapeHtml(String(Number(day.dayNum)))}</strong> ${escapeHtml(day.shortName.toUpperCase())}</span>
+                ${day.isToday ? `<span class="sched-today">HOJE</span>` : ''}
               </div>
               <div class="day-col-body">
-                ${dayTasks.length === 0 ? `<span class="day-col-empty">Livre</span>` : dayTasks.map((t) => card(t, { scheduled: true })).join('')}
+                ${rotina
+                  .map((ev) => `<div class="sched-rotina"><span class="sched-rotina-kind">Rotina</span><span class="sched-rotina-title">${escapeHtml(ev.title)}</span>${ev.startTime ? `<span class="mono">${escapeHtml(ev.startTime)}${ev.endTime ? ` - ${escapeHtml(ev.endTime)}` : ''}</span>` : ''}</div>`)
+                  .join('')}
+                ${dayTasks.map((t) => card(t, { scheduled: true })).join('')}
+                ${day.isToday ? `<div class="sched-drop-hint">${icon('plus', 13)} Solte um card aqui</div>` : ''}
+                ${empty && !day.isToday ? `<div class="sched-free"><span class="sched-free-plus" aria-hidden="true">${icon('plus', 14)}</span><span>Livre</span></div>` : ''}
               </div>
             </div>`;
           })
@@ -1807,17 +2012,27 @@ export function renderScheduleView(state, ui) {
 
       <section class="panel sched-tray" data-schedule-drop-tray="true" aria-label="Tarefas não agendadas">
         <div class="panel-header">
-          <h2 class="panel-title">Não agendadas <span class="mono tabular sched-tray-count">${unscheduled.length}</span></h2>
-          <input type="search" class="input input-sm sched-tray-search" placeholder="Buscar tarefa…" value="${escapeHtml(ui.scheduleSearch || '')}" data-schedule-search="true" />
+          <h2 class="panel-title">
+            <button type="button" class="fnav-section-toggle sched-tray-toggle" data-action="toggle-accordion" data-accordion-id="sched-tray" data-accordion-open="${trayOpen ? 'true' : 'false'}" aria-expanded="${trayOpen ? 'true' : 'false'}">
+              <span class="fnav-section-chevron ${trayOpen ? 'is-open' : ''}" aria-hidden="true">${icon('chevron-right', 14)}</span>
+              Não agendadas <span class="mono tabular sched-tray-count">${unscheduled.length}</span>
+            </button>
+          </h2>
+          ${trayOpen ? `<input type="search" class="input input-sm sched-tray-search" placeholder="Buscar tarefa…" aria-label="Buscar tarefa não agendada" value="${escapeHtml(ui.scheduleSearch || '')}" data-schedule-search="true" />` : ''}
+          <span class="sched-tray-note">arraste um card até o dia desejado</span>
         </div>
-        <div class="sched-tray-body">
+        ${
+          trayOpen
+            ? `<div class="sched-tray-body">
           ${
             filteredUnscheduled.length === 0
               ? `<p class="sched-tray-empty">${unscheduled.length === 0 ? 'Todas as tarefas abertas estão agendadas.' : 'Nenhuma tarefa corresponde à busca.'}</p>`
               : filteredUnscheduled.map((t) => card(t, { scheduled: false })).join('')
           }
         </div>
-        <div class="sched-tray-hint">${icon('arrow-up-right', 14)} Solte aqui para remover o agendamento</div>
+        <div class="sched-tray-hint">${icon('arrow-up-right', 14)} Solte aqui para remover o agendamento</div>`
+            : ''
+        }
       </section>
     </div>
   `;
@@ -2301,6 +2516,9 @@ export function renderTaskDrawer(task, state, ui) {
   const isBlocked = isBlockedStatus(task.status);
   const isTerminal = isTerminalStatus(task.status);
   const writeDisabled = ui.disconnected ? 'disabled' : '';
+  const tdTab = ['criteria', 'evidence', 'deps', 'activity'].includes(ui.taskTab) ? ui.taskTab : 'criteria';
+  const stageStatus = isBlocked ? task.blockedFrom || 'PLANNING' : task.status;
+  const stageIdx = { PLANNING: 0, IN_PROGRESS: 1, IN_REVIEW: 2, READY_TO_COMMIT: 3, COMMITTED: 4, SHIPPED: 4 }[stageStatus] ?? 0;
   const cliCmd = `node scripts/hub.mjs claim ${task.id} --agent ${m.assignee || '@developer'} --engine ${m.aiEngine || 'claude'}`;
 
   return `
@@ -2337,6 +2555,53 @@ export function renderTaskDrawer(task, state, ui) {
           : ''
       }
 
+      <ol class="td-stepper" aria-label="Ciclo de vida">
+        ${['Planejado', 'Em execução', 'Em revisão', 'Pronto', 'Commit']
+          .map((label, i) => `<li class="td-step ${i < stageIdx ? 'is-done' : i === stageIdx ? 'is-current' : ''}" ${i === stageIdx ? 'aria-current="step"' : ''}><span class="td-step-dot"></span>${label}</li>`)
+          .join('')}
+      </ol>
+      <div class="td-tabs" role="tablist" aria-label="Seções do card">
+        ${[
+          ['criteria', `Critérios (${(task.acceptanceCriteria || []).filter((a) => a.done).length}/${(task.acceptanceCriteria || []).length})`],
+          ['evidence', 'Evidências'],
+          ['deps', 'Dependências'],
+          ['activity', 'Atividade'],
+        ]
+          .map(([id, label]) => `<button type="button" role="tab" aria-selected="${tdTab === id}" class="td-tab ${tdTab === id ? 'is-active' : ''}" data-action="task-tab" data-tab="${id}">${escapeHtml(label)}</button>`)
+          .join('')}
+      </div>
+
+      ${tdTab === 'criteria' ? `
+      <!-- Problem & Source -->
+      <div class="section-block">
+        <span class="section-heading">Problema</span>
+        <div style="font-size:var(--text-sm);color:var(--text-secondary);white-space:pre-wrap;">${escapeHtml(task.problem || 'Sem descrição de problema.')}</div>
+        ${task.source ? `<div class="field-hint">Origem: <span class="mono">${escapeHtml(task.source)}</span></div>` : ''}
+        ${task.proof ? `<div class="field-hint">Prova: <span class="mono">${escapeHtml(task.proof)}</span></div>` : ''}
+      </div>
+      <!-- Interactive Acceptance Criteria -->
+      <div class="section-block">
+        <span class="section-heading">Critérios de Aceite (${(task.acceptanceCriteria || []).filter((a) => a.done).length}/${(task.acceptanceCriteria || []).length})</span>
+        ${
+          (task.acceptanceCriteria || []).length === 0
+            ? `<p class="panel-subtitle">Nenhum critério de aceite listado.</p>`
+            : (task.acceptanceCriteria || [])
+                .map(
+                  (ac, idx) => `
+              <div class="ac-item ${ac.done ? 'is-done' : ''}">
+                <input type="checkbox" ${ac.done ? 'checked' : ''} data-ac-toggle="${idx}" data-task-id="${escapeHtml(task.id)}" aria-label="Critério ${idx + 1}" ${writeDisabled} />
+                <div class="ac-content">
+                  <span class="ac-text">${escapeHtml(ac.text)}</span>
+                  <input type="text" class="input input-sm mono" placeholder="Evidência obrigatória para concluir…" value="${escapeHtml(ac.evidence || '')}" data-ac-evidence="${idx}" data-task-id="${escapeHtml(task.id)}" ${writeDisabled} />
+                </div>
+              </div>
+            `
+                )
+                .join('')
+        }
+      </div>
+      <details class="td-meta">
+        <summary>Metadados &amp; atribuição</summary>
       <!-- Editable Metadata -->
       <div class="section-block">
         <span class="section-heading">Metadados &amp; Atribuição</span>
@@ -2401,7 +2666,16 @@ export function renderTaskDrawer(task, state, ui) {
           </div>
         </div>
       </div>
+      </details>` : ''}
 
+      ${tdTab === 'evidence' ? `
+      <div class="section-block">
+        <span class="section-heading">Evidências por critério</span>
+        ${(task.acceptanceCriteria || []).length === 0 ? '<p class="panel-subtitle">Nenhum critério de aceite listado.</p>' : (task.acceptanceCriteria || []).map((a) => `<div class="ac-item ${a.done ? 'is-done' : ''}"><span class="td-ev-mark" aria-hidden="true">${a.done ? icon('check-circle', 16) : icon('clock', 16)}</span><div class="ac-content"><span class="ac-text">${escapeHtml(a.text)}</span><span class="mono td-ev-text">${escapeHtml(a.evidence || (a.done ? 'concluído sem evidência registrada' : 'aguardando'))}</span></div></div>`).join('')}
+        ${task.proof ? `<div class="field-hint">Prova (oráculo): <span class="mono">${escapeHtml(task.proof)}</span></div>` : ''}
+      </div>` : ''}
+
+      ${tdTab === 'deps' ? `
       ${
         m.parentTaskId || dependsOn.length > 0 || childTasks.length > 0
           ? `<div class="section-block">
@@ -2428,37 +2702,6 @@ export function renderTaskDrawer(task, state, ui) {
             </div>`
           : ''
       }
-
-      <!-- Problem & Source -->
-      <div class="section-block">
-        <span class="section-heading">Problema</span>
-        <div style="font-size:var(--text-sm);color:var(--text-secondary);white-space:pre-wrap;">${escapeHtml(task.problem || 'Sem descrição de problema.')}</div>
-        ${task.source ? `<div class="field-hint">Origem: <span class="mono">${escapeHtml(task.source)}</span></div>` : ''}
-        ${task.proof ? `<div class="field-hint">Prova: <span class="mono">${escapeHtml(task.proof)}</span></div>` : ''}
-      </div>
-
-      <!-- Interactive Acceptance Criteria -->
-      <div class="section-block">
-        <span class="section-heading">Critérios de Aceite (${(task.acceptanceCriteria || []).filter((a) => a.done).length}/${(task.acceptanceCriteria || []).length})</span>
-        ${
-          (task.acceptanceCriteria || []).length === 0
-            ? `<p class="panel-subtitle">Nenhum critério de aceite listado.</p>`
-            : (task.acceptanceCriteria || [])
-                .map(
-                  (ac, idx) => `
-              <div class="ac-item ${ac.done ? 'is-done' : ''}">
-                <input type="checkbox" ${ac.done ? 'checked' : ''} data-ac-toggle="${idx}" data-task-id="${escapeHtml(task.id)}" aria-label="Critério ${idx + 1}" ${writeDisabled} />
-                <div class="ac-content">
-                  <span class="ac-text">${escapeHtml(ac.text)}</span>
-                  <input type="text" class="input input-sm mono" placeholder="Evidência obrigatória para concluir…" value="${escapeHtml(ac.evidence || '')}" data-ac-evidence="${idx}" data-task-id="${escapeHtml(task.id)}" ${writeDisabled} />
-                </div>
-              </div>
-            `
-                )
-                .join('')
-        }
-      </div>
-
       <!-- Files -->
       ${
         (task.files || []).length > 0
@@ -2469,8 +2712,9 @@ export function renderTaskDrawer(task, state, ui) {
               </div>
             </div>`
           : ''
-      }
+      }` : ''}
 
+      ${tdTab === 'activity' ? `
       <!-- Log -->
       ${
         (task.log || []).length > 0
@@ -2481,7 +2725,7 @@ export function renderTaskDrawer(task, state, ui) {
               </div>
             </div>`
           : ''
-      }
+      }` : ''}
     </div>
 
     <div class="drawer-footer">
@@ -2521,99 +2765,126 @@ export function renderTaskDrawer(task, state, ui) {
    Modals & Context Menu & Command Palette
    ========================================================================== */
 
+export function renderNtAcRow(value = '') {
+  return `<div class="nt-ac-row"><span class="nt-ac-box" aria-hidden="true"></span><input name="ac" class="input" placeholder="Dado …, quando …, então …" value="${escapeHtml(value)}" aria-label="Critério de aceite" /><button type="button" class="btn btn-ghost btn-icon btn-sm" data-action="nt-del-ac" aria-label="Remover critério">${icon('x', 14)}</button></div>`;
+}
+
+export function renderDorBox(dor) {
+  const missing = dor.total - dor.done;
+  const pct = Math.round((dor.done / dor.total) * 100);
+  return `
+    <div class="nt-dor-head"><strong>Pronta para sair de Planejado?</strong><span class="nt-chip mono ${missing === 0 ? 'is-ok' : 'is-warn'}"><i class="fnav-dot"></i>${dor.done} de ${dor.total}</span></div>
+    <div class="nt-dor-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${dor.total}" aria-valuenow="${dor.done}" aria-label="Definition of Ready"><span style="width:${pct}%"></span></div>
+    <ul class="nt-dor-list">${dor.items.map((i) => `<li class="${i.ok ? 'is-ok' : ''}"><span class="nt-dor-mark" aria-hidden="true">${i.ok ? icon('check', 12) : ''}</span>${escapeHtml(i.label)}</li>`).join('')}</ul>
+    ${dor.missingRequired.length ? `<p class="nt-dor-more">Obrigatórios vazios: ${escapeHtml(dor.missingRequired.join(', '))}</p>` : ''}`;
+}
+
+function renderNtSection(sec, draft) {
+  const val = draft?.values?.[sec.id];
+  const tag = sec.required ? '<span class="nt-req is-required">obrigatório</span>' : '<span class="nt-req">opcional</span>';
+  const id = `nt-f-${sec.id}`;
+  const head = (forId) => `<label class="field-label" ${forId ? `for="${forId}"` : ''}>${escapeHtml(sec.label)} ${tag}</label>`;
+  if (sec.kind === 'checklist') {
+    const rows = Array.isArray(val) && val.length ? val : [''];
+    return `<div class="field nt-field" role="group" aria-label="${escapeHtml(sec.label)}">${head('')}<p class="nt-help">${escapeHtml(sec.guidance)}</p><div class="nt-ac" id="nt-ac-list">${rows.map(renderNtAcRow).join('')}</div><button type="button" class="nt-add" data-action="nt-add-ac">${icon('plus', 13)} Adicionar critério</button></div>`;
+  }
+  if (sec.kind === 'risk') {
+    const ids = new Set(val?.ids || []);
+    return `<fieldset class="nt-risks"><legend class="field-label">${icon('lock', 13)} ${escapeHtml(sec.label)} ${tag} <span class="nt-help-inline">“nenhuma” exige justificativa</span></legend>
+      <div class="nt-risk-chips">${RISKS.map((r) => `<label class="nt-risk"><input type="checkbox" name="risk" value="${r.id}" ${ids.has(r.id) ? 'checked' : ''} /><span title="${escapeHtml(r.label)}">${escapeHtml(r.short)}</span></label>`).join('')}</div>
+      <textarea name="risk_note" class="textarea" rows="2" aria-label="O que pode dar errado e a mitigação" placeholder="Para cada marcação: o que pode dar errado e a mitigação. Para “nenhuma”: justifique em uma frase.">${escapeHtml(val?.note || '')}</textarea></fieldset>`;
+  }
+  const rows = sec.kind === 'numbered' || sec.kind === 'code' ? 3 : 2;
+  return `<div class="field nt-field">${head(id)}<textarea id="${id}" name="f_${sec.id}" class="textarea ${sec.kind === 'code' ? 'mono' : ''}" rows="${rows}" placeholder="${escapeHtml(sec.placeholder)}">${escapeHtml(typeof val === 'string' ? val : '')}</textarea></div>`;
+}
+
 export function renderNewTaskModal(state, opts = {}) {
   const roster = (state.roster || []).filter((a) => !a.readOnly && a.name !== '@committer');
-  const lane = opts.lane || 'planned';
-  const defaultType = lane === 'to_fix' ? 'Bug' : 'Feature';
-
+  const lane = opts.draft?.meta?.boardLane || opts.lane || 'planned';
+  const type = opts.draft?.type || (lane === 'to_fix' ? 'bug' : opts.type || 'feature');
+  const tpl = ISSUE_TYPES[type];
+  const meta = { ...tpl.defaults, assignee: '@developer', environment: 'work', ...(opts.draft?.meta || {}) };
+  if (!opts.draft?.meta) { meta.tier = tpl.defaults.tier; meta.priority = tpl.defaults.priority; }
+  const allIds = (state.tasks || []).map((t) => t.id);
+  const opt = (list, cur) => list.map((x) => `<option value="${escapeHtml(x)}" ${x === cur ? 'selected' : ''}>${escapeHtml(x)}</option>`).join('');
   return `
-    <form class="modal" id="form-new-task">
-      <div class="modal-header">
-        <h2 class="modal-title">${icon('plus', 18)} Nova Tarefa</h2>
+    <form class="modal nt-modal" id="form-new-task" novalidate>
+      <div class="nt-head">
+        <h2 class="nt-title">Nova tarefa</h2>
+        <div class="nt-types" role="radiogroup" aria-label="Tipo da tarefa">
+          ${TYPE_ORDER.map((t) => `<label class="nt-type"><input type="radio" name="type" value="${t}" ${t === type ? 'checked' : ''} /><span>${escapeHtml(ISSUE_TYPES[t].label)}</span></label>`).join('')}
+        </div>
+        <span class="nt-defaults mono">Padrão ${escapeHtml(tpl.defaults.tier)} · ${escapeHtml(tpl.defaults.priority)}</span>
         <button type="button" class="btn btn-ghost btn-icon" data-action="close-modal" aria-label="Fechar">${icon('x', 16)}</button>
       </div>
-      <div class="modal-body">
-        <div class="field">
-          <label class="field-label" for="nt-title">Título *</label>
-          <input id="nt-title" name="title" class="input" required placeholder="Ex.: Implementar filtro por agente na fila" autofocus />
-        </div>
-        <div class="meta-grid">
-          <div class="field">
-            <label class="field-label" for="nt-lane">Coluna inicial</label>
-            <select id="nt-lane" name="boardLane" class="select">
-              <option value="planned" ${lane === 'planned' ? 'selected' : ''}>Planejado</option>
-              <option value="scheduled" ${lane === 'scheduled' ? 'selected' : ''}>Agendado</option>
-              <option value="to_fix" ${lane === 'to_fix' ? 'selected' : ''}>A Corrigir</option>
-              <option value="queued" ${lane === 'queued' ? 'selected' : ''}>Executar (Fila)</option>
-            </select>
+      <input type="hidden" name="boardLane" value="${escapeHtml(lane)}" />
+      <div class="nt-grid">
+        <div class="nt-fields">
+          <div class="field nt-field">
+            <label class="field-label" for="nt-title">Título <span class="nt-req is-required">obrigatório</span></label>
+            <input id="nt-title" name="title" class="input" placeholder="Verbo + objeto: o que passa a existir (ex.: Reconciliar quadro com o git)" autocomplete="off" value="${escapeHtml(opts.draft?.title || '')}" />
           </div>
-          <div class="field">
-            <label class="field-label" for="nt-prio">Prioridade</label>
-            <select id="nt-prio" name="priority" class="select">
-              <option value="P0">P0 — Crítica</option>
-              <option value="P1">P1 — Alta</option>
-              <option value="P2" selected>P2 — Normal</option>
-              <option value="P3">P3 — Baixa</option>
-            </select>
+          ${tpl.sections.map((sec) => renderNtSection(sec, opts.draft)).join('')}
+          <div class="nt-meta">
+            <div class="field"><label class="field-label" for="nt-prio">Prioridade</label><select id="nt-prio" name="priority" class="select">${opt(['P0', 'P1', 'P2', 'P3'], meta.priority)}</select></div>
+            <div class="field"><label class="field-label" for="nt-tier">Tier</label><select id="nt-tier" name="tier" class="select">${opt(['T2', 'T3', 'Hotfix', 'Prototype'], meta.tier)}</select></div>
+            <div class="field"><label class="field-label" for="nt-assignee">Agente</label><select id="nt-assignee" name="assignee" class="select"><option value="">Sem agente</option>${roster.map((a) => `<option value="${escapeHtml(a.name)}" ${a.name === meta.assignee ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}</select></div>
+            <div class="field"><label class="field-label" for="nt-env">Ambiente</label><select id="nt-env" name="environment" class="select">${ENVIRONMENTS.map((e) => `<option value="${e.id}" ${e.id === meta.environment ? 'selected' : ''}>${escapeHtml(e.label)}</option>`).join('')}</select></div>
+            <div class="field"><label class="field-label" for="nt-engine">IA alvo</label><select id="nt-engine" name="aiEngine" class="select">${ENGINES.map((e) => `<option value="${e.id}" ${e.id === (meta.aiEngine || state.config?.defaultEngine || 'mock') ? 'selected' : ''}>${escapeHtml(e.label)}</option>`).join('')}</select></div>
           </div>
-          <div class="field">
-            <label class="field-label" for="nt-tier">Tier</label>
-            <select id="nt-tier" name="tier" class="select">
-              <option value="T2" selected>T2 — Padrão</option>
-              <option value="T3">T3 — Complexa</option>
-              <option value="Hotfix">Hotfix</option>
-              <option value="Prototype">Prototype</option>
-            </select>
-          </div>
-          <div class="field">
-            <label class="field-label" for="nt-type">Tipo</label>
-            <select id="nt-type" name="type" class="select">
-              ${['Feature', 'Bug', 'Hotfix', 'Prototype', 'Docs', 'Ops', 'Harness'].map((t) => `<option value="${t}" ${t === defaultType ? 'selected' : ''}>${t}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field">
-            <label class="field-label" for="nt-assignee">Agente responsável</label>
-            <select id="nt-assignee" name="assignee" class="select">
-              <option value="">Sem agente</option>
-              ${roster.map((a) => `<option value="${escapeHtml(a.name)}" ${a.name === '@developer' ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field">
-            <label class="field-label" for="nt-engine">IA alvo</label>
-            <select id="nt-engine" name="aiEngine" class="select">
-              ${ENGINES.map((e) => `<option value="${e.id}" ${e.id === (state.config?.defaultEngine || 'mock') ? 'selected' : ''}>${escapeHtml(e.label)}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field">
-            <label class="field-label" for="nt-env">Ambiente</label>
-            <select id="nt-env" name="environment" class="select">
-              ${ENVIRONMENTS.map((e) => `<option value="${e.id}" ${e.id === 'work' ? 'selected' : ''}>${escapeHtml(e.label)}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field">
-            <label class="field-label" for="nt-labels">Labels (separadas por vírgula)</label>
-            <input id="nt-labels" name="labels" class="input mono" placeholder="Ex.: api, auth, hub" />
+          <div class="nt-meta nt-meta-2">
+            <div class="field"><label class="field-label" for="nt-labels">Labels (vírgula)</label><input id="nt-labels" name="labels" class="input mono" placeholder="hub, ui" autocomplete="off" value="${escapeHtml((meta.labels || []).join(', '))}" /></div>
+            <div class="field"><label class="field-label" for="nt-deps">Depende de (ids, vírgula)</label><input id="nt-deps" name="dependsOn" class="input mono" list="nt-deps-list" placeholder="task-…" autocomplete="off" value="${escapeHtml((meta.dependsOn || []).join(', '))}" /><datalist id="nt-deps-list">${allIds.map((id) => `<option value="${escapeHtml(id)}"></option>`).join('')}</datalist></div>
           </div>
         </div>
-        <div class="field">
-          <label class="field-label" for="nt-problem">Problema</label>
-          <textarea id="nt-problem" name="problem" class="textarea" placeholder="Descreva o contexto e o problema a resolver…"></textarea>
-        </div>
-        <div class="field">
-          <label class="field-label" for="nt-acs">Critérios de Aceite (1 por linha) *</label>
-          <textarea id="nt-acs" name="acceptanceCriteria" class="textarea" placeholder="Ex.: Testes automatizados passam com exit 0"></textarea>
-        </div>
-        <div class="field">
-          <label class="field-label" for="nt-proof">Prova / Oráculo de verificação</label>
-          <input id="nt-proof" name="proof" class="input mono" placeholder="Ex.: node --test hub/tests/store.test.mjs" />
+        <div class="nt-side">
+          <section class="nt-dor" id="nt-dor" aria-live="polite" aria-label="Definition of Ready"></section>
+          <aside class="nt-preview" aria-label="Preview da issue">
+            <div class="nt-preview-head"><strong>Preview da issue</strong><span class="nt-chip mono">markdown</span></div>
+            <pre class="nt-preview-body mono" id="nt-preview"></pre>
+          </aside>
         </div>
       </div>
-      <div class="modal-footer">
+      <fieldset class="nt-publish" disabled>
+        <legend class="nt-publish-title"><span class="nt-radio" aria-hidden="true"></span> Publicar no GitHub <span class="nt-chip is-soon">em breve</span></legend>
+        <label class="nt-toggle-row"><input type="checkbox" disabled /><span><strong>Criar issue no GitHub</strong><small>Mesmo corpo do preview · repo origin do projeto. Indisponível: nenhuma chamada ao GitHub é feita.</small></span></label>
+        <label class="nt-toggle-row"><input type="checkbox" disabled /><span><strong>Abrir PR (draft) a partir de uma branch da tarefa</strong><small>Gerado do task file quando a tarefa chegar a Pronto. Indisponível por enquanto.</small></span></label>
+      </fieldset>
+      <div class="nt-foot">
+        <span class="nt-foot-note" id="nt-foot-note">“Criar no Planejado” nunca chama o GitHub.</span>
         <button type="button" class="btn btn-secondary" data-action="close-modal">Cancelar</button>
-        <button type="submit" class="btn btn-primary">Criar tarefa</button>
+        <button type="submit" class="btn btn-secondary">${icon('check', 14)} Criar no Planejado</button>
+        <button type="button" class="btn btn-primary" data-action="nt-review-publish">${icon('git-branch', 14)} Criar e revisar publicação</button>
       </div>
     </form>
   `;
+}
+
+export function renderPublishConfirm(model) {
+  const issue = buildIssueMarkdown(model);
+  const pr = buildPrMarkdown(model);
+  const copy = `# Issue\n\n${issue}\n\n---\n\n# PR (draft)\n\n${pr}`;
+  const pre = (t) => `<pre class="nt-confirm-body mono">${escapeHtml(t)}</pre>`;
+  return `
+    <section class="modal nt-modal nt-confirm" role="dialog" aria-modal="true" aria-labelledby="nt-confirm-title">
+      <div class="nt-head"><h2 class="nt-title" id="nt-confirm-title">Revisar publicação</h2><span class="nt-chip mono is-warn"><i class="fnav-dot"></i>nada foi enviado ainda</span></div>
+      <div class="nt-confirm-grid">
+        <div class="nt-confirm-meta"><span>Repositório</span><strong class="mono">origin do projeto</strong></div>
+        <div class="nt-confirm-meta"><span>Base</span><strong class="mono">branch principal</strong></div>
+        <div class="nt-confirm-meta"><span>PR</span><strong class="mono">draft</strong></div>
+      </div>
+      <div class="nt-confirm-scroll">
+        <h3 class="nt-confirm-h"><span class="nt-step">1</span> Issue: ${escapeHtml(model.title || 'sem título')}</h3>${pre(issue)}
+        <h3 class="nt-confirm-h"><span class="nt-step">2</span> PR (draft), gerado do task file</h3>${pre(pr)}
+      </div>
+      <div class="nt-confirm-warn" role="note">${icon('alert-triangle', 16)} Publicar envia dados do projeto ao GitHub e não dá para desfazer pelo Hub; passaria pelo @committer. Esta função ainda não existe: nada é enviado.</div>
+      <div class="nt-foot">
+        <button type="button" class="btn btn-secondary" data-action="copy-text" data-copy="${escapeHtml(copy)}">${icon('copy', 14)} Copiar corpos</button>
+        <span class="nt-foot-note"></span>
+        <button type="button" class="btn btn-secondary" data-action="nt-back-edit">Voltar e editar</button>
+        <button type="button" class="btn btn-primary" disabled title="Em breve: ainda não há integração para publicar">${icon('git-branch', 14)} Confirmar e publicar <span class="nt-chip is-soon">em breve</span></button>
+      </div>
+    </section>`;
 }
 
 export function renderLevelCModal({ title, description, checkboxLabel, confirmLabel, actionId }) {
@@ -3659,301 +3930,268 @@ function getMergedWorkspaces(state) {
   return list;
 }
 
-export function renderWorkspaceDropdownList(state, ui) {
-  const workspaces = getMergedWorkspaces(state);
-  const activeId = state.workspace?.id || '';
-  const query = (ui.wsDropdownQuery || '').trim().toLowerCase();
-  const switchingId = ui.switchingWorkspaceId || null;
+/* ---- Folder navigator (sidebar popover + Projetos view) ----
+   Folder names come from the filesystem: always escaped, never trusted. */
 
-  const filtered = workspaces
-    .filter((ws) => {
-      if (!query) return true;
-      return `${ws.name || ''} ${ws.id || ''} ${ws.gitBranch || ''} ${ws.path || ''}`.toLowerCase().includes(query);
-    })
-    .sort((a, b) => {
-      if (a.id === activeId) return -1;
-      if (b.id === activeId) return 1;
-      if ((b.activeRunCount || 0) !== (a.activeRunCount || 0)) return (b.activeRunCount || 0) - (a.activeRunCount || 0);
-      return String(a.name || a.id).localeCompare(String(b.name || b.id));
-    });
+function fnavPlural(n, one, many) {
+  return `${n} ${n === 1 ? one : many}`;
+}
 
-  if (workspaces.length === 0) {
-    return `<div class="ws-dropdown-empty">Nenhum projeto detectado</div>`;
+export function fnavKind(e) {
+  const isProject = Boolean(e.isProject || e.isGit || e.hasHarness);
+  if ((e.childProjectCount || 0) > 0 && !e.isGit && !e.hasHarness) return 'group';
+  return isProject ? 'project' : 'plain';
+}
+
+function fnavMeta(e, kind) {
+  if (kind === 'group') return `${fnavPlural(e.childProjectCount || 0, 'projeto', 'projetos')} dentro`;
+  const parts = [e.isGit ? e.gitBranch || 'HEAD' : 'sem git'];
+  if (e.taskCount > 0) parts.push(fnavPlural(e.taskCount, 'tarefa', 'tarefas'));
+  return parts.join(' · ');
+}
+
+function fnavChips(e, kind) {
+  const chips = [];
+  if (kind === 'group') {
+    chips.push(`<span class="fnav-chip is-group"><i class="fnav-dot"></i>grupo</span>`);
+    if ((e.childProjectCount || 0) > 0) chips.push(`<span class="fnav-chip is-harness"><i class="fnav-dot"></i>${fnavPlural(e.childProjectCount, 'projeto', 'projetos')}</span>`);
+    return chips.join('');
   }
+  if (e.hasHarness) chips.push(`<span class="fnav-chip is-harness"><i class="fnav-dot"></i>harness</span>`);
+  if (e.isGit) chips.push(`<span class="fnav-chip"><i class="fnav-dot"></i>${escapeHtml(e.gitBranch || 'git')}</span>`);
+  if (e.taskCount > 0) chips.push(`<span class="fnav-chip">${fnavPlural(e.taskCount, 'tarefa', 'tarefas')}</span>`);
+  return chips.join('');
+}
 
-  if (filtered.length === 0) {
-    return `<div class="ws-dropdown-empty">Nenhum projeto encontrado para "${escapeHtml(ui.wsDropdownQuery)}"</div>`;
-  }
+function fnavFilterEntries(store) {
+  const entries = Array.isArray(store?.data?.entries) ? store.data.entries : [];
+  const q = String(store?.query || '').trim().toLowerCase();
+  const list = q ? entries.filter((e) => String(e.name || '').toLowerCase().includes(q)) : entries.slice();
+  const rank = { project: 0, group: 1, plain: 2 };
+  return list.sort((a, b) => {
+    if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
+    const ka = rank[fnavKind(a)];
+    const kb = rank[fnavKind(b)];
+    if (ka !== kb) return ka - kb;
+    return String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR', { sensitivity: 'base' });
+  });
+}
 
-  return filtered
-    .map((ws) => {
-      const isActive = ws.id === activeId;
-      const isSwitching = switchingId === ws.id;
-      const hasRuns = (ws.activeRunCount || 0) > 0;
-      const taskCount = ws.taskCount ?? 0;
-      return `
-        <button
-          type="button"
-          role="option"
-          aria-selected="${isActive ? 'true' : 'false'}"
-          class="ws-dropdown-item ${isActive ? 'is-active' : ''}"
-          data-action="select-workspace"
-          data-ws-id="${escapeHtml(ws.id)}"
-          ${switchingId ? 'disabled' : ''}
-        >
-          <span class="ws-dropdown-item-main">
-            <span class="ws-dropdown-item-top">
-              <span class="ws-dropdown-item-name">${escapeHtml(ws.name || ws.id)}</span>
-              ${hasRuns ? `<span class="ws-run-dot" title="${ws.activeRunCount} em execução"></span>` : ''}
-            </span>
-            <span class="ws-dropdown-item-meta mono">
-              ${ws.isGit ? `${icon('git-branch', 11)} ${escapeHtml(ws.gitBranch || 'HEAD')}` : 'local'}
-              ${taskCount > 0 ? ` · ${taskCount} ${taskCount === 1 ? 'tarefa' : 'tarefas'}` : ''}
-            </span>
-          </span>
-          <span class="ws-dropdown-item-right">
-            ${
-              isSwitching
-                ? icon('spinner', 13, 'spin')
-                : isActive
-                ? `<span class="badge badge-accent ws-dropdown-active-pill">Ativo</span>`
-                : ''
-            }
-          </span>
-        </button>
-      `;
+function fnavActionFor(e, kind) {
+  return kind === 'project' ? 'nav-open' : 'nav-enter';
+}
+
+function fnavEnterButton(e, kind, key) {
+  if (kind !== 'project' || !(e.childProjectCount > 0)) return '';
+  return `<button type="button" class="fnav-enter" data-action="nav-enter" data-nav-store="${key}" data-path="${escapeHtml(e.path)}" aria-label="Entrar na pasta ${escapeHtml(e.name)}" title="Entrar na pasta">${icon('chevron-right', 15)}</button>`;
+}
+
+export function renderFnavPathbar(store, key, { fullRoot = false } = {}) {
+  const data = store?.data;
+  const crumbs = Array.isArray(data?.breadcrumb) ? data.breadcrumb : [];
+  const canUp = Boolean(data?.parent) && !store.loading;
+  const last = crumbs.length - 1;
+  const crumbHtml = crumbs
+    .map((c, i) => {
+      const label = i === 0 && fullRoot && data?.root ? data.root : c.name;
+      const home = i === 0 ? `<span class="fnav-crumb-icon">${icon('home', 13)}</span>` : '';
+      const sep = i > 0 ? `<span class="fnav-sep" aria-hidden="true">${icon('chevron-right', 12)}</span>` : '';
+      if (i === last) {
+        return `${sep}<span class="fnav-crumb is-current" aria-current="location">${home}${escapeHtml(label)}</span>`;
+      }
+      return `${sep}<button type="button" class="fnav-crumb" data-action="nav-goto" data-nav-store="${key}" data-path="${escapeHtml(c.path)}" title="${escapeHtml(c.path)}">${home}${escapeHtml(label)}</button>`;
     })
     .join('');
+  return `
+    <button type="button" class="fnav-up" data-action="nav-up" data-nav-store="${key}" ${canUp ? '' : 'disabled'} aria-label="Subir para a pasta de cima" title="${canUp ? 'Subir para a pasta de cima' : 'Você já está na raiz'}">
+      ${icon('arrow-up', 14)}<span>Subir</span>
+    </button>
+    <nav class="fnav-crumbs" aria-label="Caminho da pasta atual">${crumbHtml || '<span class="fnav-crumb is-current">…</span>'}</nav>
+  `;
+}
+
+function fnavStateBlock(store, key, compact) {
+  if (store.loading && !store.data) {
+    const n = compact ? 4 : 8;
+    return `<div class="fnav-skeletons" aria-busy="true" aria-label="Carregando pastas">${Array.from({ length: n }).map(() => '<div class="skeleton-box fnav-skel"></div>').join('')}</div>`;
+  }
+  if (store.error) {
+    return `<div class="fnav-empty" role="alert">${icon('alert-triangle', 20)}<strong>Não foi possível listar as pastas</strong><span class="mono">${escapeHtml(store.error)}</span><button type="button" class="btn btn-secondary btn-sm" data-action="nav-reload" data-nav-store="${key}">Tentar novamente</button></div>`;
+  }
+  return '';
+}
+
+export function renderFnavDropdownList(state, ui) {
+  const store = ui.nav.dd;
+  const blocked = fnavStateBlock(store, 'dd', true);
+  const parts = [];
+  const data = store.data;
+  const switching = ui.switchingWorkspaceId;
+
+  if (blocked) {
+    parts.push(blocked);
+  } else if (data) {
+    const list = fnavFilterEntries(store);
+    const here = data.breadcrumb?.length ? data.breadcrumb[data.breadcrumb.length - 1].name : data.root;
+    parts.push(`<div class="fnav-section">Nesta pasta · ${escapeHtml(here)}</div>`);
+    if (list.length === 0) {
+      parts.push(`<div class="fnav-empty">${icon('folder', 20)}<strong>${store.query ? 'Nenhuma pasta corresponde ao filtro' : 'Nenhuma subpasta aqui'}</strong><span>${store.query ? 'Limpe o filtro para ver todas.' : 'Use Subir para voltar ou crie um novo projeto.'}</span></div>`);
+    }
+    parts.push(
+      list
+        .map((e) => {
+          const kind = fnavKind(e);
+          const isSwitching = switching === e.path;
+          return `
+          <div class="fnav-item">
+            <button type="button" class="fnav-row ${e.isActive ? 'is-active' : ''}" data-action="${fnavActionFor(e, kind)}" data-nav-store="dd" data-path="${escapeHtml(e.path)}" ${switching ? 'disabled' : ''} title="${escapeHtml(e.path)}">
+              <span class="fnav-tile ${kind === 'group' ? 'is-group' : ''}">${icon(kind === 'group' ? 'layers' : 'folder', 16)}</span>
+              <span class="fnav-main">
+                <span class="fnav-name">${escapeHtml(e.name)}</span>
+                <span class="fnav-meta mono">${escapeHtml(fnavMeta(e, kind))}</span>
+              </span>
+              <span class="fnav-tail">
+                ${isSwitching ? icon('spinner', 14, 'spin') : kind === 'group' ? `<span class="fnav-go">${icon('chevron-right', 15)}</span>` : e.hasHarness ? `<span class="fnav-chip is-harness"><i class="fnav-dot"></i>harness</span>` : ''}
+              </span>
+            </button>
+            ${fnavEnterButton(e, kind, 'dd')}
+          </div>`;
+        })
+        .join(''),
+    );
+    if (data.truncated) parts.push(`<div class="fnav-note">Lista parcial: use o filtro para achar pastas fora dela.</div>`);
+  }
+
+  const wsAll = Array.isArray(state.workspaces) ? state.workspaces : [];
+  const pinned = wsAll.find((w) => w.isPrimary) || null;
+  if (pinned && pinned.path) {
+    const isActive = state.workspace?.id === pinned.id;
+    parts.push(`
+      <div class="fnav-section is-divided">Fixado</div>
+      <div class="fnav-item">
+        <button type="button" class="fnav-row ${isActive ? 'is-active' : ''}" data-action="nav-open" data-nav-store="dd" data-path="${escapeHtml(pinned.path)}" ${switching ? 'disabled' : ''} title="${escapeHtml(pinned.path)}">
+          <span class="fnav-tile">${icon('folder', 16)}</span>
+          <span class="fnav-main">
+            <span class="fnav-name">${escapeHtml(pinned.name || pinned.id)}</span>
+            <span class="fnav-meta mono">workflow · home</span>
+          </span>
+          <span class="fnav-tail">
+            ${pinned.hasHarness ? `<span class="fnav-chip is-harness"><i class="fnav-dot"></i>harness</span>` : ''}
+            ${pinned.isGit ? `<span class="fnav-chip"><i class="fnav-dot"></i>${escapeHtml(pinned.gitBranch || 'git')}</span>` : ''}
+          </span>
+        </button>
+      </div>`);
+  }
+  return parts.join('');
+}
+
+export function renderWorkspaceDropdownList(state, ui) {
+  return renderFnavDropdownList(state, ui);
+}
+
+export function renderFnavGrid(state, ui) {
+  const store = ui.nav.view;
+  const blocked = fnavStateBlock(store, 'view', false);
+  if (blocked) return blocked;
+  if (!store.data) return '';
+  const list = fnavFilterEntries(store);
+  const switching = ui.switchingWorkspaceId;
+  if (list.length === 0) {
+    return `<div class="fnav-empty">${icon('folder', 28)}<strong>${store.query ? 'Nenhuma pasta corresponde ao filtro' : 'Esta pasta está vazia'}</strong><span>${store.query ? 'Tente outro nome ou limpe o filtro.' : 'Use Subir para voltar ou crie um novo projeto.'}</span>${store.query ? '<button type="button" class="btn btn-secondary btn-sm" data-action="nav-clear-filter" data-nav-store="view">Limpar filtro</button>' : ''}</div>`;
+  }
+  const primary = (Array.isArray(state.workspaces) ? state.workspaces : []).find((w) => w.isPrimary);
+  const primaryPath = String(primary?.path || '').toLowerCase();
+  const sections = [
+    { id: 'home', title: 'Workflow · home', items: [] },
+    { id: 'groups', title: 'Grupos', items: [] },
+    { id: 'harness', title: 'Projetos com harness', items: [] },
+    { id: 'git', title: 'Projetos git', items: [] },
+    { id: 'plain', title: 'Outras pastas', items: [] },
+  ];
+  for (const e of list) {
+    const kind = fnavKind(e);
+    let id = 'plain';
+    if (primaryPath && String(e.path || '').toLowerCase() === primaryPath) id = 'home';
+    else if (kind === 'group') id = 'groups';
+    else if (e.hasHarness) id = 'harness';
+    else if (kind === 'project') id = 'git';
+    sections.find((s) => s.id === id).items.push(e);
+  }
+  const card = (e) => {
+          const kind = fnavKind(e);
+          const isSwitching = switching === e.path;
+          return `
+          <div class="fnav-item" role="listitem">
+            <button type="button" class="fnav-card ${e.isActive ? 'is-active' : ''} ${kind === 'group' ? 'is-group' : ''} ${kind === 'plain' ? 'is-plain' : ''}" data-action="${fnavActionFor(e, kind)}" data-nav-store="view" data-path="${escapeHtml(e.path)}" ${switching ? 'disabled' : ''} title="${escapeHtml(e.path)}">
+              <span class="fnav-card-head">
+                <span class="fnav-tile ${kind === 'group' ? 'is-group' : ''}">${icon(kind === 'group' ? 'layers' : 'folder', 18)}</span>
+                <span class="fnav-main">
+                  <span class="fnav-name">${escapeHtml(e.name)}</span>
+                  <span class="fnav-meta mono">${escapeHtml(fnavMeta(e, kind))}</span>
+                </span>
+                ${isSwitching ? `<span class="fnav-go">${icon('spinner', 15, 'spin')}</span>` : kind === 'group' ? `<span class="fnav-go">${icon('chevron-right', 16)}</span>` : ''}
+              </span>
+              <span class="fnav-chips">${fnavChips(e, kind)}</span>
+            </button>
+            ${fnavEnterButton(e, kind, 'view')}
+          </div>`;
+  };
+  return `
+    ${sections
+      .filter((s) => s.items.length)
+      .map((s) => {
+        const open = store.query ? true : isAccordionOpen(ui, 'fnav-sec-' + s.id, s.id !== 'plain');
+        return `
+      <section class="fnav-section-block ${s.id === 'home' ? 'is-hero' : ''}" aria-label="${escapeHtml(s.title)}">
+        <h2 class="fnav-section-title">
+          <button type="button" class="fnav-section-toggle" data-action="toggle-accordion" data-accordion-id="fnav-sec-${s.id}" data-accordion-open="${open ? 'true' : 'false'}" aria-expanded="${open ? 'true' : 'false'}">
+            <span class="fnav-section-chevron ${open ? 'is-open' : ''}" aria-hidden="true">${icon('chevron-right', 14)}</span>
+            ${escapeHtml(s.title)} <span class="mono">${s.items.length}</span>
+          </button>
+        </h2>
+        ${open ? `<div class="fnav-grid" role="list">${s.items.map(card).join('')}</div>` : ''}
+      </section>`;
+      })
+      .join('')}
+    ${store.data.truncated ? `<div class="fnav-note">Lista parcial: use o filtro para achar pastas fora dela.</div>` : ''}
+  `;
 }
 
 export function renderWorkspacesView(state, ui) {
-  const workspaces = getMergedWorkspaces(state);
-  const activeWs = state.workspace || null;
-  const activeId = activeWs?.id || '';
-  const workspacesDir = state.workspacesDir || 'C:\\Estudos';
-  const filter = ui.workspacesFilter || 'all';
-  const search = (ui.workspacesSearch || '').trim().toLowerCase();
-  const switchingId = ui.switchingWorkspaceId || null;
-
-  const totalCount = workspaces.length;
-  const gitCount = workspaces.filter((w) => w.isGit).length;
-  const harnessCount = workspaces.filter((w) => w.hasHarness).length;
-  const runningCount = workspaces.filter((w) => (w.activeRunCount || 0) > 0).length;
-
-  const filtered = workspaces.filter((w) => {
-    if (filter === 'git' && !w.isGit) return false;
-    if (filter === 'harness' && !w.hasHarness) return false;
-    if (filter === 'tasks' && !(w.taskCount > 0)) return false;
-    if (filter === 'running' && !(w.activeRunCount > 0)) return false;
-    if (search) {
-      const hay = `${w.name || ''} ${w.id || ''} ${w.gitBranch || ''} ${w.path || ''}`.toLowerCase();
-      if (!hay.includes(search)) return false;
-    }
-    return true;
-  });
-
-  // Sort: active first, then running, then with tasks, then with harness, then alphabetical
-  const sorted = [...filtered].sort((a, b) => {
-    if (a.id === activeId) return -1;
-    if (b.id === activeId) return 1;
-    if ((b.activeRunCount || 0) !== (a.activeRunCount || 0)) return (b.activeRunCount || 0) - (a.activeRunCount || 0);
-    if ((b.taskCount || 0) !== (a.taskCount || 0)) return (b.taskCount || 0) - (a.taskCount || 0);
-    if (Boolean(b.hasHarness) !== Boolean(a.hasHarness)) return Number(Boolean(b.hasHarness)) - Number(Boolean(a.hasHarness));
-    return String(a.name || a.id).localeCompare(String(b.name || b.id));
-  });
-
+  const store = ui.nav.view;
+  const data = store.data;
+  const entries = Array.isArray(data?.entries) ? data.entries : [];
+  const groups = entries.filter((e) => fnavKind(e) === 'group').length;
+  const harness = entries.filter((e) => e.hasHarness).length;
+  const here = data?.breadcrumb?.length ? data.breadcrumb[data.breadcrumb.length - 1].name : '';
+  const isRoot = data && !data.parent;
   const writeDisabled = ui.disconnected ? 'disabled' : '';
-
   return `
-    <div class="ws-view">
-      <!-- Header -->
-      <div class="ws-header">
-        <div class="ws-header-left">
-          <h2 class="ws-title">Projetos</h2>
-          <span class="ws-dir-pill mono" title="Diretório base de workspaces">${icon('folder', 12)} ${escapeHtml(workspacesDir)}</span>
+    <div class="page fnav-view">
+      <header class="page-head">
+        <p class="page-sub">Navegue pelas pastas de ${escapeHtml(data?.root || state.workspacesDir || 'C:\\Estudos')} e abra qualquer projeto no Hub.</p>
+        <div class="page-actions">
+          <button type="button" class="btn btn-secondary" data-action="nav-reload" data-nav-store="view" ${store.loading ? 'disabled' : ''}>${icon('refresh', 14)}<span>Atualizar</span></button>
+          <button type="button" class="btn btn-primary" data-action="open-new-workspace" data-write-control="true" ${writeDisabled}>${icon('plus', 14)}<span>Novo projeto</span></button>
         </div>
-        <div class="ws-header-right">
-          <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-workspaces" ${ui.workspacesLoading ? 'disabled' : ''}>
-            ${icon(ui.workspacesLoading ? 'spinner' : 'refresh', 13, ui.workspacesLoading ? 'spin' : '')}
-            <span>Atualizar lista</span>
-          </button>
-          <button type="button" class="btn btn-primary btn-sm" data-action="open-new-workspace" data-write-control="true" ${writeDisabled}>
-            ${icon('plus', 14)}
-            <span>Novo projeto</span>
-          </button>
-        </div>
-      </div>
+      </header>
 
-      <!-- Sober KPI Strip -->
-      <div class="ws-summary-strip">
-        <div class="ws-stat-chip">
-          <span class="ws-stat-label">Total de projetos</span>
-          <strong class="ws-stat-val mono tabular">${totalCount}</strong>
-        </div>
-        <div class="ws-stat-chip">
-          <span class="ws-stat-label">Com Git</span>
-          <strong class="ws-stat-val mono tabular">${gitCount}</strong>
-        </div>
-        <div class="ws-stat-chip">
-          <span class="ws-stat-label">Com Harness</span>
-          <strong class="ws-stat-val mono tabular">${harnessCount}</strong>
-        </div>
-        <div class="ws-stat-chip">
-          <span class="ws-stat-label">Em Execução</span>
-          <strong class="ws-stat-val mono tabular">${runningCount}</strong>
-        </div>
-      </div>
-
-      <!-- Search + Filter Bar -->
-      <div class="ws-toolbar">
-        <div class="ws-search-wrap">
+      <div class="fnav-toolbar">
+        <div class="fnav-pathbar" id="fnav-view-pathbar">${renderFnavPathbar(store, 'view', { fullRoot: true })}</div>
+        <span class="fnav-stats mono" id="fnav-view-stats">${data ? `${isRoot ? 'raiz · ' : `${escapeHtml(here)} · `}${fnavPlural(entries.length, 'pasta', 'pastas')}${groups ? ` · ${fnavPlural(groups, 'grupo', 'grupos')}` : ''} · ${harness} com harness` : ''}</span>
+        <label class="fnav-filter">
           ${icon('search', 14)}
-          <input
-            type="search"
-            class="input ws-search-input"
-            id="ws-view-search"
-            placeholder="Buscar projeto por nome, branch ou caminho…"
-            value="${escapeHtml(ui.workspacesSearch || '')}"
-            data-ws-search="true"
-            autocomplete="off"
-          />
-        </div>
-        <div class="ws-filter-pills" role="group" aria-label="Filtrar projetos">
-          ${WORKSPACE_FILTERS.map((f) => `
-            <button
-              type="button"
-              class="ws-filter-pill ${filter === f.id ? 'is-active' : ''}"
-              data-action="set-ws-filter"
-              data-ws-filter="${f.id}"
-              aria-pressed="${filter === f.id ? 'true' : 'false'}"
-            >
-              ${escapeHtml(f.label)}
-            </button>
-          `).join('')}
-        </div>
+          <input type="search" id="fnav-view-filter" data-fnav-filter="view" placeholder="Filtrar" aria-label="Filtrar pastas desta pasta" autocomplete="off" value="${escapeHtml(store.query || '')}" />
+        </label>
       </div>
 
-      ${
-        ui.workspacesError
-          ? `<div class="cal-error-banner" role="alert">
-              <div class="cal-error-main">
-                ${icon('alert-triangle', 16)}
-                <span>Não foi possível listar projetos: <span class="mono">${escapeHtml(ui.workspacesError)}</span></span>
-              </div>
-              <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-workspaces">Tentar novamente</button>
-            </div>`
-          : ''
-      }
+      <div id="fnav-view-body">${renderFnavGrid(state, ui)}</div>
 
-      <!-- Content Area -->
-      <div id="ws-cards-host">
-        ${renderWorkspacesGridContent(sorted, { activeId, switchingId, loading: ui.workspacesLoading && totalCount === 0, totalCount, hasFilter: filter !== 'all' || Boolean(search) })}
-      </div>
+      <p class="fnav-hint">${icon('layers', 15)}<span>Pastas-grupo (como EDA2) abrem por dentro ao clicar. Projetos com git ou harness abrem direto no Quadro. Subir leva à pasta de cima, até ${escapeHtml(data?.root || 'a raiz')}.</span></p>
     </div>
   `;
 }
 
-export function renderWorkspacesGridContent(sorted, { activeId, switchingId, loading, totalCount, hasFilter }) {
-  if (loading) {
-    return `
-      <div class="ws-grid" aria-busy="true" aria-label="Carregando projetos">
-        <div class="skeleton-box" style="height: 156px;"></div>
-        <div class="skeleton-box" style="height: 156px;"></div>
-        <div class="skeleton-box" style="height: 156px;"></div>
-      </div>
-    `;
-  }
-
-  if (sorted.length === 0) {
-    return `
-      <div class="ws-empty-state">
-        ${icon('folder', 28)}
-        <h3>${totalCount === 0 ? 'Nenhum projeto encontrado' : 'Nenhum projeto corresponde ao filtro'}</h3>
-        <p>${
-          totalCount === 0
-            ? 'Nenhuma pasta de projeto foi detectada no diretório de workspaces configurado.'
-            : 'Tente ajustar a busca ou limpar os filtros ativos para visualizar todos os ambientes.'
-        }</p>
-        ${
-          hasFilter
-            ? `<button type="button" class="btn btn-secondary btn-sm" data-action="clear-ws-filters">Limpar filtros</button>`
-            : `<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
-                 <button type="button" class="btn btn-primary btn-sm" data-action="open-new-workspace">${icon('plus', 14)} Novo projeto</button>
-                 <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-workspaces">${icon('refresh', 13)} Atualizar</button>
-               </div>`
-        }
-      </div>
-    `;
-  }
-
-  return `
-    <div class="ws-grid">
-      ${sorted
-        .map((ws) => {
-          const isActive = ws.id === activeId;
-          const isSwitching = switchingId === ws.id;
-          const hasRuns = (ws.activeRunCount || 0) > 0;
-          const taskCount = ws.taskCount ?? 0;
-
-          return `
-            <article class="ws-card ${isActive ? 'is-active' : ''}" data-ws-card="${escapeHtml(ws.id)}">
-              <div class="ws-card-head">
-                <div class="ws-card-title-row">
-                  <span class="ws-card-icon ${isActive ? 'is-active' : ''}" aria-hidden="true">
-                    ${icon(isActive ? 'folder-open' : 'folder', 16)}
-                  </span>
-                  <h3 class="ws-card-name" title="${escapeHtml(ws.name || ws.id)}">${escapeHtml(ws.name || ws.id)}</h3>
-                </div>
-                <div class="ws-card-badges">
-                  ${isActive ? `<span class="badge badge-accent">Ativo</span>` : ''}
-                  ${
-                    hasRuns
-                      ? `<span class="badge badge-running"><span class="pulse-dot"></span> ${ws.activeRunCount} em execução</span>`
-                      : ''
-                  }
-                </div>
-              </div>
-
-              <div class="ws-card-path mono" title="${escapeHtml(ws.path || '')}">${escapeHtml(ws.path || ws.id)}</div>
-
-              <div class="ws-card-meta">
-                <span class="ws-meta-pill mono ${ws.isGit ? '' : 'is-muted'}" title="${ws.isGit ? `Branch: ${ws.gitBranch || 'HEAD'}` : 'Não é repositório Git'}">
-                  ${icon('git-branch', 12)}
-                  <span>${escapeHtml(ws.isGit ? ws.gitBranch || 'HEAD' : 'Sem Git')}</span>
-                </span>
-                <span class="ws-meta-pill ${ws.hasHarness ? 'is-harness' : 'is-muted'}" title="${ws.hasHarness ? 'Harness configurado neste projeto' : 'Sem estrutura de Harness'}">
-                  ${icon(ws.hasHarness ? 'check-circle' : 'layers', 12)}
-                  <span>${ws.hasHarness ? 'Harness' : 'Sem Harness'}</span>
-                </span>
-                <span class="ws-meta-pill mono tabular" title="Tarefas em .specs/tasks">
-                  ${icon('columns', 12)}
-                  <span>${taskCount} ${taskCount === 1 ? 'tarefa' : 'tarefas'}</span>
-                </span>
-              </div>
-
-              <div class="ws-card-footer">
-                ${
-                  isActive
-                    ? `<span class="ws-current-label">${icon('check', 13)} Ambiente atual</span>
-                       <button type="button" class="btn btn-secondary btn-sm" data-nav-jump="kanban">Abrir Kanban</button>`
-                    : `<button
-                         type="button"
-                         class="btn btn-primary btn-sm ws-open-btn"
-                         data-action="select-workspace"
-                         data-ws-id="${escapeHtml(ws.id)}"
-                         ${switchingId ? 'disabled' : ''}
-                       >
-                         ${isSwitching ? `${icon('spinner', 13, 'spin')} Abrindo…` : `${icon('arrow-up-right', 13)} Abrir ambiente`}
-                       </button>`
-                }
-              </div>
-            </article>
-          `;
-        })
-        .join('')}
-    </div>
-  `;
-}
 
 export function renderNewWorkspaceModal(state) {
   const baseDir = String(state.workspacesDir || 'C:\\Estudos').replace(/[\\/]+$/, '');

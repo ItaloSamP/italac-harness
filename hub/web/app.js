@@ -4,6 +4,8 @@
  */
 
 import { api, ApiError, HubEventStream } from './api.js';
+import { readIssueModel, buildIssueMarkdown, computeDoR, toCreatePayload, ISSUE_TYPES } from './issue-template.js';
+const ISSUE_TYPES_DEFAULTS = Object.fromEntries(Object.entries(ISSUE_TYPES).map(([k, t]) => [k, t.defaults]));
 import {
   escapeHtml,
   icon,
@@ -25,7 +27,14 @@ import {
   renderMcpDetailModal,
   renderCalendarView,
   renderCalendarEventModal,
-  renderWorkspaceDropdownList,
+  renderFnavDropdownList,
+  renderFnavPathbar,
+  renderFnavGrid,
+  renderPreviewModal,
+  renderNtAcRow,
+  renderDorBox,
+  renderPublishConfirm,
+  renderReconcileModal,
   renderWorkspacesView,
   renderNewWorkspaceModal,
   renderExecConsole,
@@ -42,12 +51,12 @@ import {
 } from './components.js';
 
 const VIEW_TITLES = {
-  mission: 'Mission Control',
-  kanban: 'Kanban & Backlog',
+  mission: 'Visão geral',
+  kanban: 'Quadro',
   github: 'GitHub Inbox',
-  queue: 'Fila de Demanda',
-  schedule: 'Agenda Semanal',
-  agents: 'Agentes & Incidentes',
+  queue: 'Fila de demanda',
+  schedule: 'Agenda',
+  agents: 'Agentes',
   mcp: 'MCPs & Packs',
   workspaces: 'Projetos',
   calendar: 'Calendário & Rotina',
@@ -77,7 +86,7 @@ const ui = {
   view: 'mission',
   theme: loadPref('harness-hub-theme', 'dark'),
   sidebarCollapsed: loadPref('harness-hub-sidebar-collapsed', 'false') === 'true',
-  kanbanMode: loadPref('harness-hub-kanban-mode', 'dual'),
+  kanbanMode: loadPref('harness-hub-kanban-mode-v2', 'pipeline'),
   accordions: loadJsonPref('harness-hub-accordions', {}),
   kanbanFilters: { quick: 'all', agent: '', priority: '', tier: '', engine: '' },
   quickCreateLane: null,
@@ -122,6 +131,8 @@ const ui = {
   switchingWorkspaceId: null,
   wsDropdownOpen: false,
   wsDropdownQuery: '',
+  nav: { dd: newNavStore(), view: newNavStore() },
+  reconcile: { data: null, selected: new Set(), undo: null, busy: false },
   paletteOpen: false,
   paletteQuery: '',
   paletteIndex: 0,
@@ -237,6 +248,7 @@ const el = {
   wsSwitcherDropdown: document.getElementById('ws-switcher-dropdown'),
   wsSwitcherSearch: document.getElementById('ws-switcher-search'),
   wsSwitcherList: document.getElementById('ws-switcher-list'),
+  wsSwitcherPath: document.getElementById('ws-switcher-path'),
 };
 
 /* ==========================================================================
@@ -324,9 +336,7 @@ function updateChrome() {
     const wsTotal = wsList.length + (activeWs?.id && !hasActiveInList ? 1 : 0);
     el.navBadgeWorkspaces.textContent = String(wsTotal);
   }
-  if (ui.wsDropdownOpen && el.wsSwitcherList) {
-    el.wsSwitcherList.innerHTML = renderWorkspaceDropdownList(state, ui);
-  }
+  if (ui.wsDropdownOpen) renderNavDropdown();
 
   // Sidebar badges
   const nonTerminal = (state.tasks || []).filter((t) => !isTerminalStatus(t.status)).length;
@@ -505,6 +515,7 @@ function openTaskDrawer(taskId) {
   ui.activeAgentName = null;
   el.githubDrawer.hidden = true;
   el.agentDrawer.hidden = true;
+  if (ui.activeTaskId !== taskId) ui.taskTab = 'criteria';
   ui.activeTaskId = taskId;
   renderOpenDrawers();
 }
@@ -532,12 +543,38 @@ function openAgentDrawer(agentName) {
   renderOpenDrawers();
 }
 
+const ISSUE_DEFAULTS_FOR = (type) => ISSUE_TYPES_DEFAULTS[type] || {};
+
+function refreshIssuePreview() {
+  const form = document.getElementById('form-new-task');
+  if (!form) return;
+  const model = readIssueModel(form);
+  const out = document.getElementById('nt-preview');
+  if (out) out.textContent = buildIssueMarkdown(model);
+  const dor = computeDoR(model, (state.tasks || []).map((t) => t.id));
+  const box = document.getElementById('nt-dor');
+  if (box) {
+    box.innerHTML = renderDorBox(dor);
+    box.classList.toggle('is-ready', dor.done === dor.total);
+  }
+  const note = document.getElementById('nt-foot-note');
+  if (note) {
+    const missing = dor.total - dor.done;
+    note.textContent = `“Criar no Planejado” nunca chama o GitHub.${missing > 0 ? ` Faltam ${missing} ${missing === 1 ? 'item' : 'itens'} para ficar pronta.` : ' Pronta para sair do Planejado.'}`;
+  }
+}
+
+function reopenNewTaskModal(draft) {
+  openModal(renderNewTaskModal(state, { draft }));
+}
+
 function openModal(html) {
   // Re-rendering an already open modal (prev/next/back) must keep the original focus target.
   if (el.modalBackdrop.hidden) ui.lastFocusedEl = document.activeElement;
   closeContextMenu();
   el.modalRoot.innerHTML = html;
   el.modalBackdrop.hidden = false;
+  refreshIssuePreview();
   const focusTarget = el.modalRoot.querySelector('[data-autofocus="true"], input, textarea, select, button');
   if (focusTarget) focusTarget.focus();
 }
@@ -673,20 +710,94 @@ function openWsDropdown() {
   if (el.wsSwitcherBtn) el.wsSwitcherBtn.setAttribute('aria-expanded', 'true');
   if (el.wsSwitcherDropdown) el.wsSwitcherDropdown.hidden = false;
   if (el.wsSwitcherSearch) el.wsSwitcherSearch.value = '';
-  if (el.wsSwitcherList) {
-    el.wsSwitcherList.innerHTML = renderWorkspaceDropdownList(state, ui);
-  }
+  ui.nav.dd.query = '';
+  renderNavDropdown();
   if ((state.workspaces || []).length === 0) {
     loadWorkspaces({ silent: true });
   }
+  // Always start at the parent of the active project (e.g. EDA2), falling back to the home root.
+  navBrowse('dd', parentOfPath(state.workspace?.path), { fallbackToRoot: true });
   if (el.wsSwitcherSearch) el.wsSwitcherSearch.focus();
 }
 
-function closeWsDropdown() {
+function closeWsDropdown({ restoreFocus = false } = {}) {
   if (!ui.wsDropdownOpen) return;
   ui.wsDropdownOpen = false;
   if (el.wsSwitcherBtn) el.wsSwitcherBtn.setAttribute('aria-expanded', 'false');
   if (el.wsSwitcherDropdown) el.wsSwitcherDropdown.hidden = true;
+  if (restoreFocus && el.wsSwitcherBtn) el.wsSwitcherBtn.focus();
+}
+
+/* ---- Folder navigator (sidebar popover + Projetos view) ---- */
+
+function newNavStore() {
+  return { data: null, loading: false, error: null, query: '', seq: 0 };
+}
+
+function parentOfPath(p) {
+  const clean = String(p || '').replace(/[\\/]+$/, '');
+  const i = Math.max(clean.lastIndexOf('\\'), clean.lastIndexOf('/'));
+  return i > 0 ? clean.slice(0, i) : null;
+}
+
+function renderNavDropdown() {
+  if (!ui.wsDropdownOpen) return;
+  if (el.wsSwitcherPath) el.wsSwitcherPath.innerHTML = renderFnavPathbar(ui.nav.dd, 'dd');
+  if (el.wsSwitcherList) el.wsSwitcherList.innerHTML = renderFnavDropdownList(state, ui);
+}
+
+function renderNav(key) {
+  if (key === 'dd') renderNavDropdown();
+  else if (ui.view === 'workspaces') renderView();
+}
+
+function renderNavAll() {
+  renderNavDropdown();
+  if (ui.view === 'workspaces') renderView();
+}
+
+async function navBrowse(key, path, { fallbackToRoot = false } = {}) {
+  const store = ui.nav[key];
+  if (!store) return;
+  const seq = ++store.seq;
+  store.loading = true;
+  store.error = null;
+  renderNav(key);
+  let data = null;
+  try {
+    data = await api.browseFolders(path || '');
+  } catch (err) {
+    if (fallbackToRoot && path) {
+      try {
+        data = await api.browseFolders('');
+      } catch (err2) {
+        if (seq === store.seq) store.error = err2.message;
+      }
+    } else if (seq === store.seq) {
+      store.error = err.message;
+    }
+  }
+  if (seq !== store.seq) return; // a newer request superseded this one
+  if (data) {
+    store.data = data;
+    store.query = '';
+    store.error = null;
+  }
+  store.loading = false;
+  renderNav(key);
+  if (key === 'dd' && ui.wsDropdownOpen && el.wsSwitcherSearch) el.wsSwitcherSearch.value = '';
+}
+
+function navRefreshAll() {
+  for (const key of ['dd', 'view']) {
+    const store = ui.nav[key];
+    if (store.data?.path) navBrowse(key, store.data.path, { fallbackToRoot: true });
+  }
+}
+
+async function navOpenProject(path) {
+  if (!path || ui.switchingWorkspaceId) return;
+  await handleSelectWorkspace(null, { path });
 }
 
 async function loadWorkspaces({ silent = false } = {}) {
@@ -716,19 +827,19 @@ async function loadWorkspaces({ silent = false } = {}) {
   if (ui.view === 'workspaces') renderView();
 }
 
-async function handleSelectWorkspace(id) {
-  if (!id || ui.switchingWorkspaceId) return;
-  if (state.workspace?.id === id) {
+async function handleSelectWorkspace(id, { path = null } = {}) {
+  const token = path || id;
+  if (!token || ui.switchingWorkspaceId) return;
+  const samePath = path && state.workspace?.path && String(state.workspace.path).toLowerCase() === String(path).toLowerCase();
+  if (samePath || (!path && state.workspace?.id === id)) {
     closeWsDropdown();
+    if (ui.view !== 'kanban' && samePath) navigate('kanban');
     return;
   }
-  ui.switchingWorkspaceId = id;
-  if (ui.wsDropdownOpen && el.wsSwitcherList) {
-    el.wsSwitcherList.innerHTML = renderWorkspaceDropdownList(state, ui);
-  }
-  if (ui.view === 'workspaces') renderView();
+  ui.switchingWorkspaceId = token;
+  renderNavAll();
   try {
-    const res = await api.selectWorkspace(id);
+    const res = path ? await api.openWorkspace(path) : await api.selectWorkspace(id);
     closeWsDropdown();
     closeDrawers();
     if (res?.state && typeof res.state === 'object') {
@@ -739,10 +850,13 @@ async function handleSelectWorkspace(id) {
     }
     ui.github.loaded = false;
     ui.calendar.loaded = false;
-    const wsName = state.workspace?.name || id;
+    const wsName = state.workspace?.name || token;
     const wsBranch = state.workspace?.isGit ? ` (${state.workspace.gitBranch || 'HEAD'})` : '';
     showToast('Ambiente alterado', `${wsName}${wsBranch}`, { type: 'success' });
+    if (path && ui.view === 'workspaces') ui.view = 'kanban';
+    updateChrome();
     renderView();
+    navRefreshAll();
     renderConsole();
     // Refresh full state + background feeds for new workspace
     await fetchState({ silent: true });
@@ -797,10 +911,82 @@ async function fetchState({ silent = false } = {}) {
     }
     renderView();
     renderConsole();
+    loadReconcile();
   } catch (err) {
     if (!silent) {
       showToast('Falha ao carregar estado do Hub', err.message, { type: 'error', persistent: true });
     }
+  }
+}
+
+let reconcileSeq = 0;
+let reconcileLast = { key: null, at: 0, json: '' };
+const RECONCILE_MIN_INTERVAL_MS = 15000;
+// Every SSE state:changed ends in fetchState; detection spawns git on the server, so throttle it
+// per workspace and only re-render when the result actually changed.
+async function loadReconcile({ force = false } = {}) {
+  const key = state.workspace?.path || state.workspace?.id || '';
+  const now = Date.now();
+  if (!force && key === reconcileLast.key && now - reconcileLast.at < RECONCILE_MIN_INTERVAL_MS) return;
+  reconcileLast = { ...reconcileLast, key, at: now };
+  const seq = ++reconcileSeq;
+  try {
+    const data = await api.getReconcile();
+    if (seq !== reconcileSeq) return;
+    const json = JSON.stringify(data || null);
+    if (!force && json === reconcileLast.json) return;
+    reconcileLast.json = json;
+    ui.reconcile.data = data && data.ok !== false ? data : null;
+    const valid = new Set((ui.reconcile.data?.proposals || []).map((p) => p.taskId));
+    // Keep the user's selection for proposals still present; new ones default to high/medium only.
+    const known = ui.reconcile.known || new Set();
+    for (const p of ui.reconcile.data?.proposals || []) {
+      if (!known.has(p.taskId) && (p.confidence === 'high' || p.confidence === 'medium')) ui.reconcile.selected.add(p.taskId);
+    }
+    ui.reconcile.known = valid;
+    for (const id of [...ui.reconcile.selected]) if (!valid.has(id)) ui.reconcile.selected.delete(id);
+  } catch {
+    if (seq === reconcileSeq) {
+      ui.reconcile.data = null; // backend missing or workspace without git: render nothing
+      reconcileLast.json = ''; // so the next successful fetch re-renders even with the same payload
+    }
+  }
+  if (ui.view === 'kanban' || ui.view === 'mission') renderView();
+}
+
+async function applyReconcileSelected() {
+  const ids = [...ui.reconcile.selected];
+  if (!ids.length || ui.reconcile.busy) return;
+  ui.reconcile.busy = true;
+  try {
+    const res = await api.applyReconcile(ids);
+    closeModal();
+    ui.reconcile.undo = { token: res?.undoToken || null, applied: (res?.applied || []).length, skipped: (res?.skipped || []).length };
+    showToast('Quadro reconciliado', `${ui.reconcile.undo.applied} card(s) atualizado(s).`, { type: 'success' });
+  } catch (err) {
+    showToast('Não foi possível reconciliar', err.message, { type: 'error', persistent: true });
+  } finally {
+    ui.reconcile.busy = false;
+    await fetchState({ silent: true });
+    await loadReconcile({ force: true });
+  }
+}
+
+async function undoReconcile() {
+  const token = ui.reconcile.undo?.token;
+  if (!token || ui.reconcile.busy) return;
+  ui.reconcile.busy = true;
+  try {
+    const res = await api.undoReconcile(token);
+    ui.reconcile.undo = null;
+    showToast('Reconciliação desfeita', `${(res?.restored || []).length || res?.restored || 0} card(s) restaurado(s).`, { type: 'info' });
+  } catch (err) {
+    showToast('Não foi possível desfazer', err.message, { type: 'error', persistent: true });
+  } finally {
+    ui.reconcile.busy = false;
+    ui.reconcile.known = new Set();
+    await fetchState({ silent: true });
+    await loadReconcile({ force: true });
   }
 }
 
@@ -901,11 +1087,13 @@ function navigate(view) {
   if (view === 'github' && !ui.github.loaded) {
     loadGithubIssues();
   }
-  if (view === 'calendar' && !ui.calendar.loaded) {
-    loadCalendar();
+  if ((view === 'calendar' || view === 'schedule') && !ui.calendar.loaded) {
+    loadCalendar({ silent: view === 'schedule' });
   }
-  if (view === 'workspaces' && ((state.workspaces || []).length === 0 || !state.workspacesDir)) {
-    loadWorkspaces();
+  if (view === 'workspaces') {
+    if ((state.workspaces || []).length === 0 || !state.workspacesDir) loadWorkspaces();
+    const startPath = ui.nav.view.data?.path || parentOfPath(state.workspace?.path);
+    navBrowse('view', startPath, { fallbackToRoot: true });
   }
   renderView();
 }
@@ -1170,6 +1358,7 @@ sse.on('workspace:changed', () => {
   ui.calendar.loaded = false;
   scheduleRefresh();
   loadWorkspaces({ silent: true });
+  navRefreshAll();
   loadGithubIssues();
   loadCalendar({ silent: true });
 });
@@ -1492,7 +1681,73 @@ document.addEventListener('click', async (e) => {
       case 'open-github-drawer':
         openGithubDrawer();
         break;
+      case 'nt-add-ac': {
+        const list = document.getElementById('nt-ac-list');
+        if (list) {
+          list.insertAdjacentHTML('beforeend', renderNtAcRow(''));
+          list.lastElementChild.querySelector('input')?.focus();
+          refreshIssuePreview();
+        }
+        break;
+      }
+      case 'nt-del-ac': {
+        const row = actionEl.closest('.nt-ac-row');
+        const list = document.getElementById('nt-ac-list');
+        if (row && list) {
+          if (list.children.length > 1) row.remove();
+          else row.querySelector('input').value = '';
+          refreshIssuePreview();
+        }
+        break;
+      }
+      case 'nt-review-publish': {
+        const form = document.getElementById('form-new-task');
+        if (!form) break;
+        const model = readIssueModel(form);
+        if (!model.title) {
+          showToast('Título obrigatório', 'Informe um título para revisar a publicação.', { type: 'warn' });
+          break;
+        }
+        ui.ntDraft = model;
+        openModal(renderPublishConfirm(model));
+        break;
+      }
+      case 'nt-back-edit':
+        reopenNewTaskModal(ui.ntDraft);
+        break;
+      case 'task-tab':
+        ui.taskTab = actionEl.getAttribute('data-tab') || 'criteria';
+        renderOpenDrawers();
+        break;
+      case 'open-reconcile':
+        openModal(renderReconcileModal(state, ui));
+        break;
+      case 'reconcile-toggle': {
+        const tid = actionEl.getAttribute('data-task-id');
+        if (actionEl.checked) ui.reconcile.selected.add(tid);
+        else ui.reconcile.selected.delete(tid);
+        const btn = document.getElementById('recon-apply-btn');
+        if (btn) {
+          btn.textContent = `Reconciliar selecionados (${ui.reconcile.selected.size})`;
+          btn.disabled = ui.reconcile.selected.size === 0;
+        }
+        break;
+      }
+      case 'reconcile-apply':
+        await applyReconcileSelected();
+        break;
+      case 'reconcile-undo':
+        await undoReconcile();
+        break;
+      case 'reconcile-dismiss-undo':
+        ui.reconcile.undo = null;
+        renderView();
+        break;
+      case 'open-preview':
+        openModal(renderPreviewModal(state, actionEl.getAttribute('data-tab')));
+        break;
       case 'open-task':
+        if (!el.modalBackdrop.hidden) closeModal();
         openTaskDrawer(actionEl.getAttribute('data-task-id'));
         break;
       case 'open-agent-drawer':
@@ -1511,7 +1766,7 @@ document.addEventListener('click', async (e) => {
       }
       case 'set-kanban-mode':
         ui.kanbanMode = actionEl.getAttribute('data-mode');
-        savePref('harness-hub-kanban-mode', ui.kanbanMode);
+        savePref('harness-hub-kanban-mode-v2', ui.kanbanMode);
         renderView();
         break;
       case 'set-quick-filter':
@@ -1523,6 +1778,7 @@ document.addEventListener('click', async (e) => {
         renderView();
         break;
       case 'goto-kanban-filter':
+        if (!el.modalBackdrop.hidden) closeModal();
         ui.kanbanFilters.quick = actionEl.getAttribute('data-filter') || 'all';
         navigate('kanban');
         break;
@@ -1818,9 +2074,38 @@ document.addEventListener('click', async (e) => {
         else openWsDropdown();
         break;
       case 'goto-workspaces-view':
+        // Carry the level the user was browsing into the Projetos view.
+        if (ui.nav.dd.data) ui.nav.view.data = ui.nav.dd.data;
         closeWsDropdown();
         navigate('workspaces');
         break;
+      case 'nav-up':
+      case 'nav-goto':
+      case 'nav-enter':
+      case 'nav-open':
+      case 'nav-reload':
+      case 'nav-clear-filter': {
+        const key = actionEl.getAttribute('data-nav-store') === 'view' ? 'view' : 'dd';
+        const store = ui.nav[key];
+        const target = actionEl.getAttribute('data-path');
+        if (action === 'nav-up') {
+          if (store.data?.parent) await navBrowse(key, store.data.parent);
+        } else if (action === 'nav-goto' || action === 'nav-enter') {
+          if (target) await navBrowse(key, target);
+        } else if (action === 'nav-open') {
+          await navOpenProject(target);
+        } else if (action === 'nav-reload') {
+          await navBrowse(key, store.data?.path || parentOfPath(state.workspace?.path), { fallbackToRoot: true });
+        } else {
+          store.query = '';
+          renderNav(key);
+        }
+        if (action !== 'nav-open' && action !== 'nav-reload') {
+          const focusSel = key === 'dd' ? '#ws-switcher-search' : '#fnav-view-filter';
+          document.querySelector(focusSel)?.focus({ preventScroll: true });
+        }
+        break;
+      }
       case 'open-new-workspace':
         closeWsDropdown();
         if (!ui.disconnected) openModal(renderNewWorkspaceModal(state));
@@ -2079,22 +2364,36 @@ document.addEventListener('input', (e) => {
     renderView();
     return;
   }
+  if (e.target.closest?.('#form-new-task')) {
+    const form = e.target.closest('#form-new-task');
+    if (e.target.name === 'type') {
+      // Switching the type re-renders the sections from the template; shared values are carried over.
+      const carried = readIssueModel(form);
+      const next = readIssueModel(form);
+      reopenNewTaskModal({ ...next, type: e.target.value, title: carried.title, meta: { ...carried.meta, ...ISSUE_DEFAULTS_FOR(e.target.value) }, values: carried.values });
+      return;
+    }
+    if (e.target.name === 'risk' && e.target.checked) {
+      const none = e.target.value === 'none';
+      form.querySelectorAll('input[name="risk"]').forEach((c) => {
+        if (c !== e.target && (none || c.value === 'none')) c.checked = false;
+      });
+    }
+    refreshIssuePreview();
+    return;
+  }
   if (e.target.id === 'ws-switcher-search') {
     ui.wsDropdownQuery = e.target.value;
+    ui.nav.dd.query = e.target.value;
     if (el.wsSwitcherList) {
-      el.wsSwitcherList.innerHTML = renderWorkspaceDropdownList(state, ui);
+      el.wsSwitcherList.innerHTML = renderFnavDropdownList(state, ui);
     }
     return;
   }
-  if (e.target.hasAttribute('data-ws-search')) {
-    ui.workspacesSearch = e.target.value;
-    const host = document.getElementById('ws-cards-host');
-    if (host) {
-      const temp = document.createElement('div');
-      temp.innerHTML = renderWorkspacesView(state, ui);
-      const nextHost = temp.querySelector('#ws-cards-host');
-      if (nextHost) host.replaceWith(nextHost);
-    }
+  if (e.target.hasAttribute('data-fnav-filter')) {
+    ui.nav.view.query = e.target.value;
+    const host = document.getElementById('fnav-view-body');
+    if (host) host.innerHTML = renderFnavGrid(state, ui);
     return;
   }
   if (e.target.hasAttribute('data-ws-new-name')) {
@@ -2153,42 +2452,21 @@ document.addEventListener('submit', async (e) => {
 
   if (e.target.id === 'form-new-task') {
     e.preventDefault();
-    const fd = new FormData(e.target);
-    const title = String(fd.get('title') || '').trim();
-    const acLines = String(fd.get('acceptanceCriteria') || '')
-      .split('\n')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const tier = String(fd.get('tier') || 'T2');
-    if (!title) {
+    const model = readIssueModel(e.target);
+    if (!model.title) {
       showToast('Título obrigatório', 'Informe um título para a tarefa.', { type: 'warn' });
       return;
     }
-    if (tier !== 'Prototype' && acLines.length === 0) {
-      showToast('Critério de aceite obrigatório', 'Adicione ao menos 1 critério de aceite para tarefas T2/T3/Hotfix.', { type: 'warn' });
+    if ((model.values.acceptance || []).length === 0) {
+      showToast('Critério de aceite obrigatório', 'Adicione ao menos 1 critério de aceite.', { type: 'warn' });
       return;
     }
+    const dor = computeDoR(model, (state.tasks || []).map((t) => t.id));
     try {
-      await api.createTask({
-        title,
-        boardLane: String(fd.get('boardLane') || 'planned'),
-        quickCreate: false,
-        priority: String(fd.get('priority') || 'P2'),
-        tier,
-        type: String(fd.get('type') || 'Feature'),
-        environment: String(fd.get('environment') || 'work'),
-        labels: String(fd.get('labels') || '')
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean),
-        assignee: String(fd.get('assignee') || '') || null,
-        aiEngine: String(fd.get('aiEngine') || 'mock'),
-        problem: String(fd.get('problem') || '').trim() || `Resolver: ${title}`,
-        acceptanceCriteria: acLines.length > 0 ? acLines : [`Entrega verificável para ${title}`],
-        proof: String(fd.get('proof') || '').trim() || 'node scripts/validate-harness.mjs',
-      });
+      await api.createTask(toCreatePayload(model));
       closeModal();
-      showToast('Tarefa criada', title, { type: 'success' });
+      const missing = dor.total - dor.done;
+      showToast('Tarefa criada', missing > 0 ? `${model.title} · faltam ${missing} ${missing === 1 ? 'item' : 'itens'} para ficar pronta` : model.title, { type: 'success' });
       await fetchState({ silent: true });
     } catch (err) {
       showToast('Erro ao criar tarefa', err.message, { type: 'error', persistent: true });
@@ -2461,7 +2739,7 @@ document.addEventListener('keydown', (e) => {
 
   if (e.key === 'Escape') {
     if (ui.wsDropdownOpen) {
-      closeWsDropdown();
+      closeWsDropdown({ restoreFocus: true });
     } else if (!el.contextMenu.hidden) {
       closeContextMenu();
     } else if (!el.modalBackdrop.hidden) {
@@ -2533,6 +2811,32 @@ setInterval(() => {
     if (iso) node.textContent = formatElapsed(iso);
   });
 }, 1000);
+
+// Folder navigator: arrow keys move between rows (search box <-> list), Backspace on an empty filter goes up.
+document.addEventListener('keydown', (e) => {
+  const inDropdown = ui.wsDropdownOpen && e.target.closest?.('#ws-switcher-dropdown');
+  const inView = e.target.closest?.('.fnav-view');
+  if (!inDropdown && !inView) return;
+  const scope = inDropdown ? document.getElementById('ws-switcher-dropdown') : document.querySelector('.fnav-view');
+  const key = inDropdown ? 'dd' : 'view';
+  if (e.key === 'Backspace' && e.target.matches('input[type="search"]') && !e.target.value && ui.nav[key].data?.parent) {
+    e.preventDefault();
+    navBrowse(key, ui.nav[key].data.parent);
+    return;
+  }
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const rows = [...scope.querySelectorAll('.fnav-row:not(:disabled), .fnav-card:not(:disabled), .fnav-enter')];
+  if (!rows.length) return;
+  const idx = rows.indexOf(document.activeElement);
+  if (idx === -1 && e.key === 'ArrowUp') return;
+  e.preventDefault();
+  const next = e.key === 'ArrowDown' ? Math.min(rows.length - 1, idx + 1) : idx - 1;
+  if (next < 0) {
+    scope.querySelector('input[type="search"]')?.focus();
+  } else {
+    rows[next].focus();
+  }
+});
 
 /* ==========================================================================
    Bootstrap

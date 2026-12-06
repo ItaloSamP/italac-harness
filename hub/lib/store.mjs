@@ -412,7 +412,7 @@ function replaceStatusLine(rawText, newStatusValue) {
   const normalized = rawText.replace(/\r\n/g, '\n');
   let updated;
   if (/^## Status:\s*.*$/m.test(normalized)) {
-    updated = normalized.replace(/^## Status:\s*.*$/m, `## Status: ${newStatusValue}`);
+    updated = normalized.replace(/^## Status:\s*.*$/m, () => `## Status: ${newStatusValue}`);
   } else {
     updated = normalized.replace(/^(# .*\n)/, `$1\n## Status: ${newStatusValue}\n`);
   }
@@ -434,7 +434,8 @@ function replaceSectionBody(rawText, heading, newBody) {
     const existingBody = match[2];
     const leadingComments = (existingBody.match(/^(?:\s*<!--[\s\S]*?-->\s*\n)*/) || [''])[0];
     const replacement = `${match[1]}${leadingComments}${cleanBody ? `${cleanBody}\n\n` : '\n'}`;
-    updated = normalized.replace(re, replacement);
+    // function replacer: user text may contain `$&`, `$1`, `$$` (String.replace patterns)
+    updated = normalized.replace(re, () => replacement);
   } else {
     const sepNewline = normalized.endsWith('\n') ? '\n' : '\n\n';
     updated = `${normalized}${sepNewline}## ${heading}\n${cleanBody}\n`;
@@ -474,7 +475,7 @@ function updateAcLineInMarkdown(rawText, acIndex, { done, evidence, text }) {
     throw new StoreError('AC_NOT_FOUND', `Critério de aceite #${acIndex} não encontrado`, 404);
   }
 
-  const updated = normalized.replace(re, `${match[1]}${lines.join('\n')}`);
+  const updated = normalized.replace(re, () => `${match[1]}${lines.join('\n')}`);
   return eol === '\r\n' ? updated.replace(/\n/g, '\r\n') : updated;
 }
 
@@ -490,7 +491,7 @@ function appendLogLine(rawText, entry) {
   if (match) {
     const body = match[2].replace(/\s+$/, '');
     const nextBody = body ? `${body}\n- ${entry}\n` : `- ${entry}\n`;
-    updated = normalized.replace(re, `${match[1]}${nextBody}`);
+    updated = normalized.replace(re, () => `${match[1]}${nextBody}`);
   } else {
     const tail = normalized.endsWith('\n') ? '\n' : '\n\n';
     updated = `${normalized}${tail}## Log\n- ${entry}\n`;

@@ -29,8 +29,8 @@
             </svg>
           </span>
           <div class="brand-text">
-            <span class="brand-name">italac-harness</span>
-            <span class="brand-host mono">127.0.0.1</span>
+            <span class="brand-name">Harness Hub</span>
+            <span class="brand-host mono" id="brand-host">127.0.0.1</span>
           </div>
         </div>
         <button type="button" class="btn btn-ghost btn-icon sidebar-collapse-btn" id="btn-sidebar-collapse" aria-label="Recolher barra lateral" title="Recolher barra lateral">
@@ -47,16 +47,13 @@
           class="ws-switcher-btn"
           id="ws-switcher-btn"
           data-action="toggle-ws-dropdown"
-          aria-haspopup="listbox"
+          aria-haspopup="dialog"
           aria-expanded="false"
-          title="Trocar projeto / ambiente ativo"
+          aria-controls="ws-switcher-dropdown"
+          title="Navegar pelas pastas e trocar o projeto ativo"
         >
-          <span class="ws-switcher-icon" aria-hidden="true">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
-            </svg>
-          </span>
           <span class="ws-switcher-info">
+            <span class="ws-switcher-eyebrow">Projeto ativo</span>
             <span class="ws-switcher-name" id="ws-switcher-name">workflow</span>
             <span class="ws-switcher-branch mono" id="ws-switcher-branch">main</span>
           </span>
@@ -67,7 +64,8 @@
           </span>
         </button>
 
-        <div class="ws-dropdown" id="ws-switcher-dropdown" role="dialog" aria-label="Selecionar projeto" hidden>
+        <div class="ws-dropdown" id="ws-switcher-dropdown" role="dialog" aria-label="Navegador de pastas: selecionar projeto" hidden>
+          <div class="fnav-pathbar" id="ws-switcher-path"></div>
           <div class="ws-dropdown-search-wrap">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="11" cy="11" r="8"></circle>
@@ -77,27 +75,25 @@
               type="search"
               class="ws-dropdown-search"
               id="ws-switcher-search"
-              placeholder="Filtrar projetos…"
+              placeholder="Filtrar nesta pasta…"
               autocomplete="off"
-              aria-label="Filtrar projetos"
+              aria-label="Filtrar nesta pasta"
             />
           </div>
-          <div class="ws-dropdown-list" id="ws-switcher-list" role="listbox" aria-label="Projetos disponíveis"></div>
+          <div class="ws-dropdown-list" id="ws-switcher-list" aria-label="Pastas e projetos" aria-live="polite"></div>
           <div class="ws-dropdown-footer">
+            <button type="button" class="ws-dropdown-all-btn" data-action="goto-workspaces-view">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+              </svg>
+              <span>Abrir em Projetos</span>
+            </button>
             <button type="button" class="ws-dropdown-new-btn" data-action="open-new-workspace" data-write-control="true">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <line x1="12" y1="5" x2="12" y2="19"></line>
                 <line x1="5" y1="12" x2="19" y2="12"></line>
               </svg>
               <span>Novo projeto</span>
-            </button>
-            <button type="button" class="ws-dropdown-all-btn" data-action="goto-workspaces-view">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
-                <polyline points="2 17 12 22 22 17"></polyline>
-                <polyline points="2 12 12 17 22 12"></polyline>
-              </svg>
-              <span>Ver todos os projetos…</span>
             </button>
           </div>
         </div>
@@ -112,7 +108,7 @@
               <line x1="12" y1="12" x2="18.36" y2="5.64"></line>
             </svg>
           </span>
-          <span class="nav-label">Mission Control</span>
+          <span class="nav-label">Visão geral</span>
         </button>
 
         <button type="button" class="nav-item" data-nav="kanban">
@@ -123,7 +119,7 @@
               <line x1="15" y1="3" x2="15" y2="21"></line>
             </svg>
           </span>
-          <span class="nav-label">Kanban &amp; Backlog</span>
+          <span class="nav-label">Quadro</span>
           <span class="nav-badge mono" id="nav-badge-kanban">0</span>
         </button>
 
@@ -148,7 +144,7 @@
               <path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"></path>
             </svg>
           </span>
-          <span class="nav-label">Fila de Demanda</span>
+          <span class="nav-label">Fila de demanda</span>
           <span class="nav-badge mono" id="nav-badge-queue">0</span>
         </button>
 
@@ -161,7 +157,7 @@
               <line x1="3" y1="10" x2="21" y2="10"></line>
             </svg>
           </span>
-          <span class="nav-label">Agenda Semanal</span>
+          <span class="nav-label">Agenda</span>
           <span class="nav-badge mono" id="nav-badge-schedule">0</span>
         </button>
 
@@ -174,7 +170,7 @@
               <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
             </svg>
           </span>
-          <span class="nav-label">Agentes &amp; Incidentes</span>
+          <span class="nav-label">Agentes</span>
           <span class="nav-badge mono" id="nav-badge-agents">0</span>
         </button>
 
@@ -263,7 +259,7 @@
             </svg>
           </button>
           <div class="topbar-title-group">
-            <h1 class="topbar-title" id="topbar-title">Mission Control</h1>
+            <h1 class="topbar-title" id="topbar-title">Visão geral</h1>
             <button type="button" class="topbar-repo mono" id="topbar-repo" data-action="goto-workspaces-view" title="Ver e trocar projeto ativo">workflow</button>
           </div>
         </div>

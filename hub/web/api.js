@@ -179,6 +179,27 @@ export const api = {
     return request('/api/workspaces', { method: 'POST', body: payload });
   },
 
+  getReconcile() {
+    return request('/api/reconcile');
+  },
+
+  applyReconcile(taskIds) {
+    return request('/api/reconcile/apply', { method: 'POST', body: { taskIds, actor: 'hub-ui' } });
+  },
+
+  undoReconcile(undoToken) {
+    return request('/api/reconcile/undo', { method: 'POST', body: { undoToken } });
+  },
+
+  browseFolders(path) {
+    const q = path ? `?path=${encodeURIComponent(path)}` : '';
+    return request(`/api/workspaces/browse${q}`);
+  },
+
+  openWorkspace(path) {
+    return request('/api/workspaces/open', { method: 'POST', body: { path } });
+  },
+
   selectWorkspace(id) {
     return request('/api/workspaces/select', { method: 'POST', body: { id } });
   },

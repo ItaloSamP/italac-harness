@@ -284,6 +284,25 @@ describe('hub/lib/workspaces.mjs — Unit Tests', () => {
     assert.equal(siblingMeta.hasHarness, false);
   });
 
+  it('pinned roots outside workspacesDir are listed and selectable (way back to the harness repo)', () => {
+    const home = join(fx.outer, 'italac-harness');
+    mkdirSync(home, { recursive: true });
+    const mgr = createWorkspaceManager({
+      primaryRootDir: fx.wsSibling,
+      workspacesDir: fx.workspacesDir,
+      pinnedRoots: [home],
+    });
+
+    const pinned = mgr.listWorkspaces().workspaces.find((w) => w.id === 'italac-harness');
+    assert.ok(pinned, 'pinned root must be listed');
+    assert.equal(pinned.isPinned, true);
+    assert.equal(pinned.path, home);
+
+    const { workspace } = mgr.selectWorkspace('italac-harness');
+    assert.equal(workspace.id, 'italac-harness');
+    assert.equal(mgr.listWorkspaces().activeId, 'italac-harness');
+  });
+
   it('selectWorkspace enforces strict security and caches isolated contexts per workspace', () => {
     const mgr = createWorkspaceManager({
       primaryRootDir: fx.wsPrimary,
@@ -723,5 +742,187 @@ describe('Multi-Workspace HTTP + SSE API & Isolation', () => {
       assert.equal(resBad.status, 400, `expected 400 for "${badName}"`);
       assert.equal(resBad.json.error, 'INVALID_WORKSPACE_NAME');
     }
+  });
+});
+
+describe('Folder browser: navigate up to home root and open any project', () => {
+  let fx;
+  let home;
+  let group;
+  let mgr;
+
+  function mk(dir, { git = false, harness = false } = {}) {
+    mkdirSync(dir, { recursive: true });
+    if (git) {
+      mkdirSync(join(dir, '.git'), { recursive: true });
+      writeFileSync(join(dir, '.git', 'HEAD'), 'ref: refs/heads/main\n', 'utf8');
+    }
+    if (harness) mkdirSync(join(dir, '.specs', 'tasks'), { recursive: true });
+  }
+
+  before(() => {
+    fx = setupWorkspaceFixture();
+    // home root = outer; workspacesDir (outer/projects) is a "group" below it; primary inside.
+    home = fx.outer;
+    group = join(home, 'EDA-like');
+    mk(join(group, 'lab1'), { git: true });
+    mk(join(group, 'lab2'), { git: true });
+    mk(join(group, 'notes'));
+    mk(join(home, 'solo-proj'), { git: true, harness: true });
+    mk(join(home, 'node_modules', 'x'));
+    // same basename as a project in workspacesDir -> collision on open
+    mk(join(group, 'notes-plain'), { git: true });
+    mgr = createWorkspaceManager({
+      primaryRootDir: fx.wsPrimary,
+      workspacesDir: fx.workspacesDir,
+      homeRootDir: home,
+    });
+  });
+
+  after(() => {
+    mgr.stopAll();
+    rmSync(fx.outer, { recursive: true, force: true });
+  });
+
+  it('browse at home root has parent null and sorts harness project, groups, then the rest', () => {
+    const r = mgr.browse();
+    assert.equal(r.parent, null);
+    assert.equal(r.path, home);
+    assert.equal(r.breadcrumb.length, 1);
+    const names = r.entries.map((e) => e.name);
+    assert.equal(names[0], 'solo-proj');
+    assert.ok(!names.includes('node_modules'));
+    assert.ok(names.includes('secret-outside'));
+    const g = r.entries.find((e) => e.name === 'EDA-like');
+    assert.equal(g.childProjectCount, 3);
+    assert.equal(g.isProject, false);
+    assert.ok(names.indexOf('EDA-like') < names.indexOf('secret-outside'));
+  });
+
+  it('browse a group reports projects, and parent goes back up to the root', () => {
+    const r = mgr.browse(group);
+    assert.equal(r.parent, home);
+    assert.deepEqual(r.breadcrumb.map((b) => b.name).slice(-1), ['EDA-like']);
+    const lab = r.entries.find((e) => e.name === 'lab1');
+    assert.equal(lab.isGit, true);
+    assert.equal(lab.gitBranch, 'main');
+    assert.equal(lab.isProject, true);
+    const up = mgr.browse(r.parent);
+    assert.equal(up.parent, null);
+  });
+
+  it('rejects ".." and absolute paths outside the root with 403 PATH_TRAVERSAL', () => {
+    for (const bad of ['..', join(home, '..'), join(group, '..', '..'), fx.outer + '-evil', process.platform === 'win32' ? '\\\\server\\share' : '//etc']) {
+      assert.throws(
+        () => mgr.browse(bad),
+        (e) => e.statusCode === 403 && e.code === 'PATH_TRAVERSAL',
+        `browse(${bad})`,
+      );
+    }
+    assert.throws(() => mgr.openPath(join(home, '..')), (e) => e.statusCode === 403);
+    assert.throws(() => mgr.setBase(join(home, '..')), (e) => e.statusCode === 403);
+  });
+
+  it('missing path is 404 and a file is 400', () => {
+    assert.throws(() => mgr.browse(join(home, 'nope')), (e) => e.statusCode === 404);
+    assert.throws(() => mgr.browse(join(fx.workspacesDir, 'README.txt')), (e) => e.statusCode === 400);
+  });
+
+  it('junction/symlink escaping the root is excluded from listings and 403 when browsed', () => {
+    const link = join(home, 'evil-link');
+    const target = mkdtempSync(join(tmpdir(), 'harness-ws-escape-'));
+    try {
+      symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir');
+      assert.ok(!mgr.browse().entries.some((e) => e.name === 'evil-link'));
+      assert.throws(() => mgr.browse(link), (e) => e.statusCode === 403);
+      assert.throws(() => mgr.openPath(link), (e) => e.statusCode === 403);
+    } finally {
+      rmSync(link, { force: true, recursive: true });
+      rmSync(target, { recursive: true, force: true });
+    }
+  });
+
+  it('openPath selects a project outside workspacesDir and isolates its store', () => {
+    const { workspace, context } = mgr.openPath(join(home, 'solo-proj'));
+    assert.equal(workspace.id, 'solo-proj');
+    assert.equal(mgr.activeId, 'solo-proj');
+    assert.equal(context.path, join(home, 'solo-proj'));
+    assert.ok(mgr.listWorkspaces().workspaces.some((w) => w.id === 'solo-proj'));
+    assert.equal(mgr.getActiveContext().path, join(home, 'solo-proj'));
+    assert.notEqual(mgr.getActiveContext().store, mgr.selectWorkspace('workflow').context.store);
+  });
+
+  it('openPath gives a distinct id on name collision', () => {
+    const { workspace } = mgr.openPath(join(group, 'notes-plain'));
+    assert.equal(workspace.id, 'notes-plain~EDA-like');
+    assert.equal(workspace.path, join(group, 'notes-plain'));
+    assert.equal(mgr.openPath(join(group, 'notes-plain')).workspace.id, 'notes-plain~EDA-like');
+  });
+
+  it('setBase changes the listed level and keeps the active workspace reachable', () => {
+    mgr.openPath(join(group, 'lab1'));
+    const list = mgr.setBase(group);
+    assert.equal(list.workspacesDir, group);
+    assert.equal(mgr.workspacesDir, group);
+    const ids = list.workspaces.map((w) => w.id);
+    assert.ok(ids.includes('lab1') && ids.includes('lab2'));
+    assert.equal(list.activeId, 'lab1');
+    assert.equal(mgr.selectWorkspace('lab2').workspace.path, join(group, 'lab2'));
+    assert.throws(() => mgr.selectWorkspace('evil-escape'), (e) => e.statusCode === 404 || e.statusCode === 403);
+  });
+});
+
+describe('Folder browser HTTP routes', () => {
+  let fx;
+  let hub;
+  let port;
+  before(async () => {
+    fx = setupWorkspaceFixture();
+    mkdirSync(join(fx.outer, 'other', '.git'), { recursive: true });
+    writeFileSync(join(fx.outer, 'other', '.git', 'HEAD'), 'ref: refs/heads/dev\n', 'utf8');
+    hub = createServer({
+      rootDir: fx.wsPrimary,
+      workspacesDir: fx.workspacesDir,
+      homeRootDir: fx.outer,
+      webDir: fx.webDir,
+      port: 0,
+      skipCliCheck: true,
+      heartbeatMs: 60_000,
+    });
+    port = (await hub.start()).port;
+  });
+  after(async () => {
+    await hub.stop();
+    rmSync(fx.outer, { recursive: true, force: true });
+  });
+
+  it('GET browse, POST base, POST open and traversal errors leak no paths or stacks', async () => {
+    const root = await apiRequest(port, 'GET', '/api/workspaces/browse');
+    assert.equal(root.status, 200);
+    assert.equal(root.json.parent, null);
+    assert.ok(root.json.entries.some((e) => e.name === 'other' && e.isGit));
+
+    const q = encodeURIComponent(fx.workspacesDir);
+    const sub = await apiRequest(port, 'GET', `/api/workspaces/browse?path=${q}`);
+    assert.equal(sub.json.parent, fx.outer);
+
+    const bad = await apiRequest(port, 'GET', `/api/workspaces/browse?path=${encodeURIComponent(join(fx.outer, '..'))}`);
+    assert.equal(bad.status, 403);
+    assert.equal(bad.json.error, 'PATH_TRAVERSAL');
+    assert.ok(!/\bat .*\.mjs/.test(bad.text));
+    assert.ok(!bad.text.includes(fx.outer));
+
+    const base = await apiRequest(port, 'POST', '/api/workspaces/base', { path: fx.outer });
+    assert.equal(base.status, 200);
+    assert.equal(base.json.workspacesDir, fx.outer);
+    assert.ok(base.json.workspaces.some((w) => w.id === 'other'));
+
+    const opened = await apiRequest(port, 'POST', '/api/workspaces/open', { path: join(fx.outer, 'other') });
+    assert.equal(opened.status, 200);
+    assert.equal(opened.json.activeWorkspace.id, 'other');
+    assert.equal(opened.json.state.workspace.id, 'other');
+
+    const evil = await apiRequest(port, 'POST', '/api/workspaces/open', { path: join(fx.outer, '..') });
+    assert.equal(evil.status, 403);
   });
 });

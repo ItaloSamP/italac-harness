@@ -19,6 +19,7 @@ import {
   toggleMcpServer,
   togglePack,
 } from './lib/mcp.mjs';
+import { applyReconciliation, detectDivergence, undoReconciliation } from './lib/reconcile.mjs';
 import { createSseHub } from './lib/sse.mjs';
 import { READ_ONLY_AGENTS, TYPES } from './lib/state-machine.mjs';
 import { StoreError, validateTaskId } from './lib/store.mjs';
@@ -196,6 +197,7 @@ function hasTraversalAttempt(rawUrlPath, decodedPath) {
  * @param {{
  *   rootDir?: string,
  *   workspacesDir?: string,
+ *   homeRootDir?: string,
  *   port?: number,
  *   host?: string,
  *   webDir?: string,
@@ -244,6 +246,11 @@ export function createServer(options = {}) {
   const workspaceManager = createWorkspaceManager({
     primaryRootDir: rootDir,
     workspacesDir,
+    homeRootDir: options.homeRootDir
+      ? resolve(options.homeRootDir)
+      : dirname(resolve(__dirname, '..')),
+    // The harness repo itself (parent of hub/) must stay reachable when the Hub was started on another project.
+    pinnedRoots: options.pinnedRoots ?? [resolve(__dirname, '..')],
     sse,
     mockStepDelayMs: options.mockStepDelayMs ?? 200,
     onRunUpdate(run, ctx) {
@@ -579,6 +586,41 @@ export function createServer(options = {}) {
         return;
       }
 
+      if (method === 'GET' && pathname === '/api/workspaces/browse') {
+        sendJson(res, 200, {
+          ok: true,
+          ...workspaceManager.browse(parsedUrl.searchParams.get('path') || undefined),
+        });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/workspaces/open') {
+        const body = await readJsonBody(req);
+        const { workspace, context } = workspaceManager.openPath(body.path);
+        attachWatcher(context.store);
+        const state = buildFullState();
+        sse.broadcast('workspace:changed', {
+          id: workspace.id,
+          name: workspace.name,
+          path: workspace.path,
+          workspace,
+        });
+        sse.broadcast('state:changed', {
+          reason: 'workspace_changed',
+          workspaceId: workspace.id,
+        });
+        sendJson(res, 200, { ok: true, activeWorkspace: workspace, state });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/workspaces/base') {
+        const body = await readJsonBody(req);
+        const list = workspaceManager.setBase(body.path);
+        sse.broadcast('state:changed', { reason: 'workspaces_base_changed' });
+        sendJson(res, 200, { ok: true, ...list, state: buildFullState() });
+        return;
+      }
+
       if (method === 'POST' && pathname === '/api/workspaces/select') {
         const body = await readJsonBody(req);
         const { workspace, context } = workspaceManager.selectWorkspace(body.id);
@@ -625,6 +667,36 @@ export function createServer(options = {}) {
               ineligible: queue.ineligible.filter((i) => i.kind === bucket),
             }
           : queue;
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      // ---- Reconcile board with git ----
+      if (method === 'GET' && pathname === '/api/reconcile') {
+        sendJson(res, 200, await detectDivergence(store));
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/reconcile/apply') {
+        const body = await readJsonBody(req);
+        const result = await applyReconciliation(store, body.taskIds, {
+          actor: typeof body.actor === 'string' && body.actor.trim() ? body.actor.trim().slice(0, 60) : 'reconcile',
+        });
+        if (result.applied.length > 0) {
+          sse.broadcast('state:changed', { reason: 'reconciled' });
+        }
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/reconcile/undo') {
+        const body = await readJsonBody(req);
+        const result = undoReconciliation(store, body.undoToken, {
+          actor: typeof body.actor === 'string' && body.actor.trim() ? body.actor.trim().slice(0, 60) : 'reconcile',
+        });
+        if (result.restored.length > 0) {
+          sse.broadcast('state:changed', { reason: 'reconcile_undone' });
+        }
         sendJson(res, 200, { ok: true, ...result });
         return;
       }
