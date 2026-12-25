@@ -17,12 +17,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $src = $PSScriptRoot
-if (-not (Test-Path $Target)) { New-Item -ItemType Directory -Force $Target | Out-Null }
-$dst = (Resolve-Path $Target).Path
+# -LiteralPath and CreateDirectory: a folder name with [ ] is not a pattern.
+$Target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Target)
+[void][System.IO.Directory]::CreateDirectory($Target)
+$dst = (Resolve-Path -LiteralPath $Target).ProviderPath
 if ($dst -eq $src) { throw 'Target is the harness itself.' }
 
 # Fixes made inside the project copy and not yet ported to the harness repository would be overwritten.
-if (-not $Force -and (Test-Path (Join-Path $dst '.specs\harness\incidents.jsonl')) -and (Get-Command node -ErrorAction SilentlyContinue)) {
+if (-not $Force -and (Test-Path -LiteralPath (Join-Path $dst '.specs\harness\incidents.jsonl')) -and (Get-Command node -ErrorAction SilentlyContinue)) {
   & node (Join-Path $src 'scripts\incident.mjs') pending-upstream --root $dst
   if ($LASTEXITCODE -eq 3) {
     Write-Host 'Aborted: the fixes above were made in this project and not ported upstream. Port them, mark each with "node scripts/incident.mjs upstreamed --key <key>", or re-run with -Force.'
@@ -30,31 +32,36 @@ if (-not $Force -and (Test-Path (Join-Path $dst '.specs\harness\incidents.jsonl'
   }
 }
 
+# Optional packs: the ones asked for plus the ones already installed (refreshed on every run).
+# Everything that can be refused is checked before the first copy, so that a refusal never leaves half of an update.
+$packsTo = Join-Path $dst '.claude\packs'
+$packs = @($Pack | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+if (Test-Path -LiteralPath $packsTo) { $packs += Get-ChildItem -LiteralPath $packsTo -Filter '*.json' | ForEach-Object { $_.BaseName } }
+$packs = @($packs | Select-Object -Unique)
+foreach ($p in $packs) {
+  if ($p -notmatch '^[a-z0-9][a-z0-9_-]*$') { throw "Invalid pack name '$p'." }
+  if (-not (Test-Path (Join-Path $src "optional\packs\$p\pack.json"))) { throw "Unknown pack '$p' (no optional/packs/$p/pack.json)." }
+}
+$mcps = @($Mcp | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+if ($mcps.Count -gt 0 -and -not (Get-Command node -ErrorAction SilentlyContinue)) { throw '-Mcp requires node on PATH.' }
+
 # Harness-owned folders: always refreshed. Project-local agents/skills with other names are kept.
 foreach ($dir in 'rules', 'agents', 'skills', 'templates', 'hooks') {
   $to = Join-Path $dst ".claude\$dir"
-  New-Item -ItemType Directory -Force $to | Out-Null
+  [void][System.IO.Directory]::CreateDirectory($to)
   Copy-Item -Path (Join-Path $src ".claude\$dir\*") -Destination $to -Recurse -Force
 }
 
-# Optional packs: the ones asked for plus the ones already installed (refreshed on every run).
-$packsTo = Join-Path $dst '.claude\packs'
-$packs = @($Pack | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
-if (Test-Path $packsTo) { $packs += Get-ChildItem $packsTo -Filter '*.json' | ForEach-Object { $_.BaseName } }
-foreach ($p in ($packs | Select-Object -Unique)) {
-  if ($p -notmatch '^[a-z0-9][a-z0-9_-]*$') { throw "Invalid pack name '$p'." }
+foreach ($p in $packs) {
   $from = Join-Path $src "optional\packs\$p"
-  if (-not (Test-Path (Join-Path $from 'pack.json'))) { throw "Unknown pack '$p' (no optional/packs/$p/pack.json)." }
-  New-Item -ItemType Directory -Force $packsTo | Out-Null
+  [void][System.IO.Directory]::CreateDirectory($packsTo)
   Copy-Item -Path (Join-Path $from 'skills\*') -Destination (Join-Path $dst '.claude\skills') -Recurse -Force
   Copy-Item (Join-Path $from 'pack.json') (Join-Path $packsTo "$p.json") -Force
   Write-Host "pack     $p"
 }
 
 # Optional MCP servers or presets (e.g. -Mcp powerbi-modeling,supabase or -Mcp preset:data)
-$mcps = @($Mcp | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 if ($mcps.Count -gt 0) {
-  if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw '-Mcp requires node on PATH.' }
   foreach ($m in ($mcps | Select-Object -Unique)) {
     if ($m -like 'preset:*') {
       $preset = $m.Substring(7)
@@ -66,7 +73,7 @@ if ($mcps.Count -gt 0) {
   }
 }
 
-New-Item -ItemType Directory -Force (Join-Path $dst 'scripts') | Out-Null
+[void][System.IO.Directory]::CreateDirectory((Join-Path $dst 'scripts'))
 foreach ($s in 'validate-harness.mjs', 'validate-task.mjs', 'incident.mjs', 'task-diff.mjs', 'gate.mjs') { Copy-Item (Join-Path $src "scripts\$s") (Join-Path $dst "scripts\$s") -Force }
 
 # Project-owned files: never overwritten unless -Force.
@@ -76,13 +83,13 @@ $owned = @(
 )
 foreach ($f in $owned) {
   $to = Join-Path $dst $f.To
-  if ($Force -or -not (Test-Path $to)) { Copy-Item (Join-Path $src $f.From) $to -Force }
+  if ($Force -or -not (Test-Path -LiteralPath $to)) { Copy-Item (Join-Path $src $f.From) $to -Force }
   else { Write-Host "kept     $($f.To) (exists; use -Force to overwrite)" }
 }
 
 # CLAUDE.md: constitution part only; the project section starts empty.
 $claudeTo = Join-Path $dst 'CLAUDE.md'
-if ($Force -or -not (Test-Path $claudeTo)) {
+if ($Force -or -not (Test-Path -LiteralPath $claudeTo)) {
   $text = Get-Content (Join-Path $src 'CLAUDE.md') -Raw -Encoding utf8
   $head = ($text -split "(?m)^# Project\s*$")[0]
   $project = @'
@@ -125,13 +132,15 @@ Delivered means:
 else { Write-Host 'kept     CLAUDE.md (exists; rules still load from .claude/rules/)' }
 
 foreach ($dir in '.specs\tasks', '.specs\docs', '.specs\logs') {
-  New-Item -ItemType Directory -Force (Join-Path $dst $dir) | Out-Null
+  [void][System.IO.Directory]::CreateDirectory((Join-Path $dst $dir))
 }
 
 $gi = Join-Path $dst '.gitignore'
 $ignore = '.specs/logs/', 'prototypes/**/node_modules/', '.taste-skill/', '.env', '.env.*', '!.env.example', '.mcp.local.json', 'data/raw/', 'dados/', '*.parquet', '*.pkl', '*.joblib', '*.pbix'
-$current = if (Test-Path $gi) { Get-Content $gi } else { @() }
-foreach ($line in $ignore) { if ($current -notcontains $line) { Add-Content -Path $gi -Value $line -Encoding utf8 } }
+$current = if (Test-Path -LiteralPath $gi) { Get-Content -LiteralPath $gi } else { @() }
+# A last line without a newline would be glued to the first one added.
+if ((Test-Path -LiteralPath $gi) -and ((Get-Content -LiteralPath $gi -Raw) -match '[^\n]\z')) { Add-Content -LiteralPath $gi -Value '' -Encoding utf8 }
+foreach ($line in $ignore) { if ($current -notcontains $line) { Add-Content -LiteralPath $gi -Value $line -Encoding utf8 } }
 
 Write-Host "Harness installed in $dst"
 Write-Host 'Next: open the project in Claude Code and write what you want. Existing code is mapped on the first task, without questions.'

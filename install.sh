@@ -34,28 +34,33 @@ if [[ "$FORCE" != "--force" && -f "$DST/.specs/harness/incidents.jsonl" ]] && co
   fi
 fi
 
+# Optional packs: the ones asked for plus the ones already installed (refreshed on every run).
+# Everything that can be refused is checked before the first copy, so that a refusal never leaves half of an update.
+if [[ -d "$DST/.claude/packs" ]]; then
+  for f in "$DST/.claude/packs/"*.json; do if [[ -e "$f" ]]; then PACKS+=("$(basename "$f" .json)"); fi; done
+fi
+SPLIT_PACKS=()
+if [[ ${#PACKS[@]} -gt 0 ]]; then
+  for raw in "${PACKS[@]}"; do
+    IFS=',' read -ra items <<< "$raw"
+    for p in "${items[@]}"; do
+      [[ -z "$p" ]] && continue
+      [[ "$p" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "Invalid pack name '$p'." >&2; exit 1; }
+      [[ -f "$SRC/optional/packs/$p/pack.json" ]] || { echo "Unknown pack '$p' (no optional/packs/$p/pack.json)." >&2; exit 1; }
+      SPLIT_PACKS+=("$p")
+    done
+  done
+fi
+if [[ ${#MCPS[@]} -gt 0 ]]; then command -v node >/dev/null || { echo "--mcp requires node on PATH." >&2; exit 1; }; fi
+
 # Harness-owned folders: always refreshed. Project-local agents/skills with other names are kept.
 for dir in rules agents skills templates hooks; do
   mkdir -p "$DST/.claude/$dir"
   cp -R "$SRC/.claude/$dir/." "$DST/.claude/$dir/"
 done
 
-# Optional packs: the ones asked for plus the ones already installed (refreshed on every run).
-if [[ -d "$DST/.claude/packs" ]]; then
-  for f in "$DST/.claude/packs/"*.json; do [[ -e "$f" ]] && PACKS+=("$(basename "$f" .json)"); done
-fi
-if [[ ${#PACKS[@]} -gt 0 ]]; then
-  SPLIT_PACKS=()
-  for raw in "${PACKS[@]}"; do
-    IFS=',' read -ra items <<< "$raw"
-    for item in "${items[@]}"; do
-      [[ -n "$item" ]] && SPLIT_PACKS+=("$item")
-    done
-  done
+if [[ ${#SPLIT_PACKS[@]} -gt 0 ]]; then
   while IFS= read -r p; do
-    [[ -z "$p" ]] && continue
-    [[ "$p" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "Invalid pack name '$p'." >&2; exit 1; }
-    [[ -f "$SRC/optional/packs/$p/pack.json" ]] || { echo "Unknown pack '$p' (no optional/packs/$p/pack.json)." >&2; exit 1; }
     mkdir -p "$DST/.claude/packs"
     cp -R "$SRC/optional/packs/$p/skills/." "$DST/.claude/skills/"
     cp "$SRC/optional/packs/$p/pack.json" "$DST/.claude/packs/$p.json"
@@ -65,7 +70,6 @@ fi
 
 # Optional MCP servers or presets (e.g. --mcp powerbi-modeling --mcp preset:data)
 if [[ ${#MCPS[@]} -gt 0 ]]; then
-  command -v node >/dev/null || { echo "--mcp requires node on PATH." >&2; exit 1; }
   for raw in "${MCPS[@]}"; do
     IFS=',' read -ra items <<< "$raw"
     for m in "${items[@]}"; do
@@ -134,8 +138,10 @@ fi
 mkdir -p "$DST/.specs/tasks" "$DST/.specs/docs" "$DST/.specs/logs"
 
 touch "$DST/.gitignore"
+# A last line without a newline would be glued to the first one added.
+[[ -s "$DST/.gitignore" && -n "$(tail -c 1 "$DST/.gitignore")" ]] && echo >> "$DST/.gitignore"
 for line in ".specs/logs/" "prototypes/**/node_modules/" ".taste-skill/" ".env" ".env.*" "!.env.example" ".mcp.local.json" "data/raw/" "dados/" "*.parquet" "*.pkl" "*.joblib" "*.pbix"; do
-  grep -qxF "$line" "$DST/.gitignore" || echo "$line" >> "$DST/.gitignore"
+  tr -d '\r' < "$DST/.gitignore" | grep -xF -- "$line" > /dev/null || echo "$line" >> "$DST/.gitignore"
 done
 
 echo "Harness installed in $DST"
