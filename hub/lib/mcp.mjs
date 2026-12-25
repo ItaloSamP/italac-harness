@@ -18,6 +18,7 @@ import {
 } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { locatorArgs } from './no-cwd-exec.mjs';
 import { StoreError } from './store.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -93,7 +94,7 @@ function checkBinaryAvailable(binary, skipCliCheck = false) {
   const probe = process.platform === 'win32' ? 'where' : 'which';
   let found = false;
   try {
-    execFileSync(probe, [binary], {
+    execFileSync(probe, locatorArgs(binary), {
       stdio: ['ignore', 'ignore', 'ignore'],
       shell: false,
       timeout: 3000,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,8 +27,15 @@ function git(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8' });
 }
 
+let template = null; // copied by each test: cheaper than running git again
 function makeRepo() {
   const dir = tmp('hub-reconcile-');
+  cpSync((template ??= templateRepo()), dir, { recursive: true });
+  return dir;
+}
+
+function templateRepo() {
+  const dir = tmp('hub-reconcile-template-');
   git(dir, ['init', '-q']);
   git(dir, ['config', 'user.name', 'Test']);
   git(dir, ['config', 'user.email', 'test@example.invalid']);
@@ -174,6 +181,7 @@ describe('reconcile: apply and undo', () => {
     const raw = readFileSync(join(store.tasksDir, `${card.id}.md`), 'utf8');
     assert.ok(raw.includes(`reconciliado com git: ${hash.slice(0, 7)}`));
     assert.ok(raw.includes('PLANNING → IN_PROGRESS'));
+    assert.deepEqual(after.files, ['dfs.js'], 'the commit names the files of a card that had none');
   });
 
   it('rejects a malformed or oversized taskIds list', async () => {
@@ -212,6 +220,7 @@ describe('reconcile: apply and undo', () => {
     const back = store.getTask(card.id);
     assert.equal(back.status, 'PLANNING');
     assert.equal(back.acceptanceCriteria[0].evidence, '');
+    assert.ok(back.filesPending, 'the files go back to not known');
     assert.throws(() => undoReconciliation(store, undoToken), { code: 'UNDO_NOT_FOUND' });
     assert.throws(() => undoReconciliation(store, '../../etc'), { code: 'INVALID_UNDO_TOKEN' });
   });

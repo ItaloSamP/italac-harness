@@ -1,0 +1,811 @@
+// Self-tracking: turns facts the hub can observe (git, files on disk, recorded gate exit codes, agent
+// dispatches) into events on the cards, and moves cards at most to IN_REVIEW.
+//   verified = seen by the hub itself · claim = said by an agent
+// Storage is .specs/logs/hub/ (git-ignored: events hold local paths).
+// Zero dependencies — Node.js v24 native ESM.
+
+import { randomBytes } from 'node:crypto';
+import {
+  appendFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { diagnose } from './keeper.mjs';
+import { LOG_FORMAT, gitStatus, matchCommit, parseGitLog, patchIds, runGit } from './reconcile.mjs';
+import { redactSecrets } from './runner.mjs';
+import { scopeMatch } from './scope.mjs';
+import { READ_ONLY_AGENTS } from './state-machine.mjs';
+import { StoreError, TASK_ID_RE, atomicWriteFile } from './store.mjs';
+
+const MAX_EVENTS = 4000;
+const MAX_FILES_SCANNED = 5000;
+const MAX_FILES_PER_EVENT = 40;
+const MAX_WORKTREES = 12;
+const MAX_NEW_COMMITS = 50;
+const MERGE_WINDOW_MS = 10 * 60_000;
+const AGENT_TTL_MS = 6 * 3600_000;
+const MAX_SPOOL_BYTES = 1024 * 1024;
+const MAX_AGENTS = 200;
+const MAX_SEEN = 5000;
+const SEEN_TTL_MS = 24 * 3600_000;
+const MAX_COMMITS_KEPT = 10_000; // two entries for each commit
+const CLOCK_SLACK_MS = 60_000; // git dates have no milliseconds, and clocks drift
+export const DRAFT_LABEL = 'rascunho';
+
+const AGENT_RE = /^@?[a-z0-9][a-z0-9-]{0,60}$/;
+const HANDOFF_STATUSES = new Set(['DONE', 'DONE_WITH_CONCERNS', 'NEEDS_HELP', 'BLOCKED']);
+const ACTIVE = new Set(['IN_PROGRESS', 'IN_REVIEW', 'READY_TO_COMMIT', 'BLOCKED']);
+const REVIEWERS = new Set([...READ_ONLY_AGENTS, '@qa-engineer']);
+const FORWARD = ['PLANNING', 'IN_PROGRESS', 'IN_REVIEW'];
+// The hub's own bookkeeping and the cards themselves are not product work.
+const IGNORED_RE =
+  /^(\.specs\/(tasks|hub|logs|harness)\/|\.specs\/(STATE|ROADMAP)\.md$|\.gstack\/|\.git\/)|(^|\/)node_modules\//;
+
+const samePath = (a, b) => {
+  const n = (p) => resolve(p).replace(/[\\/]+$/, '');
+  return process.platform === 'win32' ? n(a).toLowerCase() === n(b).toLowerCase() : n(a) === n(b);
+};
+const inside = (root, p) => {
+  const rel = relative(resolve(root), resolve(p));
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+};
+
+/** For a linked worktree returns the path of its main checkout; otherwise null. */
+export function mainCheckoutOf(dir) {
+  try {
+    const dotGit = join(dir, '.git');
+    if (!lstatSync(dotGit).isFile()) return null;
+    const m = readFileSync(dotGit, 'utf8').trim().match(/^gitdir:\s*(.+)$/i);
+    const gitDir = m ? resolve(dir, m[1].trim()) : '';
+    const worktrees = dirname(gitDir);
+    return basename(worktrees) === 'worktrees' ? dirname(dirname(worktrees)) : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseWorktrees(out) {
+  return out
+    .split(/\r?\n\r?\n/)
+    .map((block) => {
+      const get = (k) => (block.match(new RegExp(`^${k} (.+)$`, 'm')) || [])[1]?.trim() || null;
+      return {
+        path: get('worktree'),
+        head: get('HEAD'),
+        branch: get('branch')?.replace(/^refs\/heads\//, '') || null,
+        skip: /^(bare|prunable)/m.test(block),
+      };
+    })
+    .filter((w) => w.path && !w.skip)
+    .slice(0, MAX_WORKTREES);
+}
+
+function parseStatus(out) {
+  const files = [];
+  const parts = out.split('\0');
+  for (let i = 0; i < parts.length && files.length < MAX_FILES_SCANNED; i += 1) {
+    if (parts[i].length < 4) continue;
+    const code = parts[i].slice(0, 2);
+    files.push({ code, path: parts[i].slice(3) });
+    if (/[RC]/.test(code)) i += 1; // the next field is the old name
+  }
+  return files;
+}
+
+/** Folders that sum up a list of paths, used as the scope of a draft card. */
+function summarizePaths(paths) {
+  if (paths.length <= 10) return [...paths];
+  const dirs = new Set(
+    paths.map((p) => {
+      const seg = p.split('/');
+      return seg.length === 1 ? p : `${seg.slice(0, Math.min(2, seg.length - 1)).join('/')}/**`;
+    }),
+  );
+  return [...dirs].slice(0, 20);
+}
+
+function isAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === 'EPERM';
+  }
+}
+
+/**
+ * @param {{ store: any, staleAfterMs?: number, now?: () => number, onChange?: (reason: string) => void }} options
+ */
+export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.now, onChange = () => {} }) {
+  const root = store.rootDir;
+  const dir = join(root, '.specs', 'logs', 'hub');
+  const eventsPath = join(dir, 'events.jsonl');
+  const statePath = join(dir, 'tracker-state.json');
+  const lockPath = join(dir, 'tracker.lock');
+  const spoolPath = join(dir, 'agent-spool.jsonl');
+
+  /** @type {Map<string, any>} */
+  let events = new Map();
+  let state = null;
+  let timer = null;
+  let scanning = null;
+  let holdsLock = false;
+  let appended = 0;
+  let mode = 'idle'; // idle | active | passive | unavailable
+  let reason = null;
+  let lastScanAt = null;
+
+  // ---- persistence ----
+  function load() {
+    events = new Map();
+    try {
+      for (const line of readFileSync(eventsPath, 'utf8').split('\n')) {
+        if (!line) continue;
+        try {
+          const e = JSON.parse(line);
+          if (e?.id) events.set(e.id, e); // a later line with the same id replaces the earlier one
+        } catch {
+          // a torn line never hides the others
+        }
+      }
+    } catch {
+      // no events yet
+    }
+    trim();
+    try {
+      state = JSON.parse(readFileSync(statePath, 'utf8'));
+    } catch {
+      state = null;
+    }
+    state = {
+      worktrees: {}, gates: {}, cardWorktree: {}, agents: {}, pending: [], hold: {}, drafts: {}, ignoredPaths: [], keeperOff: [],
+      seen: {}, // "worktree|path" -> when this hub last saw it change
+      claims: [], // finished agents whose files the next scan has to confirm
+      since: now(), // first scan: commits older than this are part of the baseline
+      commits: [], // hashes and patch ids already counted, in any worktree
+      undoneCommits: [], // hashes and patch ids whose effect somebody undid: never counted again
+      ...(state && typeof state === 'object' ? state : {}),
+    };
+  }
+
+  function trim() {
+    while (events.size > MAX_EVENTS) events.delete(events.keys().next().value);
+  }
+
+  function saveState() {
+    mkdirSync(dir, { recursive: true });
+    atomicWriteFile(statePath, JSON.stringify(state));
+  }
+
+  function write(event) {
+    mkdirSync(dir, { recursive: true });
+    events.delete(event.id);
+    events.set(event.id, event);
+    trim();
+    appendFileSync(eventsPath, `${JSON.stringify(event)}\n`, 'utf8');
+    appended += 1;
+    if (appended > MAX_EVENTS) {
+      atomicWriteFile(eventsPath, `${[...events.values()].map((e) => JSON.stringify(e)).join('\n')}\n`);
+      appended = 0;
+    }
+    return event;
+  }
+
+  /**
+   * source: files | git | gate | agent | keeper. `change` = { from, to } when the event moved the card;
+   * `patch` = { before, after } when it edited the card.
+   */
+  function record({ taskId = null, source, type, verified, summary, evidence = {}, change = null, patch = null, note = null, ts = null }) {
+    const at = ts || new Date(now()).toISOString();
+    if (source === 'files' && !change) {
+      const last = [...events.values()].reverse().find((e) => e.taskId === taskId && e.source === 'files');
+      if (last && last.type === type && !last.undoneAt && last.evidence.worktree === evidence.worktree && now() - Date.parse(last.ts) < MERGE_WINDOW_MS) {
+        const files = [...new Set([...(last.evidence.files || []), ...(evidence.files || [])])].slice(0, MAX_FILES_PER_EVENT);
+        const total = Math.max(files.length, last.evidence.total || 0);
+        return write({ ...last, ts: at, summary: describeFiles(total, evidence.branch), evidence: { ...last.evidence, files, total } });
+      }
+    }
+    return write({
+      id: `ev-${now().toString(36)}-${randomBytes(4).toString('hex')}`,
+      ts: at, taskId, source, type, verified: Boolean(verified), summary, evidence, change, patch, note, undoneAt: null,
+    });
+  }
+
+  const describeFiles = (n, branch) => `${n} ${n === 1 ? 'arquivo alterado' : 'arquivos alterados'}${branch ? ` em ${branch}` : ''}`;
+
+  // ---- cards ----
+  const isDraft = (t) => (t.meta?.labels || []).includes(DRAFT_LABEL);
+  const openCards = () =>
+    store.listTasks().filter((t) => !t.meta?.archived && (t.status === 'PLANNING' || ACTIVE.has(t.status)));
+
+  /** Which card does this path belong to? Returns { task } | { candidates } | {}. */
+  function attribute(path, cards) {
+    const hits = cards.map((task) => ({ task, score: scopeMatch(task.files, path) })).filter((h) => h.score >= 0);
+    const real = hits.filter((h) => !isDraft(h.task));
+    const pool = real.length ? real : hits;
+    const active = pool.filter((h) => ACTIVE.has(h.task.status));
+    const chosen = active.length ? active : pool;
+    if (!chosen.length) return {};
+    const top = Math.max(...chosen.map((h) => h.score));
+    const best = chosen.filter((h) => h.score === top);
+    return best.length === 1 ? { task: best[0].task } : { candidates: best.map((h) => h.task.id) };
+  }
+
+  /** Moves a card forward through the store's own state machine, never beyond IN_REVIEW. */
+  function advance(taskId, target, source) {
+    const task = store.getTask(taskId);
+    if (!task || isDraft(task) || task.meta?.archived) return {};
+    const held = state.hold[taskId];
+    if (held) {
+      if (held.status === task.status && held.source === source) return { note: 'Movimento desfeito antes; aguardando você ou outra fonte.' };
+      delete state.hold[taskId];
+    }
+    const from = FORWARD.indexOf(task.status);
+    const to = FORWARD.indexOf(target);
+    if (from < 0 || to <= from) return {};
+    let current = task.status;
+    try {
+      for (let i = from + 1; i <= to; i += 1) {
+        store.moveTask(taskId, { toStatus: FORWARD[i], actor: 'hub', ignoreDependencies: true });
+        current = FORWARD[i];
+      }
+    } catch (err) {
+      const why = err instanceof StoreError ? err.message : 'falha ao mover';
+      return current === task.status
+        ? { note: `Card não movido: ${why}` }
+        : { change: { from: task.status, to: current }, note: `Parou em ${current}: ${why}` };
+    }
+    return { change: { from: task.status, to: current } };
+  }
+
+  // ---- observers ----
+  function signature(wtPath, f) {
+    try {
+      const st = statSync(join(wtPath, f.path));
+      return `${Math.round(st.mtimeMs)}:${st.size}`;
+    } catch {
+      return 'gone';
+    }
+  }
+
+  /** `existed` leaves out cards that are newer than the work. */
+  function recordFiles(paths, wt, unowned, existed = () => true) {
+    const cards = openCards();
+    const byCard = new Map();
+    const ambiguous = new Map();
+    for (const path of paths) {
+      const hit = attribute(path, cards);
+      if (hit.task && !existed(hit.task)) continue;
+      if (hit.task) byCard.set(hit.task.id, [...(byCard.get(hit.task.id) || []), path]);
+      else if (hit.candidates) {
+        const key = hit.candidates.join(' ');
+        ambiguous.set(key, { candidates: hit.candidates, paths: [...(ambiguous.get(key)?.paths || []), path] });
+      } else unowned.push(path);
+    }
+    const evidence = (list) => ({ files: list.slice(0, MAX_FILES_PER_EVENT), total: list.length, worktree: wt.path, branch: wt.branch });
+    for (const [taskId, list] of byCard) {
+      state.cardWorktree[taskId] = wt.path;
+      const moved = advance(taskId, 'IN_PROGRESS', 'files');
+      record({ taskId, source: 'files', type: 'files_changed', verified: true, summary: describeFiles(list.length, wt.branch), evidence: evidence(list), ...moved });
+    }
+    for (const { candidates, paths: list } of ambiguous.values()) {
+      record({
+        source: 'files', type: 'ambiguous', verified: true, summary: describeFiles(list.length, wt.branch),
+        evidence: { ...evidence(list), candidates }, note: `Mais de um card declara estes arquivos: ${candidates.slice(0, 5).join(', ')}. Nenhum foi movido.`,
+      });
+    }
+  }
+
+  const recordCommit = (task, commit, evidence, wt, extra = {}) =>
+    record({ taskId: task.id, source: 'git', type: 'commit', verified: true, summary: `Commit ${commit.short} em ${wt.branch || 'HEAD'}: ${evidence.subject}`, evidence, ts: commit.date || null, ...extra });
+
+  function recordCommits(commits, wt, unowned) {
+    const board = store.readBoard();
+    const byHub = board.activity.filter((a) => a.type === 'task_committed' && a.commit);
+    const movedToCommitted = board.activity.filter((a) => a.type === 'status_changed' && /→ COMMITTED$/.test(a.message));
+    for (const commit of [...commits].reverse()) {
+      const product = commit.files.filter((f) => !IGNORED_RE.test(f));
+      const evidence = { hash: commit.hash, patchId: commit.patchId, subject: redactSecrets(commit.subject), branch: wt.branch, worktree: wt.path, files: product.slice(0, MAX_FILES_PER_EVENT), total: product.length };
+      // A card written by hand has no recorded creation time; its file date changes with every edit, so it is not used.
+      const existed = (t) => commit.authored >= (Date.parse(board.tasks[t.id]?.createdAt) || 0) - CLOCK_SLACK_MS;
+      const names = (t) => existed(t) && matchCommit(t, commit, 0)?.confidence === 'high';
+      const committed = byHub.filter((a) => commit.hash.startsWith(a.commit)).map((a) => store.getTask(a.taskId)).filter(Boolean);
+      let named = committed.length ? committed : openCards().filter(names);
+      if (!named.length) named = store.listTasks().filter((t) => ['COMMITTED', 'SHIPPED'].includes(t.status) && names(t));
+      if (named.length) {
+        for (const task of named) {
+          state.cardWorktree[task.id] = wt.path;
+          // The commit says which files an undetailed card was about.
+          let patch = null;
+          if (task.filesPending && product.length) {
+            const { files } = store.updateTask(task.id, { files: summarizePaths(product) }, { actor: 'hub' });
+            patch = { before: { files: [`TBD: ${task.filesPending}`] }, after: { files } };
+          }
+          const moved = product.length ? advance(task.id, 'IN_REVIEW', 'git') : {};
+          recordCommit(task, commit, evidence, wt, { patch, ...moved });
+        }
+        continue;
+      }
+      const left = [];
+      recordFiles(product, wt, left, existed);
+      // The message names no card, but one that covers these files was committed around the same time and has no commit yet.
+      const hasCommit = (t) => [...events.values()].some((e) => e.taskId === t.id && e.type === 'commit' && e.evidence?.hash !== commit.hash);
+      const near = (a) => Math.abs(Date.parse(a.ts) - commit.ts) < MERGE_WINDOW_MS;
+      const recent = [...new Set(movedToCommitted.filter(near).map((a) => a.taskId))].map((id) => store.getTask(id)).filter((t) => ['COMMITTED', 'SHIPPED'].includes(t?.status) && !hasCommit(t));
+      const covers = (t, f) => scopeMatch(t.files, f) >= 0;
+      for (const t of recent.filter((c) => left.some((f) => covers(c, f)))) recordCommit(t, commit, evidence, wt);
+      unowned.push(...left.filter((f) => !recent.some((t) => covers(t, f))));
+    }
+  }
+
+  function recordGates(wt) {
+    const file = join(wt.path, '.specs', 'logs', 'gate-results.jsonl');
+    if (!existsSync(file)) {
+      state.gates[wt.path] ??= '';
+      return;
+    }
+    const since = state.gates[wt.path];
+    let latest = since || '';
+    for (const line of readFileSync(file, 'utf8').split('\n').slice(-200)) {
+      let r;
+      try {
+        r = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (typeof r?.finishedAt !== 'string' || typeof r.gate !== 'string' || r.finishedAt <= (since || '')) continue;
+      if (r.finishedAt > latest) latest = r.finishedAt;
+      if (since === undefined) continue; // baseline
+      const cards = openCards().filter((t) => ACTIVE.has(t.status) && !isDraft(t) && state.cardWorktree[t.id] && samePath(state.cardWorktree[t.id], wt.path));
+      const base = {
+        source: 'gate', type: 'gate', verified: true, ts: r.finishedAt,
+        summary: `Gate ${r.gate.slice(0, 60)}: ${r.pass ? 'passou' : 'falhou'} (exit ${r.exitCode ?? '?'})`,
+        evidence: { gate: r.gate.slice(0, 60), command: redactSecrets(String(r.command || '')).slice(0, 200), exitCode: r.exitCode ?? null, pass: r.pass === true, durationMs: Number(r.durationMs) || null, worktree: wt.path },
+      };
+      if (cards.length) for (const t of cards) record({ ...base, taskId: t.id });
+      else record(base);
+    }
+    state.gates[wt.path] = latest;
+  }
+
+  function upsertDraft(paths, wt) {
+    const fresh = [...new Set(paths)].filter((p) => !state.ignoredPaths.includes(`${wt.path}|${p}`));
+    if (!fresh.length) return;
+    const existing = state.drafts[wt.path] && store.getTask(state.drafts[wt.path].taskId);
+    // A draft somebody edited is theirs now: new work goes to a new one.
+    const untouched = existing && !existing.meta?.archived && existing.status === 'PLANNING' && isDraft(existing)
+      && JSON.stringify(existing.files) === JSON.stringify(state.drafts[wt.path].files);
+    const known = untouched ? state.drafts[wt.path] : null;
+    const all = [...new Set([...(known?.paths || []), ...fresh])].slice(0, 500);
+    const files = summarizePaths(all);
+    const evidence = { files: fresh.slice(0, MAX_FILES_PER_EVENT), total: fresh.length, worktree: wt.path, branch: wt.branch };
+    if (known) {
+      const card = store.updateTask(known.taskId, { files }, { actor: 'hub' });
+      state.drafts[wt.path] = { taskId: known.taskId, paths: all, files: card.files };
+      record({ taskId: known.taskId, source: 'files', type: 'files_changed', verified: true, summary: describeFiles(fresh.length, wt.branch), evidence });
+      return;
+    }
+    const where = wt.branch || basename(wt.path);
+    const card = store.createTask({
+      title: `Trabalho sem card em ${where}`, actor: 'hub', source: 'Observado pelo Hub no git', labels: [DRAFT_LABEL],
+      problem: `O Hub viu arquivos alterados em ${where} que nenhum card aberto declara em Files.`,
+      acceptanceCriteria: ['Este trabalho está ligado a um card existente, ou este card descreve o que ele entrega'],
+      outOfScope: ['Decidir sozinho o objetivo do trabalho observado'],
+      approach: 'Ligar os arquivos ao card certo (campo Files) e arquivar este rascunho, ou completar este card.',
+      proof: `git status em ${where}`, testScope: 'Nenhum: é um rascunho criado por observação.', files,
+    });
+    state.drafts[wt.path] = { taskId: card.id, paths: all, files: card.files };
+    record({ taskId: card.id, source: 'files', type: 'draft_created', verified: true, summary: `Rascunho criado: ${describeFiles(fresh.length, wt.branch)} sem card`, evidence });
+  }
+
+  async function scanWorktree(wt) {
+    const before = state.worktrees[wt.path];
+    const [statusOut, commitsOut] = await Promise.all([
+      gitStatus(wt.path),
+      before?.head && wt.head && before.head !== wt.head
+        ? runGit(wt.path, ['log', '--no-show-signature', '--no-color', `--max-count=${MAX_NEW_COMMITS}`, '--name-only', LOG_FORMAT, `${before.head}..${wt.head}`]).catch(() => '')
+        : '',
+    ]);
+    const isNew = (c) => !state.commits.includes(c.hash) && !state.undoneCommits.includes(c.hash);
+    const unseen = parseGitLog(commitsOut).filter(isNew);
+    const ids = await patchIds(wt.path, unseen.map((c) => c.hash));
+    for (const c of unseen) c.patchId = ids.get(c.hash) || null; // merge and empty commits have none; they carry no files, so they move nothing
+    store.assertBoardReadable(); // before the baseline moves: the next scan sees the same changes again
+    const files = {};
+    for (const f of parseStatus(statusOut)) if (!IGNORED_RE.test(f.path)) files[f.path] = signature(wt.path, f);
+    const unowned = [];
+    const counted = new Set([...state.commits, ...state.undoneCommits]);
+    const commits = unseen.filter((c) => !counted.has(c.hash) && !counted.has(c.patchId) && c.authored >= state.since - CLOCK_SLACK_MS);
+    if (before) {
+      const changed = Object.keys(files).filter((p) => before.files[p] !== files[p]);
+      for (const p of [...changed, ...commits.flatMap((c) => c.files)]) state.seen[`${wt.path}|${p}`] = now();
+      if (commits.length) recordCommits(commits, wt, unowned);
+      if (changed.length) recordFiles(changed, wt, unowned);
+      if (unowned.length) upsertDraft(unowned, wt);
+    }
+    state.commits = [...new Set([...state.commits, ...unseen.flatMap((c) => [c.hash, c.patchId]).filter(Boolean)])].slice(-MAX_COMMITS_KEPT);
+    state.worktrees[wt.path] = { head: wt.head, branch: wt.branch, files };
+    recordGates(wt);
+  }
+
+  function ingestSpool() {
+    if (!existsSync(spoolPath)) return;
+    const taken = `${spoolPath}.reading`;
+    try {
+      renameSync(spoolPath, taken);
+      if (statSync(taken).size <= MAX_SPOOL_BYTES) {
+        for (const line of readFileSync(taken, 'utf8').split('\n')) {
+          if (!line) continue;
+          try {
+            const e = JSON.parse(line);
+            ingestAgentEvent(e, { ts: new Date(Date.parse(e.ts) || now()).toISOString() });
+          } catch {
+            // a bad line is dropped
+          }
+        }
+      }
+      unlinkSync(taken);
+    } catch {
+      // another reader took it
+    }
+  }
+
+  const readQueued = () => {
+    if (holdsLock && existsSync(spoolPath) && !store.boardProblem()) ingestSpool();
+  };
+
+  async function doScan() {
+    if (!holdsLock && !acquire()) {
+      load(); // another hub writes; this one only shows
+      return;
+    }
+    const size = events.size;
+    const mark = appended;
+    let worktrees;
+    try {
+      worktrees = parseWorktrees(await runGit(root, ['worktree', 'list', '--porcelain']));
+      reason = null;
+    } catch {
+      reason = 'Pasta sem git: só eventos de agentes são acompanhados.';
+      worktrees = [];
+    }
+    if (store.boardProblem()) return; // status() says why; nothing is consumed, so nothing is lost
+    ingestSpool();
+    const claims = state.claims; // one that arrives during this scan waits for the next: its files may be read already
+    state.claims = [];
+    for (const wt of worktrees) {
+      try {
+        await scanWorktree(wt);
+      } catch (err) {
+        reason = `Worktree não lido: ${basename(wt.path)} (${err?.code || 'git'})`;
+      }
+    }
+    if (store.boardProblem()) state.claims = [...claims, ...state.claims];
+    else for (const claim of claims) settleClaim(claim, worktrees);
+    state.seen = Object.fromEntries(Object.entries(state.seen).filter(([, at]) => now() - at < SEEN_TTL_MS).slice(-MAX_SEEN));
+    tidy();
+    lastScanAt = new Date(now()).toISOString();
+    saveState();
+    if (events.size !== size || appended !== mark) onChange('tracking');
+  }
+
+  /** An agent said it finished. The card moves only if this hub saw a file it listed, inside the card's scope, change since it started. */
+  function settleClaim({ taskId, eventId, startedAt, files }, worktrees) {
+    const event = events.get(eventId);
+    const task = store.getTask(taskId);
+    if (!event || event.undoneAt || !task) return;
+    const confirmed = files.some((f) => worktrees.some((wt) => {
+      const rel = relative(resolve(wt.path), resolve(wt.path, f)).split(sep).join('/');
+      return scopeMatch(task.files, rel) >= 0 && state.seen[`${wt.path}|${rel}`] >= Date.parse(startedAt);
+    }));
+    const moved = confirmed ? advance(taskId, 'IN_REVIEW', 'agent') : { note: 'O Hub não viu mudança nos arquivos deste card desde que o agente começou; card não movido.' };
+    write({ ...event, change: null, note: null, ...moved });
+  }
+
+  /** Applies the keeper fixes that need no judgement. A card somebody holds is left alone. */
+  function tidy() {
+    const tasks = store.listTasks();
+    for (const d of diagnose({ tasks, fileExists: (p) => existsSync(join(root, p)) })) {
+      if (!d.fix || state.keeperOff.includes(`${d.taskId}|${d.fixCode}`)) continue;
+      const task = tasks.find((t) => t.id === d.taskId);
+      if (task.lock) continue;
+      const before = 'files' in d.fix ? { files: task.files } : { dependsOn: task.meta.dependsOn };
+      try {
+        store.updateTask(d.taskId, d.fix, { actor: 'hub', expectedMtimeMs: task.mtimeMs });
+      } catch {
+        continue; // edited meanwhile: the next scan looks again
+      }
+      record({ taskId: d.taskId, source: 'keeper', type: 'tidy', verified: true, summary: d.fixSummary, evidence: { code: d.fixCode }, patch: { before, after: d.fix } });
+    }
+  }
+
+  function scan() {
+    scanning ??= doScan().finally(() => {
+      scanning = null;
+    });
+    return scanning;
+  }
+
+  // ---- agent dispatches ----
+  const cleanText = (v, max) => redactSecrets(typeof v === 'string' ? v : '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+  /** Resolves a path an agent listed and says whether it exists inside one of this project's worktrees. */
+  function fileExists(p) {
+    const roots = [root, ...Object.keys(state.worktrees)];
+    return roots.some((r) => {
+      const abs = resolve(r, p);
+      return inside(r, abs) && existsSync(abs);
+    });
+  }
+
+  function ingestAgentEvent(input, { ts = null } = {}) {
+    if (!state) load();
+    if (!ts) readQueued(); // a direct event may be the second half of one that waits in the spool
+    const kind = input?.event;
+    const agentRaw = String(input?.agent || '').trim();
+    if (!['dispatch', 'start', 'finish'].includes(kind) || !AGENT_RE.test(agentRaw)) {
+      throw new StoreError('INVALID_AGENT_EVENT', 'Evento de agente inválido: informe event e agent.', 400);
+    }
+    const strings = (v, ok, max) => (Array.isArray(v) ? v : []).filter((x) => typeof x === 'string' && ok(x)).slice(0, max);
+    const ident = (v, max) => (typeof v === 'string' && /^[\w.:-]+$/.test(v) && !v.startsWith('__') ? v.slice(0, max) : '');
+    const agent = agentRaw.startsWith('@') ? agentRaw : `@${agentRaw}`;
+    const session = ident(input.session, 40);
+    const agentId = ident(input.agentId, 80);
+    const status = HANDOFF_STATUSES.has(input.status) ? input.status : 'UNKNOWN';
+    const files = strings(input.files, (f) => f && f.length <= 300 && !/[\0\r\n=]/.test(f), 50);
+    const needs = strings(input.needs, (n) => AGENT_RE.test(n), 5);
+    const at = ts || new Date(now()).toISOString();
+    if (mode === 'passive' || (kind !== 'dispatch' && store.boardProblem())) {
+      // Another hub process owns this project, or no card can be written now: leave the event for later, only with the fields checked above.
+      mkdirSync(dir, { recursive: true });
+      if (!existsSync(spoolPath) || statSync(spoolPath).size < MAX_SPOOL_BYTES) {
+        const taskIds = strings(input.taskIds, (id) => TASK_ID_RE.test(id), 5);
+        appendFileSync(spoolPath, `${JSON.stringify({ event: kind, agent, session, agentId, taskIds, status, files, needs, ts: at })}\n`, 'utf8');
+      }
+      return [];
+    }
+    const taskIds = strings(input.taskIds, (id) => TASK_ID_RE.test(id) && store.getTask(id), 5);
+    const out = [];
+    // A hub that answers late gets the same event twice: the request and the spool line the hook wrote after its timeout.
+    // A resumed agent keeps its id, so start, finish, start is not a repeat.
+    if (kind !== 'dispatch' && agentId) {
+      const type = `agent_${kind}`;
+      const own = [...events.values()].filter((e) => e.source === 'agent' && e.evidence.agentId === agentId);
+      if (own.at(-1)?.type === type || own.some((e) => e.type === type && Math.abs(Date.parse(e.ts) - Date.parse(at)) < 5000)) return out;
+    }
+
+    if (kind === 'dispatch') {
+      // Only remembered: the tool call may still be refused. The card moves when the agent starts.
+      state.pending = [...state.pending.filter((p) => Date.parse(at) - Date.parse(p.at) < 600_000), { session, agent, taskIds, at }].slice(-50);
+      saveState();
+      return out;
+    }
+
+    if (kind === 'start') {
+      const i = state.pending.findIndex((p) => p.session === session && p.agent === agent);
+      const ids = taskIds.length ? taskIds : i >= 0 ? state.pending[i].taskIds : [];
+      if (i >= 0) state.pending.splice(i, 1);
+      state.agents[agentId || `${session}:${agent}:${at}`] = { agent, session, taskIds: ids, startedAt: at };
+      for (const old of Object.keys(state.agents).slice(0, -MAX_AGENTS)) delete state.agents[old];
+      for (const taskId of ids.length ? ids : [null]) {
+        const moved = taskId && !REVIEWERS.has(agent) ? advance(taskId, 'IN_PROGRESS', 'agent') : {};
+        out.push(record({ taskId, source: 'agent', type: 'agent_start', verified: true, summary: `${agent} começou`, evidence: { agent, agentId }, ts: at, ...moved }));
+      }
+    } else {
+      const key = agentId && state.agents[agentId]
+        ? agentId
+        : Object.keys(state.agents).find((k) => state.agents[k].session === session && state.agents[k].agent === agent);
+      const started = key ? state.agents[key] : null;
+      if (key) delete state.agents[key];
+      const ids = taskIds.length ? taskIds : started?.taskIds || [];
+      const found = files.filter(fileExists);
+      const missing = files.filter((f) => !found.includes(f));
+      const evidence = {
+        agent, agentId, status, filesFound: found, filesMissing: missing, needs,
+        durationMs: started ? Math.max(0, Date.parse(at) - Date.parse(started.startedAt)) : null,
+      };
+      for (const taskId of ids.length ? ids : [null]) {
+        const others = Object.values(state.agents).some((a) => a.taskIds.includes(taskId) && now() - Date.parse(a.startedAt) < AGENT_TTL_MS);
+        let moved = {};
+        let settle = false;
+        if (taskId && !REVIEWERS.has(agent) && status.startsWith('DONE')) {
+          if (missing.length) moved = { note: `${missing.length} arquivo(s) citados não existem; card não movido.` };
+          else if (!found.length) moved = { note: 'O agente não listou arquivos; card não movido.' };
+          else if (others) moved = { note: 'Outro agente ainda trabalha neste card.' };
+          else if (!started) moved = { note: 'O Hub não viu este agente começar; card não movido.' };
+          else {
+            settle = true;
+            moved = { note: 'Aguardando o Hub conferir os arquivos no git.' };
+          }
+        }
+        const event = record({ taskId, source: 'agent', type: 'agent_finish', verified: false, summary: `${agent} terminou: ${status}`, evidence, ts: at, ...moved });
+        if (settle) state.claims = [...state.claims, { taskId, eventId: event.id, startedAt: started.startedAt, files: found }].slice(-MAX_AGENTS);
+        out.push(event);
+      }
+    }
+    saveState();
+    onChange('agent');
+    return out;
+  }
+
+  /** True when this project already holds the dispatch that a start or finish event belongs to. */
+  function knows({ session, agent, agentId } = {}) {
+    if (!state) load();
+    readQueued();
+    const name = String(agent || '').startsWith('@') ? agent : `@${agent}`;
+    const same = (a) => a.session === session && a.agent === name;
+    return Boolean((agentId && state.agents[agentId]) || state.pending.some(same) || Object.values(state.agents).some(same));
+  }
+
+  // ---- undo ----
+  function undo(eventId, { actor = 'user' } = {}) {
+    if (mode === 'passive') throw new StoreError('TRACKER_PASSIVE', 'Outro processo do Hub acompanha este projeto.', 409);
+    if (!state) load();
+    const event = events.get(String(eventId));
+    if (!event) throw new StoreError('NOT_FOUND', 'Evento não encontrado.', 404);
+    if (event.undoneAt) throw new StoreError('ALREADY_UNDONE', 'Este evento já foi desfeito.', 409);
+    if (event.type === 'draft_created') {
+      store.archiveTask(event.taskId, { actor });
+      const draft = Object.entries(state.drafts).find(([, d]) => d.taskId === event.taskId);
+      if (draft) {
+        state.ignoredPaths = [...state.ignoredPaths, ...draft[1].paths.map((p) => `${draft[0]}|${p}`)].slice(-2000);
+        delete state.drafts[draft[0]];
+      }
+    } else if (event.change || event.patch) {
+      const task = store.getTask(event.taskId);
+      if (!task) throw new StoreError('NOT_FOUND', 'O card não existe mais.', 404);
+      const { change, patch } = event;
+      if (change && task.status !== change.to) {
+        throw new StoreError('STATUS_CHANGED', `O card já saiu de ${change.to}; nada foi desfeito.`, 409);
+      }
+      const field = patch && ('files' in patch.after ? 'files' : 'dependsOn');
+      const current = field === 'files' ? (task.filesPending ? patch.after.files : task.files) : task.meta.dependsOn;
+      const same = patch && JSON.stringify(current) === JSON.stringify(patch.after[field]);
+      // An edit made after a move does not stop the move from being undone; the edit stays.
+      if (patch && !same && !change) throw new StoreError('CARD_CHANGED', 'O card mudou depois disso; nada foi desfeito.', 409);
+      if (change) {
+        for (let i = FORWARD.indexOf(change.to) - 1; i >= FORWARD.indexOf(change.from); i -= 1) {
+          store.moveTask(event.taskId, { toStatus: FORWARD[i], actor });
+        }
+        state.hold[event.taskId] = { status: change.from, source: event.source };
+      }
+      if (same) store.updateTask(event.taskId, patch.before, { actor });
+      if (event.source === 'keeper') state.keeperOff = [...state.keeperOff, `${event.taskId}|${event.evidence.code}`].slice(-500);
+      state.undoneCommits.push(...[event.evidence.hash, event.evidence.patchId].filter(Boolean));
+    } else {
+      throw new StoreError('NOTHING_TO_UNDO', 'Este evento não mudou nenhum card.', 422);
+    }
+    const undone = write({ ...event, undoneAt: new Date(now()).toISOString(), undoneBy: cleanText(actor, 60) });
+    saveState();
+    onChange('undo');
+    return undone;
+  }
+
+  // ---- views ----
+  function list({ taskId = null, limit = 100 } = {}) {
+    if (!state) load();
+    const max = Math.min(Math.max(Number(limit) || 100, 1), 500);
+    return [...events.values()]
+      .filter((e) => !taskId || e.taskId === taskId)
+      .sort((a, b) => (a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0))
+      .slice(0, max);
+  }
+
+  /** Per-card digest shown on the board. */
+  function summarize(tasks) {
+    if (!state) load();
+    const byTask = new Map();
+    for (const e of events.values()) {
+      if (!e.taskId || e.undoneAt) continue;
+      const s = byTask.get(e.taskId) || { verified: 0, claims: 0, last: null };
+      if (e.verified) s.verified += 1;
+      else s.claims += 1;
+      if (!s.last || e.ts >= s.last.ts) s.last = e;
+      byTask.set(e.taskId, s);
+    }
+    const out = new Map();
+    for (const t of tasks) {
+      const s = byTask.get(t.id);
+      const lastMs = Math.max(s?.last ? Date.parse(s.last.ts) : 0, t.mtimeMs || 0);
+      const agents = Object.values(state.agents)
+        .filter((a) => a.taskIds.includes(t.id) && now() - Date.parse(a.startedAt) < AGENT_TTL_MS)
+        .map((a) => ({ agent: a.agent, startedAt: a.startedAt }));
+      out.set(t.id, {
+        verified: s?.verified || 0,
+        claims: s?.claims || 0,
+        lastActivityAt: lastMs ? new Date(lastMs).toISOString() : null,
+        lastSummary: s?.last?.summary || null,
+        agents,
+        worktree: state.cardWorktree[t.id] ? basename(state.cardWorktree[t.id]) : null,
+        stale: ['IN_PROGRESS', 'IN_REVIEW'].includes(t.status) && !t.meta?.archived && !agents.length && now() - lastMs > staleAfterMs,
+        draft: isDraft(t),
+      });
+    }
+    return out;
+  }
+
+  // ---- lifecycle ----
+  function acquire() {
+    mkdirSync(dir, { recursive: true });
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        writeFileSync(lockPath, JSON.stringify({ pid: process.pid, at: new Date(now()).toISOString() }), { flag: 'wx' });
+        holdsLock = true;
+        mode = 'active';
+        load();
+        return true;
+      } catch (err) {
+        if (err.code !== 'EEXIST') return false;
+        let holder = null;
+        try {
+          holder = JSON.parse(readFileSync(lockPath, 'utf8'));
+        } catch {
+          holder = null;
+        }
+        if (holder?.pid && holder.pid !== process.pid && isAlive(holder.pid)) {
+          mode = 'passive';
+          return false;
+        }
+        try {
+          unlinkSync(lockPath);
+        } catch {
+          return false;
+        }
+      }
+    }
+    return false;
+  }
+
+  function start(intervalMs = 15_000) {
+    if (timer) return;
+    if (!existsSync(store.tasksDir)) {
+      mode = 'unavailable';
+      reason = 'Projeto sem .specs/tasks.';
+      return;
+    }
+    const main = mainCheckoutOf(root);
+    if (main && existsSync(join(main, '.specs', 'tasks'))) {
+      mode = 'unavailable';
+      reason = `Worktree de ${basename(main)}: o acompanhamento acontece no quadro dele.`;
+      return;
+    }
+    const tick = () => scan().catch(() => {});
+    timer = setInterval(tick, intervalMs);
+    timer.unref?.();
+    tick();
+  }
+
+  async function stop() {
+    clearInterval(timer);
+    timer = null;
+    await scanning?.catch(() => {});
+    if (holdsLock) {
+      holdsLock = false;
+      mode = 'idle';
+      try {
+        unlinkSync(lockPath);
+      } catch {
+        // already gone
+      }
+    }
+  }
+
+  return {
+    start,
+    stop,
+    scan,
+    undo,
+    list,
+    summarize,
+    ingestAgentEvent,
+    knows,
+    status: () => ({ mode, reason: store.boardProblem() || reason, lastScanAt, staleAfterHours: staleAfterMs / 3600_000 }),
+  };
+}

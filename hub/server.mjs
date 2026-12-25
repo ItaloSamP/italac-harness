@@ -4,11 +4,14 @@
 // Zero dependencies — Node.js v24 native ESM.
 
 import { execFile } from 'node:child_process';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
-import { dirname, extname, join, resolve, sep } from 'node:path';
+import { dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import './lib/no-cwd-exec.mjs';
 import { getAdaptersStatus, syncAdapters } from './lib/adapters.mjs';
+import { loadAgentToken } from './lib/agent-token.mjs';
 import { createCalendarStore, validateEventId } from './lib/calendar.mjs';
 import { commitTask } from './lib/committer.mjs';
 import { fetchAssignedIssues, mapIssueToTaskInput } from './lib/github.mjs';
@@ -19,10 +22,13 @@ import {
   toggleMcpServer,
   togglePack,
 } from './lib/mcp.mjs';
+import { assertClosable, createImprovementCard, isImprovement, listImprovements } from './lib/improvements.mjs';
+import { diagnose } from './lib/keeper.mjs';
 import { applyReconciliation, detectDivergence, undoReconciliation } from './lib/reconcile.mjs';
 import { createSseHub } from './lib/sse.mjs';
 import { READ_ONLY_AGENTS, TYPES } from './lib/state-machine.mjs';
-import { StoreError, validateTaskId } from './lib/store.mjs';
+import { StoreError, TASK_ID_RE, createStore, validateTaskId } from './lib/store.mjs';
+import { createTracker, mainCheckoutOf } from './lib/tracker.mjs';
 import { createWorkspaceManager } from './lib/workspaces.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -31,7 +37,6 @@ const __dirname = dirname(__filename);
 const DEFAULT_PORT = 7331;
 const ALLOWED_HOST = '127.0.0.1';
 const ALLOWED_HOST_HEADER_RE = /^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/i;
-const ALLOWED_ORIGIN_RE = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/i;
 const MUTATING_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 const MAX_BODY_BYTES = 1024 * 1024; // 1 MB
 const GATE_NAME_RE = /^[a-zA-Z0-9._ -]{1,60}$/;
@@ -176,6 +181,14 @@ function execFileAsync(cmd, args, options) {
   });
 }
 
+/** Where a card comes from: parent card, front (title prefix such as CORE-01) and milestone label. */
+export function deriveOrigin(task, byId) {
+  const parentId = task.meta?.parentTaskId || null;
+  const front = (String(task.title || '').match(/^([A-Z][A-Z0-9]{1,9})-\d+\b/) || [])[1] || null;
+  const milestone = (task.meta?.labels || []).find((l) => /^(m\d+[a-z]?|fase-\d+)$/.test(l)) || null;
+  return { parentId, parentTitle: parentId ? byId.get(parentId)?.title || parentId : null, front, milestone };
+}
+
 function hasTraversalAttempt(rawUrlPath, decodedPath) {
   const candidates = [rawUrlPath, decodedPath];
   for (const p of candidates) {
@@ -198,6 +211,7 @@ function hasTraversalAttempt(rawUrlPath, decodedPath) {
  *   rootDir?: string,
  *   workspacesDir?: string,
  *   homeRootDir?: string,
+ *   agentToken?: string,
  *   port?: number,
  *   host?: string,
  *   webDir?: string,
@@ -206,6 +220,9 @@ function hasTraversalAttempt(rawUrlPath, decodedPath) {
  *   skipCliCheck?: boolean,
  *   mockStepDelayMs?: number,
  *   heartbeatMs?: number,
+ *   tracking?: boolean,
+ *   trackIntervalMs?: number,
+ *   harnessRootDir?: string,
  * }} [options]
  */
 export function createServer(options = {}) {
@@ -213,6 +230,8 @@ export function createServer(options = {}) {
   const workspacesDir = options.workspacesDir
     ? resolve(options.workspacesDir)
     : dirname(rootDir);
+  // The harness that owns the improvement cards: the repository this hub runs from.
+  const harnessRoot = resolve(options.harnessRootDir || resolve(__dirname, '..'));
   const webDir = resolve(options.webDir || resolve(__dirname, 'web'));
   const requestedHost = options.host ?? ALLOWED_HOST;
   if (requestedHost !== ALLOWED_HOST) {
@@ -281,6 +300,21 @@ export function createServer(options = {}) {
     },
   });
 
+  // One tracker per opened project; it keeps working when another project is the active one.
+  const trackers = new Map();
+  function getTracker(ctx) {
+    let tracker = trackers.get(ctx.path);
+    if (!tracker) {
+      tracker = createTracker({
+        store: ctx.store,
+        onChange: (reason) => sse.broadcast('state:changed', { reason: `tracker_${reason}`, workspaceId: ctx.id }),
+      });
+      trackers.set(ctx.path, tracker);
+    }
+    if (started && options.tracking !== false) tracker.start(options.trackIntervalMs ?? 15_000);
+    return tracker;
+  }
+
   function attachWatcher(targetStore) {
     if (watcher) {
       try {
@@ -292,6 +326,7 @@ export function createServer(options = {}) {
     }
     watcherActive = false;
     if (!started) return;
+    getTracker(workspaceManager.getActiveContext());
     try {
       watcher = targetStore.watch(
         ({ reason }) => {
@@ -342,9 +377,23 @@ export function createServer(options = {}) {
     const ctx = workspaceManager.getActiveContext();
     const { store: activeStore, runner: activeRunner, path: activePath } = ctx;
     activeStore.cleanupStaleLocks();
-    activeStore.pruneTasks({ actor: 'system' });
+    if (!activeStore.boardProblem()) activeStore.pruneTasks({ actor: 'system' });
     const base = activeStore.getState();
-    const tasks = attachActiveRuns(base.tasks, activeRunner);
+    const tracker = getTracker(ctx);
+    const tracking = tracker.summarize(base.tasks);
+    const byId = new Map(base.tasks.map((t) => [t.id, t]));
+    const project = { id: ctx.id, name: ctx.name };
+    const tasks = attachActiveRuns(base.tasks, activeRunner).map((t) => ({
+      ...t,
+      project,
+      origin: deriveOrigin(t, byId),
+      tracking: tracking.get(t.id),
+    }));
+    // Agents seen working by the tracker count as active, not only the ones that hold a lock.
+    const roster = base.roster.map((a) => {
+      const task = a.status === 'idle' && tasks.find((t) => t.tracking?.agents.some((x) => x.agent === a.name));
+      return task ? { ...a, status: 'active', currentTaskId: task.id } : a;
+    });
     const allRuns = activeRunner.listRuns();
     const activeRuns = allRuns.filter((r) => r.status === 'running');
     const adapters = getAdaptersStatus(activePath, { skipCliCheck });
@@ -362,14 +411,15 @@ export function createServer(options = {}) {
       ok: true,
       watching: watcherActive,
       repoRoot: base.repoRoot,
+      boardProblem: base.boardProblem,
       workspace: activeWorkspace,
       workspaces: wsList.workspaces,
       workspacesDir: wsList.workspacesDir,
       config,
       tasks,
       queue: base.queue,
-      roster: base.roster,
-      agents: base.roster,
+      roster,
+      agents: roster,
       gates: base.gates,
       incidents: base.incidents,
       adapters,
@@ -378,6 +428,8 @@ export function createServer(options = {}) {
       activeRuns,
       runs: allRuns,
       activity: base.activity,
+      tracker: tracker.status(),
+      keeper: diagnose({ tasks: base.tasks, tracking, fileExists: (p) => existsSync(join(activePath, p)) }),
       meta: {
         version: 1,
         host: ALLOWED_HOST,
@@ -385,6 +437,32 @@ export function createServer(options = {}) {
         watching: watcherActive,
       },
     };
+  }
+
+  /** Projects shown together on the all-projects board. A linked worktree is part of its main checkout. */
+  function boardOfAllProjects() {
+    return workspaceManager
+      .listWorkspaces()
+      .workspaces.filter((w) => {
+        if (!w.taskCount) return false;
+        const main = mainCheckoutOf(w.path);
+        return !(main && existsSync(join(main, '.specs', 'tasks')));
+      })
+      .map((w) => {
+        const all = createStore(w.path).listTasks();
+        const byId = new Map(all.map((t) => [t.id, t]));
+        const project = { id: w.id, name: w.name };
+        const tasks = all
+          .filter((t) => !t.meta?.archived)
+          .map((t) => ({
+            id: t.id, title: t.title, status: t.status, valid: t.valid, filesPending: t.filesPending, blockedReason: t.blockedReason,
+            assignee: t.meta?.assignee || null, priority: t.meta?.priority || 'P2',
+            acDone: t.acceptanceCriteria.filter((a) => a.done).length, acTotal: t.acceptanceCriteria.length,
+            project, origin: deriveOrigin(t, byId),
+          }));
+        return { ...project, isActive: w.id === workspaceManager.activeId, tasks };
+      })
+      .filter((p) => p.tasks.length);
   }
 
   function serveStatic(req, res, rawPathname, decodedPath) {
@@ -482,10 +560,11 @@ export function createServer(options = {}) {
     // 1b. CSRF protection on state-mutating API endpoints
     if (MUTATING_METHODS.has(method)) {
       const originHeader = req.headers?.origin;
-      if (originHeader && !ALLOWED_ORIGIN_RE.test(originHeader)) {
+      // Only the hub's own page: another app on localhost is another origin.
+      if (originHeader !== undefined && originHeader.toLowerCase() !== `http://${hostHeader.toLowerCase()}`) {
         sendJson(res, 403, {
           error: 'FORBIDDEN_ORIGIN',
-          message: 'Acesso negado: Origin fora de 127.0.0.1 ou localhost.',
+          message: 'Acesso negado: a requisição veio de outra página.',
         });
         return;
       }
@@ -640,6 +719,29 @@ export function createServer(options = {}) {
         return;
       }
 
+      // ---- Agent dispatch events (Claude Code hook) ----
+      if (method === 'POST' && pathname === '/api/agent-events') {
+        // Browsers always send Origin on POST and the hook never does, so no page can report, not even the hub's own.
+        if (req.headers.origin !== undefined) throw new StoreError('FORBIDDEN_ORIGIN', 'Esta rota não aceita páginas.', 403);
+        if (!isAgentToken(req.headers['x-hub-token'])) throw new StoreError('INVALID_TOKEN', 'Token do hook ausente ou inválido.', 401);
+        const body = await readJsonBody(req);
+        // A network path would make Windows authenticate against that server.
+        const local = (p) => (typeof p === 'string' && isAbsolute(p) && !/^[\\/]{2}/.test(p) ? p : null);
+        const projectDir = local(body.root);
+        const main = projectDir && local(mainCheckoutOf(resolve(projectDir)));
+        const own = (main && workspaceManager.getContextByPath(main)) || (projectDir && workspaceManager.getContextByPath(projectDir)) || null;
+        // A session opened in one project may work on the cards of another: the card decides.
+        const ids = (Array.isArray(body.taskIds) ? body.taskIds : []).filter((id) => typeof id === 'string' && TASK_ID_RE.test(id));
+        const owner = ids.length
+          ? [own, ...workspaceManager.openContexts()].find((c) => c && ids.some((id) => c.store.getTask(id)))
+          : workspaceManager.openContexts().find((c) => getTracker(c).knows(body));
+        const ctx = owner || own;
+        if (!ctx) throw new StoreError('UNKNOWN_PROJECT', 'Projeto não listado no Hub.', 404);
+        const recorded = getTracker(ctx).ingestAgentEvent(body);
+        sendJson(res, 202, { ok: true, recorded: recorded.length });
+        return;
+      }
+
       // ---- State & Queue ----
       if (method === 'GET' && pathname === '/api/state') {
         sendJson(res, 200, buildFullState());
@@ -668,6 +770,51 @@ export function createServer(options = {}) {
             }
           : queue;
         sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      // ---- Activity timeline (self-tracking) ----
+      if (method === 'GET' && pathname === '/api/timeline') {
+        const tracker = getTracker(workspaceManager.getActiveContext());
+        sendJson(res, 200, { ok: true, events: tracker.list({ limit: parsedUrl.searchParams.get('limit') }), tracker: tracker.status() });
+        return;
+      }
+
+      const undoMatch = pathname.match(/^\/api\/events\/(ev-[a-z0-9-]{1,60})\/undo$/);
+      if (method === 'POST' && undoMatch) {
+        await readJsonBody(req);
+        const event = getTracker(workspaceManager.getActiveContext()).undo(undoMatch[1]);
+        sendJson(res, 200, { ok: true, event });
+        return;
+      }
+
+      const timelineMatch = pathname.match(/^\/api\/tasks\/([^/]+)\/timeline$/);
+      if (method === 'GET' && timelineMatch) {
+        validateTaskId(timelineMatch[1]);
+        const events = getTracker(workspaceManager.getActiveContext()).list({ taskId: timelineMatch[1], limit: 100 });
+        sendJson(res, 200, { ok: true, events });
+        return;
+      }
+
+      // ---- All projects, read-only ----
+      if (method === 'GET' && pathname === '/api/board') {
+        sendJson(res, 200, { ok: true, projects: boardOfAllProjects() });
+        return;
+      }
+
+      // ---- Improvement loop (harness incidents -> cards -> projects) ----
+      if (method === 'GET' && pathname === '/api/improvements') {
+        const { workspaces } = workspaceManager.listWorkspaces();
+        sendJson(res, 200, { ok: true, ...listImprovements({ harnessRoot, workspaces }) });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/improvements') {
+        const body = await readJsonBody(req);
+        const { workspaces } = workspaceManager.listWorkspaces();
+        const task = createImprovementCard({ harnessRoot, workspaces, key: body.key, actor: 'user' });
+        sse.broadcast('state:changed', { reason: 'improvement_created', taskId: task.id });
+        sendJson(res, 201, { ok: true, task });
         return;
       }
 
@@ -808,6 +955,10 @@ export function createServer(options = {}) {
 
         if (action === 'move' && method === 'POST') {
           const body = await readJsonBody(req);
+          const closing = body.toStatus === 'SHIPPED' || body.toLane === 'done' ? store.getTask(taskId) : null;
+          if (closing?.status === 'COMMITTED' && isImprovement(closing)) {
+            assertClosable(closing, { harnessRoot, workspaces: workspaceManager.listWorkspaces().workspaces });
+          }
           const moved = store.moveTask(taskId, body);
           const config = store.readBoard().config;
           let run = null;
@@ -915,7 +1066,7 @@ export function createServer(options = {}) {
             task,
             commitHash: result.commitHash,
             stagedFiles: result.stagedFiles,
-            alreadyClean: result.alreadyClean,
+            skippedFiles: result.skippedFiles,
           });
           return;
         }
@@ -1358,7 +1509,15 @@ export function createServer(options = {}) {
         const to = parsedUrl.searchParams.get('to') || undefined;
         const today = parsedUrl.searchParams.get('today') || undefined;
         const result = calendar.listEvents({ workspace, month, from, to, today });
-        sendJson(res, 200, { ok: true, ...result });
+        // The calendar is shared by all projects, so the linked card may live in any open one.
+        const contexts = workspaceManager.openContexts();
+        const events = result.events.map((ev) => {
+          const owner = ev.linkedTaskId && contexts.find((c) => c.store.getTask(ev.linkedTaskId));
+          if (!owner) return ev;
+          const byId = new Map(owner.store.listTasks().map((t) => [t.id, t]));
+          return { ...ev, linkedTask: { project: { id: owner.id, name: owner.name }, origin: deriveOrigin(byId.get(ev.linkedTaskId), byId) } };
+        });
+        sendJson(res, 200, { ok: true, ...result, events });
         return;
       }
 
@@ -1539,6 +1698,13 @@ export function createServer(options = {}) {
     handleRequest(req, res).catch((err) => sendError(res, err));
   });
 
+  // Without a token (tests, embedding) nobody can report agent events.
+  const agentToken = Buffer.from(String(options.agentToken || randomBytes(32).toString('hex')));
+  function isAgentToken(value) {
+    const given = Buffer.from(String(value || ''));
+    return given.length === agentToken.length && timingSafeEqual(given, agentToken);
+  }
+
   function start() {
     if (started) {
       return Promise.resolve({
@@ -1574,6 +1740,7 @@ export function createServer(options = {}) {
   }
 
   function stop() {
+    const trackersStopped = Promise.all([...trackers.values()].map((t) => t.stop()));
     return new Promise((resolveStop) => {
       watcherActive = false;
       if (watcher) {
@@ -1588,11 +1755,11 @@ export function createServer(options = {}) {
       sse.closeAll();
 
       if (!started && !server.listening) {
-        resolveStop();
+        trackersStopped.then(() => resolveStop());
         return;
       }
       started = false;
-      server.close(() => resolveStop());
+      server.close(() => trackersStopped.then(() => resolveStop()));
     });
   }
 
@@ -1632,7 +1799,7 @@ if (isDirectRun) {
     else if (argv[i] === '--root' && argv[i + 1]) rootDir = resolve(argv[++i]);
     else if (argv[i] === '--workspaces-dir' && argv[i + 1]) workspacesDir = resolve(argv[++i]);
   }
-  const hub = createServer({ rootDir, workspacesDir, port });
+  const hub = createServer({ rootDir, workspacesDir, port, agentToken: loadAgentToken() });
   const info = await hub.start();
   console.log(`Harness Hub rodando em ${info.url} (root: ${resolve(rootDir || resolve(__dirname, '..'))})`);
 

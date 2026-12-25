@@ -50,3 +50,15 @@ test('every static class="..." in web templates has a CSS rule', () => {
   );
   assert.deepEqual(missing, [], `classes without CSS: ${missing.join(', ')}`);
 });
+
+test('a card whose files are not known yet is not listed as ready to start', async () => {
+  const { renderKanban } = await import('../web/components.js');
+  const card = (id, extra) => ({ id, title: id, status: 'PLANNING', meta: {}, files: [], acceptanceCriteria: [], ...extra });
+  const html = renderKanban(
+    { tasks: [card('detalhado'), card('sem-arquivos', { filesPending: '@tech-lead define' })], roster: [] },
+    { kanbanFilters: { quick: 'all' }, kanbanMode: 'pipeline' },
+  );
+  const ready = html.slice(html.indexOf('Pronto para começar'), html.indexOf('Ainda não pode começar'));
+  assert.match(ready, /detalhado/);
+  assert.doesNotMatch(ready, /sem-arquivos/);
+});

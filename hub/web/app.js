@@ -15,6 +15,7 @@ import {
   formatElapsed,
   getTodayIso,
   toIsoDate,
+  renderLoading,
   renderMissionControl,
   renderKanban,
   renderGithubInbox,
@@ -88,7 +89,10 @@ const ui = {
   sidebarCollapsed: loadPref('harness-hub-sidebar-collapsed', 'false') === 'true',
   kanbanMode: loadPref('harness-hub-kanban-mode-v2', 'pipeline'),
   accordions: loadJsonPref('harness-hub-accordions', {}),
-  kanbanFilters: { quick: 'all', agent: '', priority: '', tier: '', engine: '' },
+  kanbanFilters: { quick: 'all', origin: '', agent: '', priority: '', tier: '', engine: '' },
+  projectScope: 'active', // active | all
+  allProjects: null,
+  improvements: null,
   quickCreateLane: null,
   showClosed: false,
   queueAgentFilter: '',
@@ -215,6 +219,8 @@ const el = {
   sseLabel: document.getElementById('sse-label'),
   disconnectedBanner: document.getElementById('disconnected-banner'),
   disconnectedBannerMsg: document.getElementById('disconnected-banner-msg'),
+  boardProblemBanner: document.getElementById('board-problem-banner'),
+  boardProblemMsg: document.getElementById('board-problem-msg'),
   main: document.getElementById('main-content'),
   console: document.getElementById('exec-console'),
   drawerBackdrop: document.getElementById('drawer-backdrop'),
@@ -389,9 +395,12 @@ function updateChrome() {
     labelEl.textContent = anyFail ? 'Gates: FAIL' : allPass ? 'Gates: PASS' : 'Gates: aguardando';
   }
 
+  el.boardProblemBanner.hidden = !state.boardProblem;
+  el.boardProblemMsg.textContent = state.boardProblem || '';
+
   // Write controls when disconnected
   document.querySelectorAll('[data-write-control="true"]').forEach((ctrl) => {
-    ctrl.disabled = ui.disconnected;
+    ctrl.disabled = ui.disconnected || Boolean(state.boardProblem);
   });
 }
 
@@ -418,6 +427,11 @@ function updateSseStatus(status, customMsg = '') {
 
 function renderView() {
   updateChrome();
+  // Zeros before the first answer would read as "this project is empty".
+  if (!ui.stateLoaded && ['mission', 'kanban', 'queue', 'schedule', 'agents'].includes(ui.view)) {
+    el.main.innerHTML = renderLoading();
+    return;
+  }
   switch (ui.view) {
     case 'mission':
       el.main.innerHTML = renderMissionControl(state, ui);
@@ -517,6 +531,7 @@ function openTaskDrawer(taskId) {
   el.agentDrawer.hidden = true;
   if (ui.activeTaskId !== taskId) ui.taskTab = 'criteria';
   ui.activeTaskId = taskId;
+  loadTimeline(taskId);
   renderOpenDrawers();
 }
 
@@ -850,6 +865,7 @@ async function handleSelectWorkspace(id, { path = null } = {}) {
     }
     ui.github.loaded = false;
     ui.calendar.loaded = false;
+    ui.kanbanFilters.origin = ''; // fronts belong to one project
     const wsName = state.workspace?.name || token;
     const wsBranch = state.workspace?.isGit ? ` (${state.workspace.gitBranch || 'HEAD'})` : '';
     showToast('Ambiente alterado', `${wsName}${wsBranch}`, { type: 'success' });
@@ -897,6 +913,8 @@ async function fetchState({ silent = false } = {}) {
   try {
     const data = await api.getState();
     Object.assign(state, data);
+    ui.stateLoaded = true;
+    if (ui.activeTaskId) loadTimeline(ui.activeTaskId);
     // Sync activeRuns into ui.runs buffer
     for (const run of state.activeRuns || []) {
       if (!ui.runs[run.runId]) {
@@ -912,6 +930,7 @@ async function fetchState({ silent = false } = {}) {
     renderView();
     renderConsole();
     loadReconcile();
+    if (ui.projectScope === 'all') loadAllProjects();
   } catch (err) {
     if (!silent) {
       showToast('Falha ao carregar estado do Hub', err.message, { type: 'error', persistent: true });
@@ -990,9 +1009,47 @@ async function undoReconcile() {
   }
 }
 
-function scheduleRefresh() {
+function scheduleRefresh(delay = 160) {
   if (refreshTimer) clearTimeout(refreshTimer);
-  refreshTimer = setTimeout(() => fetchState({ silent: true }), 160);
+  refreshTimer = setTimeout(() => {
+    // Tracking events arrive on their own; a re-render must not erase what is being typed in the card.
+    if (document.activeElement?.matches?.('#task-drawer input, #task-drawer textarea, #task-drawer select, [data-quick-create-form] input')) {
+      scheduleRefresh(2000);
+      return;
+    }
+    fetchState({ silent: true });
+  }, delay);
+}
+
+async function loadAllProjects() {
+  try {
+    ui.allProjects = (await api.getAllProjects()).projects;
+  } catch (err) {
+    ui.allProjects ??= [];
+    showToast('Não foi possível ler os projetos', err.message, { type: 'error' });
+  }
+  if (['kanban', 'queue'].includes(ui.view)) renderView();
+}
+
+async function loadImprovements() {
+  try {
+    ui.improvements = await api.getImprovements();
+  } catch (err) {
+    ui.improvements = { error: err.message, items: [], targets: [] };
+  }
+  if (ui.view === 'agents') renderView();
+}
+
+async function loadTimeline(taskId) {
+  try {
+    const { events } = await api.getTimeline(taskId);
+    if (ui.activeTaskId !== taskId) return;
+    const changed = JSON.stringify(ui.timeline?.events) !== JSON.stringify(events) || ui.timeline?.taskId !== taskId;
+    ui.timeline = { taskId, events };
+    if (changed && ['evidence', 'activity'].includes(ui.taskTab)) renderOpenDrawers();
+  } catch {
+    // the drawer keeps what it has; the next refresh tries again
+  }
 }
 
 async function loadGithubIssues() {
@@ -1084,6 +1141,7 @@ function navigate(view) {
   ui.view = view;
   setMobileSidebar(false);
   closeWsDropdown();
+  if (view === 'agents') loadImprovements();
   if (view === 'github' && !ui.github.loaded) {
     loadGithubIssues();
   }
@@ -1719,6 +1777,48 @@ document.addEventListener('click', async (e) => {
         ui.taskTab = actionEl.getAttribute('data-tab') || 'criteria';
         renderOpenDrawers();
         break;
+      case 'open-project-task': {
+        const wsId = actionEl.getAttribute('data-workspace-id');
+        const id = actionEl.getAttribute('data-task-id');
+        if (state.workspace?.id !== wsId) await handleSelectWorkspace(wsId);
+        if (state.workspace?.id !== wsId) break;
+        ui.projectScope = 'active';
+        renderView();
+        openTaskDrawer(id);
+        break;
+      }
+      case 'keeper-drop-dep': {
+        const id = actionEl.getAttribute('data-task-id');
+        const dep = actionEl.getAttribute('data-dep');
+        const task = (state.tasks || []).find((t) => t.id === id);
+        if (!task) break;
+        try {
+          await api.updateTask(id, { dependsOn: (task.meta?.dependsOn || []).filter((d) => d !== dep), expectedMtimeMs: task.mtimeMs });
+          showToast('Dependência removida', task.title, { type: 'success' });
+          await fetchState({ silent: true });
+        } catch (err) {
+          showToast('Não foi possível remover', err.message, { type: 'error' });
+        }
+        break;
+      }
+      case 'create-improvement':
+        try {
+          const { task } = await api.createImprovement(actionEl.getAttribute('data-key'));
+          showToast('Card criado no harness', task.title, { type: 'success' });
+          await loadImprovements();
+        } catch (err) {
+          showToast('Não foi possível criar o card', err.message, { type: 'error', persistent: true });
+        }
+        break;
+      case 'undo-event':
+        try {
+          await api.undoEvent(actionEl.getAttribute('data-event-id'));
+          showToast('Mudança desfeita', 'O Hub não vai repetir este movimento.', { type: 'success' });
+          await fetchState({ silent: true });
+        } catch (err) {
+          showToast('Não foi possível desfazer', err.message, { type: 'error', persistent: true });
+        }
+        break;
       case 'open-reconcile':
         openModal(renderReconcileModal(state, ui));
         break;
@@ -1774,7 +1874,7 @@ document.addEventListener('click', async (e) => {
         renderView();
         break;
       case 'clear-kanban-filters':
-        ui.kanbanFilters = { quick: 'all', agent: '', priority: '', tier: '', engine: '' };
+        ui.kanbanFilters = { quick: 'all', origin: '', agent: '', priority: '', tier: '', engine: '' };
         renderView();
         break;
       case 'goto-kanban-filter':
@@ -2203,6 +2303,13 @@ document.addEventListener('change', async (e) => {
   if (e.target.id === 'level-c-checkbox') {
     const btn = document.getElementById('btn-level-c-confirm');
     if (btn) btn.disabled = !e.target.checked;
+    return;
+  }
+
+  if (e.target.hasAttribute('data-project-scope')) {
+    ui.projectScope = e.target.value;
+    if (ui.projectScope === 'all') loadAllProjects();
+    renderView();
     return;
   }
 

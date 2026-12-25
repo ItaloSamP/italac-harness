@@ -70,6 +70,11 @@ const ALLOWED_MATRIX = Object.freeze({
   SUPERSEDED: new Set(),
 });
 
+/** Local calendar day (YYYY-MM-DD). toISOString() would give tomorrow's date at night in Brazil. */
+export function localDay(date = new Date()) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
 const STATUS_LINE_RE =
   /^(PLANNING|IN_PROGRESS|IN_REVIEW|READY_TO_COMMIT|COMMITTED|SHIPPED|BLOCKED: .+|BLOCKED\((PLANNING|IN_PROGRESS|IN_REVIEW|READY_TO_COMMIT)\): .+|CANCELLED|SUPERSEDED: .+)$/;
 
@@ -298,6 +303,7 @@ export function validateReviewerAssignment({ tier = 'T2', assignee = null, revie
 export function normalizeFilePath(rawPath) {
   if (typeof rawPath !== 'string') return '';
   let cleaned = rawPath.trim();
+  if (/^(?:[-*]\s+)?TBD\b/.test(cleaned)) return ''; // "files not known yet" is not a path
   // Strip leading markdown bullet
   cleaned = cleaned.replace(/^[-*]\s+/, '');
   // Strip trailing description after em-dash or spaced hyphen
@@ -589,6 +595,14 @@ export function validateTransition(task, options = {}, context = {}) {
         details: { validationErrors: task.validationErrors || [] },
       };
     }
+    if (task.filesPending) {
+      return {
+        ok: false,
+        code: 'FILES_PENDING',
+        statusCode: 422,
+        message: 'Faltam os arquivos deste card. Detalhe com /blueprint antes de iniciar',
+      };
+    }
     const overlaps = findFileOverlaps(task, allTasks);
     if (overlaps.length > 0) {
       return {
@@ -704,7 +718,7 @@ export function validateTransition(task, options = {}, context = {}) {
  * Computes the deterministic demand queue (PRD §8.5 & AC-09.1..09.6).
  */
 export function computeQueue(tasks = [], { agent = null, today = null } = {}) {
-  const todayStr = today || new Date().toISOString().slice(0, 10);
+  const todayStr = today || localDay();
   const eligible = [];
   const ineligible = [];
 
@@ -744,6 +758,7 @@ export function computeQueue(tasks = [], { agent = null, today = null } = {}) {
         reasons.push('@committer só atua em READY_TO_COMMIT');
       }
       if (task.valid === false) reasons.push('Validador reprovou');
+      if (task.filesPending) reasons.push('Falta detalhar os arquivos');
       if (task.lock) reasons.push(`Já reivindicado por ${task.lock.agent}`);
       const overlaps = findFileOverlaps(task, tasks);
       if (overlaps.length > 0) {

@@ -38,6 +38,47 @@ describe('Harness Hub S1 — Store, State Machine & Atomic Locks', () => {
     rmSync(tmpRoot, { recursive: true, force: true });
   });
 
+  describe('unreadable board.json', () => {
+    const boardFile = () => join(tmpRoot, '.specs', 'hub', 'board.json');
+    const input = { title: 'Alfa', files: ['src/a.js'], acceptanceCriteria: ['imprime 1'], assignee: '@developer' };
+
+    it('refuses every write before touching any file, and keeps the damaged file byte for byte', () => {
+      const t = store.createTask(input);
+      const cardFile = join(tmpRoot, t.filePath);
+      const card = readFileSync(cardFile, 'utf8');
+      const writes = {
+        createTask: () => store.createTask({ ...input, title: 'Beta' }),
+        createTaskChain: () => store.createTaskChain({ tasks: [{ ...input, title: 'Gama' }] }),
+        updateTask: () => store.updateTask(t.id, { problem: 'outro' }),
+        toggleAc: () => store.toggleAc(t.id, 0, { done: true, evidence: 'ok' }),
+        moveTask: () => store.moveTask(t.id, { toStatus: 'IN_PROGRESS' }),
+        archiveTask: () => store.archiveTask(t.id),
+        unarchiveTask: () => store.unarchiveTask(t.id),
+        pruneTasks: () => store.pruneTasks(),
+        claimTask: () => store.claimTask(t.id, { agent: '@developer' }),
+        releaseClaim: () => store.releaseClaim(t.id, { force: true }),
+        updateConfig: () => store.updateConfig({ theme: 'light' }),
+        recordActivity: () => store.recordActivity({ type: 'x', message: 'x' }),
+      };
+      for (const damaged of ['<<<<<<< HEAD\r\n{"tasks":{}}\n=======', '', 'null', '[]', '{"tasks":[]}']) {
+        writeFileSync(boardFile(), damaged);
+        for (const [name, run] of Object.entries(writes)) assert.throws(run, { code: 'BOARD_UNREADABLE' }, `${name} with ${damaged}`);
+        assert.equal(readFileSync(boardFile(), 'utf8'), damaged);
+        assert.equal(readFileSync(cardFile, 'utf8'), card);
+        assert.equal(store.listTasks().length, 1);
+        assert.equal(store.getLock(t.id), null);
+        assert.match(store.getState().boardProblem, /board\.json/);
+      }
+    });
+
+    it('a missing file is a new board, not a problem', () => {
+      const t = store.createTask(input);
+      rmSync(boardFile());
+      assert.equal(store.getState().boardProblem, null);
+      assert.equal(store.moveTask(t.id, { toStatus: 'IN_PROGRESS' }).status, 'IN_PROGRESS');
+    });
+  });
+
   describe('Task creation & validate-task.mjs roundtrip', () => {
     it('creates a full task that passes real scripts/validate-task.mjs', () => {
       const task = store.createTask({
@@ -69,7 +110,7 @@ describe('Harness Hub S1 — Store, State Machine & Atomic Locks', () => {
       assert.match(out, /Task file: PASS \(0 errors/);
     });
 
-    it('supports quickCreate inline with concrete defaults passing validate-task.mjs', () => {
+    it('supports quickCreate inline: the card is valid in the Hub, and says its files are not known yet', () => {
       const task = store.createTask({
         title: 'Corrigir badge de prioridade',
         boardLane: 'to_fix',
@@ -83,6 +124,11 @@ describe('Harness Hub S1 — Store, State Machine & Atomic Locks', () => {
       assert.equal(task.meta.type, 'Bug');
       assert.equal(task.valid, true);
 
+      assert.ok(task.filesPending);
+      assert.deepEqual(task.files, [], 'no made-up path');
+
+      // Naming the files is what makes it ready for /build.
+      store.updateTask(task.id, { files: ['hub/web/styles.css'] });
       const out = runRealValidator(join(tmpRoot, task.filePath));
       assert.match(out, /Task file: PASS \(0 errors/);
     });
@@ -134,6 +180,7 @@ describe('Harness Hub S1 — Store, State Machine & Atomic Locks', () => {
         title: 'Planejamento flexivel',
         boardLane: 'planned',
         quickCreate: true,
+        files: ['hub/lib/example.mjs'],
       });
 
       for (const lane of PLANNING_LANES) {
@@ -294,7 +341,7 @@ describe('Harness Hub S1 — Store, State Machine & Atomic Locks', () => {
     });
 
     it('supports BLOCKED(<prev>) and restores exact previous status on unblock', () => {
-      const task = store.createTask({ title: 'Bloqueio e retorno', quickCreate: true });
+      const task = store.createTask({ title: 'Bloqueio e retorno', quickCreate: true, files: ['hub/lib/example.mjs'] });
       store.moveTask(task.id, { toStatus: 'IN_PROGRESS' });
       store.moveTask(task.id, { toStatus: 'IN_REVIEW' });
 
@@ -512,7 +559,8 @@ describe('Harness Hub S1 — Store, State Machine & Atomic Locks', () => {
       assert.ok(gates.some((g) => g.name === 'harness'));
       assert.ok(gates.some((g) => g.name === 'selftest'));
       const harnessGate = gates.find((g) => g.name === 'harness');
-      assert.equal(harnessGate.status, 'pass');
+      // The value depends on what ran on this machine; tracker.test.mjs covers exact statuses with a fixture.
+      assert.ok(['pass', 'fail', 'unrecorded', 'never'].includes(harnessGate.status), harnessGate.status);
       assert.equal(typeof harnessGate.warnings, 'number'); // value depends on the last local gate log
     });
   });

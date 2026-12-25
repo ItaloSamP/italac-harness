@@ -20,6 +20,7 @@ import {
   writeSync,
 } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { FILES_TBD, explainError } from './keeper.mjs';
 import {
   computeQueue,
   DESTINATIONS,
@@ -28,6 +29,7 @@ import {
   findUnmetDependencies,
   formatStatusLine,
   getRequiredReviewers,
+  localDay,
   normalizeFilePath,
   normalizeLabels,
   parseStatusLine,
@@ -267,8 +269,15 @@ export function validateTaskContent(rawText, filename = 'task-item.md') {
     );
   }
 
-  const files = (extractSection(text, 'Files') ?? '').split('\n').filter((l) => /^- /.test(l));
-  if (!files.length) errors.push('"## Files" lists no files');
+  const filesText = extractSection(text, 'Files') ?? '';
+  const files = filesText.split('\n').filter((l) => /^- /.test(l));
+  // Planned work may not know its files yet: "- TBD: <who defines it>". The hub keeps it out of execution;
+  // scripts/validate-task.mjs, which runs before /build, reports it as an error.
+  // Written by hand it is often one sentence: "A definir no /blueprint."
+  const tbd = files.find((l) => /^- TBD\b/.test(l)) || (files.length === 0 && /^(TBD|A definir|A detalhar)\b/i.test(filesText) ? filesText.split('\n')[0] : null);
+  const planned = /^(PLANNING|BLOCKED\(PLANNING\):.*|CANCELLED|SUPERSEDED:.*)$/.test(status || '');
+  if (tbd && !planned) errors.push('"## Files" is TBD — fix: name the files before /build');
+  else if (!files.length && !tbd) errors.push('"## Files" lists no files');
 
   const slices = (extractSection(text, 'Slices') ?? '')
     .split('\n')
@@ -297,7 +306,35 @@ export function validateTaskContent(rawText, filename = 'task-item.md') {
     profile,
     errors,
     warnings,
+    filesPending: tbd && planned ? tbd.replace(/^- TBD:?\s*/, '').trim() || 'Sem responsável definido' : null,
   };
+}
+
+// The status line, also when it was written as plain "Status: X" in the header (still a validation error).
+const LEGACY_STATUS_RE = /^Status:[ \t]*(.+)$/m;
+function readStatusValue(text) {
+  const strict = (text.match(/^## Status:\s*(.+)$/m) || [])[1];
+  return (strict ?? (text.split(/^## /m)[0].match(LEGACY_STATUS_RE) || [])[1] ?? '').trim();
+}
+
+/** Metadata the card file states under "## Orchestration"; used when board.json has no value. */
+function parseOrchestration(text) {
+  const body = extractSection(text, 'Orchestration');
+  if (!body) return {};
+  const get = (k) => {
+    const v = (body.match(new RegExp(`^- \\*\\*${k}:\\*\\*[ \\t]*(.*)$`, 'm')) || [])[1]?.trim();
+    return v && !/^(none|unassigned)$/i.test(v) ? v : undefined;
+  };
+  const ids = (v) => (v || '').split(',').map((x) => x.trim()).filter((x) => TASK_ID_RE.test(x));
+  const out = {
+    environment: get('Environment'),
+    assignee: (get('Agent')?.match(/@[a-z][a-z0-9-]*/) || [])[0],
+    priority: get('Priority'),
+    labels: get('Labels'),
+    parentTaskId: ids(get('Parent'))[0],
+    dependsOn: get('Depends on') ? ids(get('Depends on')) : undefined,
+  };
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined));
 }
 
 /**
@@ -308,7 +345,7 @@ export function parseTaskMarkdown(rawText, { id = '', filePath = '', mtimeMs = 0
   const titleMatch = text.match(/^#\s+Task:\s*(.+)$/m) || text.match(/^#\s+(.+)$/m);
   const title = titleMatch ? titleMatch[1].trim() : id || 'Sem título';
 
-  const rawStatus = (text.match(/^## Status:\s*(.+)$/m) || [])[1]?.trim() || '';
+  const rawStatus = readStatusValue(text);
   const parsedStatus = parseStatusLine(rawStatus);
 
   const source = extractSection(text, 'Source') ?? '';
@@ -387,6 +424,7 @@ export function parseTaskMarkdown(rawText, { id = '', filePath = '', mtimeMs = 0
     valid: validation.valid,
     validationErrors: validation.errors,
     validationWarnings: validation.warnings,
+    filesPending: validation.filesPending,
     mtimeMs,
     source,
     proof,
@@ -401,6 +439,7 @@ export function parseTaskMarkdown(rawText, { id = '', filePath = '', mtimeMs = 0
     decisionsTaken,
     needsFromUser,
     log,
+    orchestration: parseOrchestration(text),
   };
 }
 
@@ -413,6 +452,8 @@ function replaceStatusLine(rawText, newStatusValue) {
   let updated;
   if (/^## Status:\s*.*$/m.test(normalized)) {
     updated = normalized.replace(/^## Status:\s*.*$/m, () => `## Status: ${newStatusValue}`);
+  } else if (LEGACY_STATUS_RE.test(normalized.split(/^## /m)[0])) {
+    updated = normalized.replace(LEGACY_STATUS_RE, () => `## Status: ${newStatusValue}`);
   } else {
     updated = normalized.replace(/^(# .*\n)/, `$1\n## Status: ${newStatusValue}\n`);
   }
@@ -499,6 +540,13 @@ function appendLogLine(rawText, entry) {
   return eol === '\r\n' ? updated.replace(/\n/g, '\r\n') : updated;
 }
 
+/** One "## Files" line; "TBD: <who>" stays as text. */
+function fileLine(raw) {
+  const text = String(raw).replace(/[\r\n]+/g, ' ').trim().replace(/^-\s+/, ''); // a line break would open a new section
+  if (/^TBD\b/.test(text)) return `- ${text.replace(/\s+/g, ' ')}`;
+  return `- \`${normalizeFilePath(text) || text}\``;
+}
+
 /**
  * Builds a valid task markdown document that passes scripts/validate-task.mjs with 0 errors.
  */
@@ -537,17 +585,16 @@ function buildTaskMarkdown(input) {
   const fileLines =
     rawFiles.length > 0
       ? rawFiles.map((f) => {
-          const clean = normalizeFilePath(String(f));
-          return `- \`${clean || String(f).trim()}\``;
+          return fileLine(f);
         })
-      : ['- `hub/lib/store.mjs` — escopo inicial a refinar'];
+      : [fileLine(FILES_TBD)];
 
   const testScope =
     String(input.testScope || '').trim() ||
     'Run: node --test\nDo not run: full suite (that is the @committer gate)';
 
   const securityNotes = String(input.securityNotes || '').trim() || 'none';
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();
   const actor = input.actor || 'user';
 
   const normLabels = normalizeLabels(input.labels);
@@ -642,34 +689,44 @@ export function createStore(rootDir) {
   const agentsDir = join(root, '.claude', 'agents');
 
   // ---- board.json helpers ----
-  function readBoard() {
-    if (!existsSync(boardPath)) {
-      return {
-        version: 1,
-        config: { ...DEFAULT_CONFIG },
-        tasks: {},
-        activity: [],
-      };
-    }
+  /** `problem` says why the file cannot be used; a missing file is not a problem, it is a new board. */
+  function loadBoard() {
+    let parsed = {};
+    let problem = null;
+    const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
     try {
-      const parsed = JSON.parse(readFileSync(boardPath, 'utf8'));
-      return {
+      parsed = JSON.parse(readFileSync(boardPath, 'utf8'));
+      if (!isObject(parsed) || (parsed.tasks !== undefined && !isObject(parsed.tasks))) throw new Error('not a board');
+    } catch (err) {
+      parsed = {};
+      if (err.code !== 'ENOENT') {
+        problem = 'O arquivo .specs/hub/board.json está ilegível (conflito de merge ou JSON inválido). O Hub não grava nada até ele ser corrigido.';
+      }
+    }
+    return {
+      problem,
+      board: {
         version: parsed.version || 1,
         config: { ...DEFAULT_CONFIG, ...(parsed.config || {}) },
-        tasks: parsed.tasks && typeof parsed.tasks === 'object' ? parsed.tasks : {},
+        tasks: parsed.tasks || {},
         activity: Array.isArray(parsed.activity) ? parsed.activity : [],
-      };
-    } catch {
-      return {
-        version: 1,
-        config: { ...DEFAULT_CONFIG },
-        tasks: {},
-        activity: [],
-      };
-    }
+      },
+    };
+  }
+
+  /** For reading only: an unreadable file reads as an empty board. */
+  const readBoard = () => loadBoard().board;
+  const boardProblem = () => loadBoard().problem;
+
+  /** For changes: call it before touching any file, so a refused change leaves nothing half done. */
+  function editBoard() {
+    const { board, problem } = loadBoard();
+    if (problem) throw new StoreError('BOARD_UNREADABLE', problem, 409);
+    return board;
   }
 
   function writeBoard(board) {
+    editBoard(); // whatever the caller read, a damaged file is never replaced
     const normalized = {
       version: 1,
       config: { ...DEFAULT_CONFIG, ...(board.config || {}) },
@@ -680,7 +737,7 @@ export function createStore(rootDir) {
     return normalized;
   }
 
-  function pushActivity(board, { actor = 'user', engine = null, type, taskId = null, message }) {
+  function pushActivity(board, { actor = 'user', engine = null, type, taskId = null, message, commit = null }) {
     const evt = {
       id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       ts: new Date().toISOString(),
@@ -689,20 +746,21 @@ export function createStore(rootDir) {
       type,
       taskId,
       message,
+      ...(commit ? { commit } : {}),
     };
     board.activity = [evt, ...(board.activity || [])].slice(0, 200);
     return evt;
   }
 
   function recordActivity(event) {
-    const board = readBoard();
+    const board = editBoard();
     const evt = pushActivity(board, event);
     writeBoard(board);
     return evt;
   }
 
   function updateConfig(patch = {}) {
-    const board = readBoard();
+    const board = editBoard();
     if (patch.autoRunOnInProgress !== undefined) {
       if (typeof patch.autoRunOnInProgress !== 'boolean') {
         throw new StoreError('INVALID_CONFIG', 'autoRunOnInProgress deve ser boolean', 400);
@@ -802,7 +860,7 @@ export function createStore(rootDir) {
   }
 
   function cleanupStaleLocks() {
-    if (!existsSync(locksDir)) return [];
+    if (!existsSync(locksDir) || boardProblem()) return [];
     const recovered = [];
     for (const file of readdirSync(locksDir)) {
       if (!file.endsWith('.lock')) continue;
@@ -836,6 +894,7 @@ export function createStore(rootDir) {
     taskId,
     { agent = 'user', engine = 'mock', runId = null, pid = process.pid, ttlMs = 0, previousStatus = null } = {},
   ) {
+    editBoard(); // without its metadata a card could start with the wrong tier or agent
     const lockPath = getLockPath(taskId);
     mkdirSync(locksDir, { recursive: true });
 
@@ -930,7 +989,9 @@ export function createStore(rootDir) {
     return safeJoin(tasksDir, `${taskId}.md`);
   }
 
-  function buildMergedMeta(taskParsed, rawMeta = {}, defaultEngine = 'mock') {
+  function buildMergedMeta(taskParsed, boardMeta = {}, defaultEngine = 'mock') {
+    const rawMeta = { ...taskParsed.orchestration };
+    for (const [k, v] of Object.entries(boardMeta)) if (v !== undefined) rawMeta[k] = v;
     const tier = TIERS.includes(rawMeta.tier) ? rawMeta.tier : 'T2';
     const type = TYPES.includes(rawMeta.type) ? rawMeta.type : 'Feature';
     const priority = PRIORITIES.includes(rawMeta.priority) ? rawMeta.priority : 'P2';
@@ -1026,7 +1087,7 @@ export function createStore(rootDir) {
       throw new StoreError('TITLE_REQUIRED', 'Título obrigatório', 400);
     }
 
-    const board = readBoard();
+    const board = editBoard();
     const boardLane = input.boardLane || 'planned';
     if (!PLANNING_LANES.includes(boardLane)) {
       throw new StoreError(
@@ -1104,6 +1165,10 @@ export function createStore(rootDir) {
       dependsOn,
       acceptanceCriteria: acs,
     });
+    const check = validateTaskContent(markdown, filePath);
+    if (!check.valid) {
+      throw new StoreError('TASK_INVALID', `Card não criado: ${check.errors.map(explainError).join('. ')}`, 422, { validationErrors: check.errors });
+    }
     atomicWriteFile(filePath, markdown);
 
     const now = new Date().toISOString();
@@ -1349,7 +1414,7 @@ export function createStore(rootDir) {
 
   function updateTask(taskId, patch = {}, { actor = 'user', expectedMtimeMs } = {}) {
     validateTaskId(taskId);
-    const board = readBoard();
+    const board = editBoard();
     const task = readTaskById(taskId, board);
     if (!task) {
       throw new StoreError('NOT_FOUND', `Tarefa não encontrada: ${taskId}`, 404);
@@ -1444,7 +1509,7 @@ export function createStore(rootDir) {
         rawText = replaceSectionBody(
           rawText,
           'Files',
-          patch.files.map((f) => `- \`${normalizeFilePath(String(f))}\``).join('\n'),
+          patch.files.map(fileLine).join('\n'),
         );
       }
       if (Array.isArray(patch.acceptanceCriteria)) {
@@ -1457,8 +1522,13 @@ export function createStore(rootDir) {
         rawText = replaceSectionBody(rawText, 'Acceptance criteria', lines.join('\n'));
       }
       if (promoted) {
-        const today = new Date().toISOString().slice(0, 10);
+        const today = localDay();
         rawText = appendLogLine(rawText, `${today} — ${actor} — promovido de Prototype para ${nextTier}`);
+      }
+      // An edit may leave a broken card broken, but never breaks a valid one.
+      const check = validateTaskContent(rawText, filePath);
+      if (task.valid && !check.valid) {
+        throw new StoreError('TASK_INVALID', `A edição deixaria o card inválido: ${check.errors.map(explainError).join('. ')}`, 422, { validationErrors: check.errors });
       }
       atomicWriteFile(filePath, rawText);
     }
@@ -1518,7 +1588,7 @@ export function createStore(rootDir) {
 
   function toggleAc(taskId, acIndex, { done, evidence, text, actor = 'user', expectedMtimeMs } = {}) {
     validateTaskId(taskId);
-    const board = readBoard();
+    const board = editBoard();
     const task = readTaskById(taskId, board);
     if (!task) {
       throw new StoreError('NOT_FOUND', `Tarefa não encontrada: ${taskId}`, 404);
@@ -1559,7 +1629,7 @@ export function createStore(rootDir) {
 
   function moveTask(taskId, options = {}) {
     validateTaskId(taskId);
-    const board = readBoard();
+    const board = editBoard();
     const allTasks = listTasks();
     const task = allTasks.find((t) => t.id === taskId);
     if (!task) {
@@ -1602,7 +1672,7 @@ export function createStore(rootDir) {
     });
     rawText = replaceStatusLine(rawText, statusLine);
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDay();
     const extra =
       check.toStatus === 'BLOCKED'
         ? ` (${check.blockedReason})`
@@ -1704,7 +1774,7 @@ export function createStore(rootDir) {
 
   function archiveTask(taskId, { actor = 'user', nowMs = Date.now() } = {}) {
     validateTaskId(taskId);
-    const board = readBoard();
+    const board = editBoard();
     const task = readTaskById(taskId, board);
     if (!task) {
       throw new StoreError('NOT_FOUND', `Tarefa não encontrada: ${taskId}`, 404);
@@ -1737,7 +1807,7 @@ export function createStore(rootDir) {
 
   function unarchiveTask(taskId, { actor = 'user' } = {}) {
     validateTaskId(taskId);
-    const board = readBoard();
+    const board = editBoard();
     const task = readTaskById(taskId, board);
     if (!task) {
       throw new StoreError('NOT_FOUND', `Tarefa não encontrada: ${taskId}`, 404);
@@ -1760,7 +1830,7 @@ export function createStore(rootDir) {
   }
 
   function pruneTasks({ nowMs = Date.now(), actor = 'system' } = {}) {
-    const board = readBoard();
+    const board = editBoard();
     const autoArchiveDays = Number(board.config?.autoArchiveDays ?? DEFAULT_CONFIG.autoArchiveDays);
     const autoExpireDays = Number(board.config?.autoExpireDays ?? DEFAULT_CONFIG.autoExpireDays);
     const tasks = listTasks();
@@ -1860,6 +1930,9 @@ export function createStore(rootDir) {
           validationErrors: task.validationErrors,
         });
       }
+      if (task.filesPending) {
+        throw new StoreError('FILES_PENDING', 'Faltam os arquivos deste card. Detalhe com /blueprint antes de iniciar', 422);
+      }
       const overlaps = findFileOverlaps(task, allTasks);
       if (overlaps.length > 0) {
         throw new StoreError(
@@ -1943,6 +2016,7 @@ export function createStore(rootDir) {
 
   function releaseClaim(taskId, { agent = null, runId = null, force = false, reason = null } = {}) {
     validateTaskId(taskId);
+    editBoard();
     const task = readTaskById(taskId);
     if (!task) {
       throw new StoreError('NOT_FOUND', `Tarefa não encontrada: ${taskId}`, 404);
@@ -2221,6 +2295,20 @@ export function createStore(rootDir) {
     const header = section.findIndex((l) => /^\|\s*Gate\b/.test(l));
     if (header < 0) return [];
 
+    const recorded = new Map();
+    try {
+      for (const l of readFileSync(join(logsDir, 'gate-results.jsonl'), 'utf8').split('\n').slice(-500)) {
+        try {
+          const r = JSON.parse(l);
+          if (typeof r?.gate === 'string') recorded.set(r.gate, r);
+        } catch {
+          // skip a torn line
+        }
+      }
+    } catch {
+      // written by scripts/gate.mjs; absent in older installs
+    }
+
     const gates = [];
     for (const raw of section.slice(header + 1)) {
       const line = raw.trim();
@@ -2253,13 +2341,21 @@ export function createStore(rootDir) {
             warnings = logLines.filter((l) => /^warn\s/i.test(l)).length;
           }
           if (/\bFAIL\b|^ERROR\s/m.test(content)) status = 'fail';
-          else if (/\bPASS\b/m.test(content) || logLines.length > 0) status = 'pass';
+          else if (/\bPASS\b/m.test(content)) status = 'pass';
+          else status = 'unrecorded'; // it ran, but nothing says how it ended
         } catch {
           status = 'never';
         }
       }
 
+      const result = recorded.get(name);
+      if (result) {
+        status = result.pass === true ? 'pass' : 'fail';
+        lastRunAt = result.finishedAt || lastRunAt;
+      }
+
       gates.push({
+        exitCode: result?.exitCode ?? null,
         name,
         command,
         baseline,
@@ -2288,6 +2384,7 @@ export function createStore(rootDir) {
     return {
       ok: true,
       repoRoot: root,
+      boardProblem: boardProblem(),
       config: board.config,
       tasks,
       queue,
@@ -2316,15 +2413,34 @@ export function createStore(rootDir) {
     };
 
     const targets = [tasksDir, hubDir, logsDir, join(specsDir, 'harness')];
-    for (const dir of targets) {
-      if (!existsSync(dir)) continue;
+    const watched = new Set();
+    const attach = () => {
+      for (const dir of targets) {
+        if (watched.has(dir) || !existsSync(dir)) continue;
+        try {
+          const w = fsWatch(dir, { persistent: false }, (_eventType, filename) => {
+            // logs/hub is the tracker's own storage; it announces its changes itself
+            if (filename && (String(filename).includes('.tmp-') || (dir === logsDir && String(filename) === 'hub'))) return;
+            emit(filename ? `${basename(dir)}/${filename}` : basename(dir));
+          });
+          w.on('error', (err) => onError(err));
+          watchers.push(w);
+          watched.add(dir);
+        } catch (err) {
+          onError(err);
+        }
+      }
+    };
+    attach();
+    if (existsSync(specsDir)) {
       try {
-        const w = fsWatch(dir, { persistent: false }, (_eventType, filename) => {
-          if (filename && String(filename).includes('.tmp-')) return;
-          emit(filename ? `${basename(dir)}/${filename}` : basename(dir));
+        const parent = fsWatch(specsDir, { persistent: false }, (_eventType, filename) => {
+          const before = watched.size;
+          attach();
+          if (watched.size > before) emit(String(filename || 'specs'));
         });
-        w.on('error', (err) => onError(err));
-        watchers.push(w);
+        parent.on('error', (err) => onError(err));
+        watchers.push(parent);
       } catch (err) {
         onError(err);
       }
@@ -2351,6 +2467,8 @@ export function createStore(rootDir) {
     locksDir,
     boardPath,
     readBoard,
+    boardProblem,
+    assertBoardReadable: () => void editBoard(),
     updateConfig,
     recordActivity,
     listTasks,

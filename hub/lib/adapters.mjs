@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { locatorArgs } from './no-cwd-exec.mjs';
 import { createHash } from 'node:crypto';
 import {
   existsSync,
@@ -348,7 +349,19 @@ export function generateAllProjections(canonical) {
  * @param {string} binary
  * @returns {{ installed: boolean, version: string | null }}
  */
-export function detectCliBinary(binary) {
+const CLI_CACHE_MS = 10 * 60_000;
+const cliCache = new Map();
+
+// Asking four CLIs for their version takes over a second and blocks the server; it rarely changes.
+export function detectCliBinary(binary, { now = Date.now(), probe = probeCliBinary } = {}) {
+  const hit = cliCache.get(binary);
+  if (hit && now - hit.at < CLI_CACHE_MS) return hit.value;
+  const value = probe(binary);
+  cliCache.set(binary, { at: now, value });
+  return value;
+}
+
+function probeCliBinary(binary) {
   if (typeof binary !== 'string' || !/^[a-zA-Z0-9._-]+$/.test(binary)) {
     return { installed: false, version: null };
   }
@@ -356,7 +369,7 @@ export function detectCliBinary(binary) {
   const locator = process.platform === 'win32' ? 'where' : 'which';
   let foundPath = null;
   try {
-    const out = execFileSync(locator, [binary], {
+    const out = execFileSync(locator, locatorArgs(binary), {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: 1500,

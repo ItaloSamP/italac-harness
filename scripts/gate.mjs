@@ -7,8 +7,11 @@
 // Exit: 0 all pass · 1 at least one FAIL · 2 NO GATE DEFINED · 3 unreadable table, usage, or a max: row the user never accepted.
 // The commands are the project's own trusted configuration: they are run through the shell as written.
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+
+// Windows would run a git.exe that sits in the project folder before the one on PATH.
+process.env.NoDefaultCurrentDirectoryInExePath = '1';
 
 const stop = (code, msg) => {
   console.log(msg);
@@ -84,11 +87,21 @@ function execute(command, fd) {
   });
 }
 
+// Which commit a run proves: HEAD, and whether tracked files outside .specs/ had uncommitted changes. Null without git.
+function gitState() {
+  const git = (...args) => spawnSync('git', ['--no-optional-locks', ...args], { cwd: root, encoding: 'utf8', windowsHide: true });
+  const head = git('rev-parse', '--verify', 'HEAD');
+  const status = git('status', '--porcelain', '--untracked-files=no', '--', '.', ':(exclude).specs');
+  return { commit: head.status === 0 ? head.stdout.trim() : null, dirty: status.status === 0 ? status.stdout !== '' : null };
+}
+
 mkdirSync(join(root, '.specs', 'logs'), { recursive: true });
 let failed = false;
 for (const g of gates) {
   const log = `.specs/logs/gate-${g.name.replace(/[^\w.-]+/g, '-')}.log`;
   const fd = openSync(join(root, log), 'w');
+  const ranOn = gitState();
+  const startedAt = Date.now();
   const run = await execute(g.command, fd);
   closeSync(fd);
   const output = readFileSync(join(root, log), 'utf8').trimEnd().split(/\r?\n/);
@@ -109,6 +122,8 @@ for (const g of gates) {
     detail = `exit ${run.status ?? run.signal}`;
   }
   console.log(`${pass ? 'PASS' : 'FAIL'} ${g.name} (${detail})`);
+  // One line per run, so a reader (the Hub) knows the real result instead of guessing it from the log text.
+  appendFileSync(join(root, '.specs', 'logs', 'gate-results.jsonl'), `${JSON.stringify({ gate: g.name, command: g.command, exitCode: run.status ?? null, pass, detail, ...ranOn, finishedAt: new Date().toISOString(), durationMs: Date.now() - startedAt })}\n`);
   if (hint) console.log(hint);
   if (!pass) {
     failed = true;

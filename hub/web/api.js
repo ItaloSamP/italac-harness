@@ -60,6 +60,26 @@ async function request(path, options = {}) {
 }
 
 export const api = {
+  getTimeline(taskId) {
+    return request(`/api/tasks/${encodeURIComponent(taskId)}/timeline`);
+  },
+
+  getAllProjects() {
+    return request('/api/board');
+  },
+
+  getImprovements() {
+    return request('/api/improvements');
+  },
+
+  createImprovement(key) {
+    return request('/api/improvements', { method: 'POST', body: { key } });
+  },
+
+  undoEvent(eventId) {
+    return request(`/api/events/${encodeURIComponent(eventId)}/undo`, { method: 'POST', body: {} });
+  },
+
   getState() {
     return request('/api/state');
   },

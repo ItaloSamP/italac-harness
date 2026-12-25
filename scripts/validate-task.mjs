@@ -56,6 +56,8 @@ if (profile === 'full' && (!proof || /^</.test(proof))) errors.push('no external
 
 const files = (section('Files') ?? '').split('\n').filter((l) => /^- /.test(l));
 if (!files.length) errors.push('"## Files" lists no files');
+// "- TBD: <who defines it>" is how a planned card says its files are unknown; it is not enough to build.
+if (files.some((l) => /^- TBD\b/.test(l))) errors.push('"## Files" is TBD — fix: name the files before /build');
 
 // Slices must not share files: two writers never touch the same file.
 const slices = (section('Slices') ?? '').split('\n').filter((l) => /^\| *S\d+/.test(l));

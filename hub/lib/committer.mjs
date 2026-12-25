@@ -4,30 +4,98 @@
 // Zero dependencies — Node.js v24 native ESM.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { existsSync, lstatSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { GIT_HARDENING } from './reconcile.mjs';
+import { expandBraces, scopeMatch } from './scope.mjs';
 import { normalizeFilePath } from './state-machine.mjs';
 import { StoreError } from './store.mjs';
 
 const FORBIDDEN_STAGE_RE =
-  /(^|\/)(\.env($|\.)|\.specs\/logs\/|secrets\/|.*\.pem$|.*\.key$|.*\.pfx$|.*\.p12$|.*\.kdbx$)/i;
+  /(^|\/)(\.env($|\.)|[^/]*\.env$|\.specs\/logs\/|secrets\/|\.mcp\.local\.json$|[^/]*credentials[^/]*\.json$|service[-_]account[^/]*\.json$|\.git-credentials$|\.aws\/credentials$|\.docker\/config\.json$|\.envrc$|\.pgpass$|\.htpasswd$|id_(rsa|dsa|ecdsa|ed25519)([_-][^/.]*)?(\.(bak|old|orig))?$|\.npmrc(\.(bak|old|orig))?$|[._]netrc$|\.pypirc$|.*\.(pem|key|pfx|p12|p8|jks|keystore|kdbx|ppk)(\.(bak|old|orig))?$)/i;
 
-function runGit(rootDir, args) {
+function runGit(rootDir, args, input) {
   return execFileSync('git', args, {
     cwd: rootDir,
     encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
+    input,
+    stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+    maxBuffer: 64 * 1024 * 1024,
     shell: false,
   });
 }
+const readGit = (rootDir, args) => runGit(rootDir, [...GIT_HARDENING, ...args]);
 
-function isTrackedInGit(rootDir, relPath) {
-  try {
-    const out = runGit(rootDir, ['ls-files', '--', relPath]).trim();
-    return Boolean(out);
-  } catch {
-    return false;
+/** A pattern whose first segment is the repository itself or a wildcard covers files the card is not about. */
+function isTooBroad(pattern) {
+  return pattern.startsWith(':') || expandBraces(pattern).some((p) => {
+    const first = p.split('/')[0];
+    return first === '.' || /[*?]/.test(first);
+  });
+}
+
+/** git prints paths from the top of the repository; the workspace may be a folder inside it. */
+function gitPaths(rootDir) {
+  const prefix = readGit(rootDir, ['rev-parse', '--show-prefix']).trim();
+  return (path) => (!path.startsWith(prefix) ? null : path.slice(prefix.length));
+}
+
+/** The concrete changed files this card may commit. Card text never reaches git as a pattern. */
+function filesToCommit(rootDir, task) {
+  const declared = (Array.isArray(task.files) ? task.files : []).map((f) => normalizeFilePath(String(f || ''))).filter(Boolean);
+  const broad = declared.filter(isTooBroad);
+  if (broad.length > 0) {
+    throw new StoreError('SCOPE_TOO_BROAD', `Escopo amplo demais para comitar: ${broad.slice(0, 5).join(', ')}. Liste pastas ou arquivos do card.`, 422, { files: broad });
   }
+  const status = readGit(rootDir, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
+  const toPath = gitPaths(rootDir);
+  const entries = status
+    .split('\0')
+    .filter((entry) => entry.length > 3 && !entry.endsWith('/'))
+    .map((entry) => ({ code: entry.slice(0, 2), path: toPath(entry.slice(3)) }))
+    .filter((e) => e.path);
+  // Staged as new and then deleted from disk: nothing to commit. It stays in the index, which is its last copy.
+  const vanished = entries.filter((e) => e.code === 'AD').map((e) => e.path);
+  const changed = [...new Set(entries.map((e) => e.path))].filter((f) => !vanished.includes(f));
+  // A staged deletion is in neither the index nor the disk, and `git add` refuses a path it cannot find.
+  const addable = new Set(entries.filter((e) => e.code !== 'D ').map((e) => e.path));
+  const inScope = changed.filter((f) => f !== task.filePath && scopeMatch(declared, f) >= 0);
+  const product = inScope.filter((f) => !FORBIDDEN_STAGE_RE.test(f));
+  if (product.length === 0) {
+    throw new StoreError(
+      'FILES_NOT_FOUND',
+      'Nenhum arquivo declarado no card tem mudança para comitar neste checkout. Se o trabalho já foi comitado, use Reconciliar com git; se está em outro worktree, comite lá.',
+      422,
+      { files: declared },
+    );
+  }
+  // `git commit --only` reads the disk: a file taken out of git (`git rm --cached`) would go in with what it has now.
+  const kept = entries.filter((e) => e.code.includes('D') && product.includes(e.path) && lstatSync(join(rootDir, e.path), { throwIfNoEntry: false })).map((e) => e.path);
+  // On a disk that ignores letter case, the old name of `git mv Foo.js foo.js` still resolves, to the renamed file.
+  const recased = kept.filter((f) => entries.some((e) => !e.code.includes('D') && e.path !== f && e.path.toLowerCase() === f.toLowerCase()));
+  if (recased.length > 0) {
+    throw new StoreError(
+      'CASE_ONLY_RENAME',
+      `Só mudou maiúscula ou minúscula no nome: ${recased.slice(0, 5).join(', ')}. O Hub não consegue comitar essa troca; faça este commit no terminal. O arquivo no disco é o renomeado: mantenha.`,
+      422,
+      { files: recased },
+    );
+  }
+  if (kept.length > 0) {
+    throw new StoreError(
+      'REMOVED_BUT_ON_DISK',
+      `Removido do git, mas ainda no disco: ${kept.slice(0, 5).join(', ')}. O Hub não comita, porque o conteúdo atual iria junto. Apague do disco ou faça este commit no terminal.`,
+      422,
+      { files: kept },
+    );
+  }
+  const files = changed.includes(task.filePath) ? [...product, task.filePath] : product;
+  return {
+    files,
+    toAdd: files.filter((f) => addable.has(f)),
+    skipped: [...inScope.filter((f) => FORBIDDEN_STAGE_RE.test(f)), ...vanished.filter((f) => scopeMatch(declared, f) >= 0)],
+    vanished,
+  };
 }
 
 function formatCommitMessage(task, customMessage = null) {
@@ -60,36 +128,13 @@ function formatCommitMessage(task, customMessage = null) {
   return `${headerPrefix}${summary}`;
 }
 
-function collectSafeStagePaths(rootDir, task) {
-  const absRoot = resolve(rootDir);
-  const rawCandidates = [
-    ...(Array.isArray(task.files) ? task.files : []),
-    ...(task.filePath ? [task.filePath] : []),
-  ];
-  const seen = new Set();
-  const paths = [];
-  for (const raw of rawCandidates) {
-    const clean = normalizeFilePath(String(raw || ''));
-    if (!clean || clean.startsWith('..') || clean.startsWith('/') || FORBIDDEN_STAGE_RE.test(clean)) {
-      continue;
-    }
-    const abs = resolve(absRoot, clean);
-    if (abs !== absRoot && !abs.startsWith(absRoot + sep)) continue;
-    if (!existsSync(abs) && !isTrackedInGit(absRoot, clean)) continue;
-    if (!seen.has(clean)) {
-      seen.add(clean);
-      paths.push(clean);
-    }
-  }
-  return paths;
-}
-
 /**
  * Executes the local @committer gate + stage-by-path + git commit + COMMITTED transition.
  */
 export function commitTask(rootDir, store, taskId, options = {}) {
   const { runGate = true, message = null } = options;
   const absRoot = resolve(rootDir);
+  store.assertBoardReadable();
   const task = store.getTask(taskId);
   if (!task) {
     throw new StoreError('NOT_FOUND', `Tarefa não encontrada: ${taskId}`, 404);
@@ -144,31 +189,34 @@ export function commitTask(rootDir, store, taskId, options = {}) {
     }
   }
 
-  const stageCandidates = collectSafeStagePaths(absRoot, task);
-  if (stageCandidates.length > 0) {
-    runGit(absRoot, ['add', '--', ...stageCandidates]);
+  const { files, toAdd, skipped, vanished } = filesToCommit(absRoot, task);
+  // Staged by someone else: not ours to commit, and a sign that two writers share this checkout.
+  const foreign = readGit(absRoot, ['diff', '--cached', '--name-only', '--no-renames', '-z'])
+    .split('\0')
+    .filter(Boolean)
+    .map(gitPaths(absRoot))
+    .filter((f) => f === null || !(files.includes(f) || (vanished.includes(f) && scopeMatch(task.files, f) >= 0)));
+  if (foreign.length > 0) {
+    const names = foreign.map((f) => f ?? '(fora deste projeto)');
+    throw new StoreError(
+      'FOREIGN_STAGED_FILES',
+      `Há ${names.length} arquivo(s) já preparados que não são deste card: ${names.slice(0, 5).join(', ')}`,
+      409,
+      { files: names.slice(0, 50) },
+    );
   }
 
-  const stagedOut = runGit(absRoot, ['diff', '--cached', '--name-only']).trim();
-  const stagedFiles = stagedOut
-    ? stagedOut.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
-    : [];
-
-  let commitHash = null;
-  let alreadyClean = false;
-
-  if (stagedFiles.length > 0) {
-    const commitMsg = formatCommitMessage(task, message);
-    try {
-      runGit(absRoot, ['commit', '-m', commitMsg]);
-    } catch (err) {
-      const detail = `${err.stdout || ''}\n${err.stderr || ''}`.trim() || err.message;
-      throw new StoreError('GIT_COMMIT_FAILED', `Falha ao executar git commit: ${detail}`, 422);
-    }
-    commitHash = runGit(absRoot, ['rev-parse', '--short', 'HEAD']).trim();
-  } else {
-    alreadyClean = true;
+  const nul = (list) => `${list.join('\0')}\0`;
+  const fromStdin = ['--pathspec-from-file=-', '--pathspec-file-nul'];
+  try {
+    if (toAdd.length > 0) runGit(absRoot, ['--literal-pathspecs', 'add', ...fromStdin], nul(toAdd));
+    // --only: a file staged by someone else since the check above stays out of this commit.
+    runGit(absRoot, ['--literal-pathspecs', 'commit', '--only', '-m', formatCommitMessage(task, message), ...fromStdin], nul(files));
+  } catch (err) {
+    const detail = `${err.stdout || ''}\n${err.stderr || ''}`.trim() || err.message;
+    throw new StoreError('GIT_COMMIT_FAILED', `Falha ao executar git commit: ${detail}`, 422);
   }
+  const commitHash = runGit(absRoot, ['rev-parse', '--short', 'HEAD']).trim();
 
   const committedTask = store.moveTask(taskId, {
     toStatus: 'COMMITTED',
@@ -179,16 +227,15 @@ export function commitTask(rootDir, store, taskId, options = {}) {
     actor: '@committer',
     type: 'task_committed',
     taskId,
-    message: commitHash
-      ? `Commit local ${commitHash}: ${task.title}`
-      : `Concluída em COMMITTED (${task.title})`,
+    message: `Commit local ${commitHash}: ${task.title}`,
+    commit: commitHash,
   });
 
   return {
     ok: true,
     task: committedTask,
     commitHash,
-    stagedFiles,
-    alreadyClean,
+    stagedFiles: files,
+    skippedFiles: skipped,
   };
 }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
@@ -21,6 +21,14 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const REPO_ROOT = resolve(__dirname, '..', '..');
 const HUB_CLI = join(REPO_ROOT, 'scripts', 'hub.mjs');
+
+/** Runs the CLI without blocking this process: the hub under test lives here, and its idle connections expire while it is blocked. */
+function runCli(file, args, { input = '', ...options } = {}) {
+  return new Promise((ok, fail) => {
+    const child = execFile(file, args, options, (err, stdout) => (err ? fail(Object.assign(err, { status: err.code })) : ok(stdout)));
+    child.stdin.end(input);
+  });
+}
 
 function createTempRepo() {
   const dir = mkdtempSync(join(tmpdir(), 'harness-hub-s4-'));
@@ -611,18 +619,18 @@ describe('Harness Hub Server (S4) & CLI E2E', () => {
     const cliTaskId = (await res.json()).task.id;
 
     // --help
-    const helpOut = execFileSync(process.execPath, [HUB_CLI, '--help'], { encoding: 'utf8' });
+    const helpOut = await runCli(process.execPath, [HUB_CLI, '--help'], { encoding: 'utf8' });
     assert.match(helpOut, /Harness Hub CLI/);
 
     // status
-    const statusOut = execFileSync(process.execPath, [HUB_CLI, 'status', '--root', tmpDir, '--json'], {
+    const statusOut = await runCli(process.execPath, [HUB_CLI, 'status', '--root', tmpDir, '--json'], {
       encoding: 'utf8',
     });
     const statusJson = JSON.parse(statusOut);
     assert.ok(statusJson.tasksTotal >= 1);
 
     // queue --bucket build --json
-    const queueOut = execFileSync(
+    const queueOut = await runCli(
       process.execPath,
       [HUB_CLI, 'queue', '--bucket', 'build', '--root', tmpDir, '--json'],
       { encoding: 'utf8' },
@@ -631,7 +639,7 @@ describe('Harness Hub Server (S4) & CLI E2E', () => {
     assert.ok(queueJson.eligible.some((i) => i.taskId === cliTaskId));
 
     // claim
-    const claimOut = execFileSync(
+    const claimOut = await runCli(
       process.execPath,
       [HUB_CLI, 'claim', cliTaskId, '--agent', '@developer', '--ai', 'mock', '--root', tmpDir, '--json'],
       { encoding: 'utf8' },
@@ -643,7 +651,7 @@ describe('Harness Hub Server (S4) & CLI E2E', () => {
     // Duplicate claim fails (task is now IN_PROGRESS / claimed)
     let dupStatus = 0;
     try {
-      execFileSync(
+      await runCli(
         process.execPath,
         [HUB_CLI, 'claim', cliTaskId, '--agent', '@developer', '--ai', 'mock', '--root', tmpDir],
         { encoding: 'utf8', stdio: 'pipe' },
@@ -654,7 +662,7 @@ describe('Harness Hub Server (S4) & CLI E2E', () => {
     assert.ok(dupStatus === 1 || dupStatus === 2, `Expected non-zero exit code, got ${dupStatus}`);
 
     // release
-    const relOut = execFileSync(
+    const relOut = await runCli(
       process.execPath,
       [HUB_CLI, 'release', cliTaskId, '--agent', '@developer', '--root', tmpDir, '--json'],
       { encoding: 'utf8' },
@@ -665,7 +673,7 @@ describe('Harness Hub Server (S4) & CLI E2E', () => {
     assert.equal(relJson.task.status, 'PLANNING');
 
     // sync --check (already synced in previous test -> exit 0)
-    const syncOut = execFileSync(
+    const syncOut = await runCli(
       process.execPath,
       [HUB_CLI, 'sync', '--check', '--root', tmpDir, '--json'],
       { encoding: 'utf8' },
@@ -715,7 +723,7 @@ describe('Harness Hub Server (S4) & CLI E2E', () => {
     assert.ok(filteredBody.tasks.some((t) => t.id === chainBody.idMap.S2));
 
     // CLI create
-    const cliCreateOut = execFileSync(
+    const cliCreateOut = await runCli(
       process.execPath,
       [
         HUB_CLI,
@@ -767,7 +775,7 @@ describe('Harness Hub Server (S4) & CLI E2E', () => {
         },
       ],
     });
-    const cliPlanOut = execFileSync(
+    const cliPlanOut = await runCli(
       process.execPath,
       [HUB_CLI, 'plan', '--stdin', '--root', tmpDir, '--json'],
       { encoding: 'utf8', input: planPayload },
@@ -843,21 +851,21 @@ describe('Harness Hub Server (S4) & CLI E2E', () => {
 
     // CLI archive / unarchive / prune
     const cliArch = JSON.parse(
-      execFileSync(process.execPath, [HUB_CLI, 'archive', taskId, '--root', tmpDir, '--json'], {
+      await runCli(process.execPath, [HUB_CLI, 'archive', taskId, '--root', tmpDir, '--json'], {
         encoding: 'utf8',
       }),
     );
     assert.equal(cliArch.task.meta.archived, true);
 
     const cliUnarch = JSON.parse(
-      execFileSync(process.execPath, [HUB_CLI, 'unarchive', taskId, '--root', tmpDir, '--json'], {
+      await runCli(process.execPath, [HUB_CLI, 'unarchive', taskId, '--root', tmpDir, '--json'], {
         encoding: 'utf8',
       }),
     );
     assert.equal(cliUnarch.task.meta.archived, false);
 
     const cliPrune = JSON.parse(
-      execFileSync(process.execPath, [HUB_CLI, 'prune', '--root', tmpDir, '--json'], {
+      await runCli(process.execPath, [HUB_CLI, 'prune', '--root', tmpDir, '--json'], {
         encoding: 'utf8',
       }),
     );
@@ -998,5 +1006,29 @@ describe('Harness Hub Server (S4) & CLI E2E', () => {
       await gitHub.stop();
       rmSync(gitRepo, { recursive: true, force: true });
     }
+  });
+
+  it('an unreadable board.json is reported in the state, refuses writes with 409 and is not replaced', async () => {
+    const file = join(tmpDir, '.specs', 'hub', 'board.json');
+    const good = readFileSync(file);
+    const [task] = (await (await fetch(`${baseUrl}/api/state`)).json()).tasks;
+    try {
+      writeFileSync(file, '<<<<<<< HEAD');
+      const res = await fetch(`${baseUrl}/api/state`);
+      assert.equal(res.status, 200);
+      const state = await res.json();
+      assert.match(state.boardProblem, /board\.json/);
+      assert.equal(state.tracker.reason, state.boardProblem);
+      const patch = await fetch(`${baseUrl}/api/tasks/${task.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ priority: 'P0' }),
+      });
+      assert.equal(patch.status, 409);
+      assert.equal(readFileSync(file, 'utf8'), '<<<<<<< HEAD');
+    } finally {
+      writeFileSync(file, good);
+    }
+    assert.equal((await (await fetch(`${baseUrl}/api/state`)).json()).boardProblem, null);
   });
 });

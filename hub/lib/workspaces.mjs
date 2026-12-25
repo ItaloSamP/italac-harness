@@ -19,6 +19,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
+import './no-cwd-exec.mjs';
 import { syncAdapters } from './adapters.mjs';
 import { applyMcpPreset, togglePack } from './mcp.mjs';
 import { createRunner } from './runner.mjs';
@@ -490,6 +491,15 @@ export function createWorkspaceManager(options = {}) {
 
     const ws = getActiveWorkspace();
     return getOrCreateContext(ws);
+  }
+
+  /** Context of a project the hub already lists, found by path, without making it the active one. */
+  function getContextByPath(dirPath) {
+    if (typeof dirPath !== 'string' || !dirPath || dirPath.length > MAX_PATH_LENGTH || dirPath.includes('\0')) return null;
+    const wanted = normalizeForCompare(resolve(dirPath));
+    const { workspaces } = discoverWorkspaces();
+    const ws = workspaces.find((w) => normalizeForCompare(w.path) === wanted);
+    return ws ? getOrCreateContext(ws) : null;
   }
 
   function selectWorkspace(id) {
@@ -999,6 +1009,8 @@ export function createWorkspaceManager(options = {}) {
     setBase,
     getActiveWorkspace,
     getActiveContext,
+    getContextByPath,
+    openContexts: () => [...contexts.values()],
     selectWorkspace,
     createWorkspace,
     stopAll,

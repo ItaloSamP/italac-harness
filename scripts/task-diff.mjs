@@ -30,6 +30,8 @@ if (init && !taskFile) fail(USAGE);
 
 let root = process.cwd();
 // Git output is read as text; paths are asked for NUL-separated and unquoted.
+// Windows would run a git.exe that sits in the project folder before the one on PATH.
+process.env.NoDefaultCurrentDirectoryInExePath = '1';
 const git = (args, opts = {}) => spawnSync('git', ['-c', 'core.quotepath=false', ...args], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28, ...opts });
 const top = git(['rev-parse', '--show-toplevel']);
 if (top.status !== 0) fail('not a git repository — fix: run it inside the project repository');

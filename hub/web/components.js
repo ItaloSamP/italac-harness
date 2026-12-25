@@ -404,9 +404,14 @@ function greetingForNow() {
   return h < 5 ? 'Boa madrugada' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
 }
 
+export function renderLoading() {
+  return `<div class="empty-state" role="status"><div class="empty-state-icon">${icon('spinner', 24, 'spin')}</div><div class="empty-state-title">Lendo o projeto…</div></div>`;
+}
+
 export function renderMissionControl(state, ui) {
   const tasks = state.tasks || [];
   const activeRuns = state.activeRuns || [];
+  const working = tasks.filter((t) => !activeRuns.some((r) => r.taskId === t.id) && (t.tracking?.agents?.length || t.lock));
   const gates = state.gates || [];
   const incidents = state.incidents || { open: [], fixedCount: 0 };
   const activity = state.activity || [];
@@ -529,6 +534,10 @@ export function renderMissionControl(state, ui) {
                       <button type="button" class="btn btn-secondary btn-sm" data-nav-jump="github">${icon('github', 14)} Importar do GitHub Inbox</button>
                     </div>
                   </div>`
+                : activeRuns.length === 0 && working.length > 0
+                ? `<div class="live-list">${working.slice(0, 8).map((t) => `
+                    <div class="live-row"><div class="live-row-main"><div class="live-row-title">${escapeHtml(t.title)}</div>${renderTrackingRow(t)}</div>
+                    <button type="button" class="btn btn-secondary btn-sm" data-action="open-task" data-task-id="${escapeHtml(t.id)}">Abrir</button></div>`).join('')}</div>`
                 : activeRuns.length === 0
                 ? `<div class="empty-state">
                     <div class="empty-state-icon">${icon('terminal', 24)}</div>
@@ -629,6 +638,8 @@ export function renderMissionControl(state, ui) {
                                 ? `<span class="badge badge-pass">${icon('check-circle', 12)} PASS${g.warnings ? ` · ${g.warnings}w` : ''}</span>`
                                 : g.status === 'fail'
                                 ? `<span class="badge badge-danger">${icon('x-circle', 12)} FAIL</span>`
+                                : g.status === 'unrecorded'
+                                ? `<span class="badge badge-warn" title="Há log, mas o código de saída não foi registrado. Rode de novo.">Resultado não registrado</span>`
                                 : `<span class="badge badge-neutral">Nunca executado</span>`;
                             return `
                             <tr>
@@ -750,6 +761,171 @@ function formatExpirationHint(task) {
   return `Expira em ${days}d`;
 }
 
+/** Project and place of origin of a card, always derived (never typed). */
+function renderOriginTag(task) {
+  const o = task.origin || {};
+  const parts = [task.project?.name, o.parentTitle || o.front, o.milestone].filter(Boolean);
+  if (!parts.length) return '';
+  return `<div class="origin-tag mono" title="Projeto e origem do card">${icon('folder', 11)}<strong>${escapeHtml(parts[0])}</strong>${parts.slice(1).map((p) => `<span>${escapeHtml(p)}</span>`).join('')}</div>`;
+}
+
+const keeperOf = (state, taskId) => (state.keeper || []).find((k) => k.taskId === taskId) || null;
+const taskOf = (state, taskId) => (state.tasks || []).find((t) => t.id === taskId) || null;
+
+/** Why the card is where it is, what is missing, who acts and the action, with the answers the user can give. */
+function renderKeeperNote(k, { writeDisabled = '' } = {}) {
+  if (!k) return '';
+  return `<div class="keeper-note is-${escapeHtml(k.kind)}">
+    <p class="keeper-why">${escapeHtml(k.why)}</p>
+    <dl class="keeper-facts">
+      <div><dt>Falta</dt><dd>${escapeHtml(k.missing)}</dd></div>
+      <div><dt>Quem age</dt><dd>${escapeHtml(k.who)}</dd></div>
+      <div><dt>Ação</dt><dd>${escapeHtml(k.action)}</dd></div>
+    </dl>
+    ${k.others?.length ? `<p class="keeper-others">Também: ${escapeHtml(k.others.join(' '))}</p>` : ''}
+    ${k.options?.length ? `<div class="keeper-options">${k.options.map((o) => `<button type="button" class="btn btn-secondary btn-sm" data-action="${escapeHtml(o.action)}" data-task-id="${escapeHtml(k.taskId)}" ${o.dep ? `data-dep="${escapeHtml(o.dep)}"` : ''} ${writeDisabled}>${escapeHtml(o.label)}</button>`).join('')}</div>` : ''}
+  </div>`;
+}
+
+/** Fronts, parents and milestones present on the board, for the filter. */
+function originOptions(tasks) {
+  const map = new Map();
+  for (const t of tasks) {
+    const o = t.origin || {};
+    if (o.front) map.set(`front:${o.front}`, `Frente ${o.front}`);
+    if (o.parentId) map.set(`parent:${o.parentId}`, o.parentTitle || o.parentId);
+    if (o.milestone) map.set(`milestone:${o.milestone}`, `Marco ${o.milestone}`);
+  }
+  return [...map].sort((a, b) => a[1].localeCompare(b[1]));
+}
+function matchesOrigin(task, value) {
+  const at = value.indexOf(':');
+  const o = task.origin || {};
+  return { front: o.front, parent: o.parentId, milestone: o.milestone }[value.slice(0, at)] === value.slice(at + 1);
+}
+
+function renderScopeSelects(state, ui) {
+  const origins = originOptions(state.tasks || []);
+  return `<select class="select select-sm" data-project-scope="true" aria-label="Projeto">
+      <option value="active" ${ui.projectScope !== 'all' ? 'selected' : ''}>${escapeHtml(state.workspace?.name || 'Este projeto')}</option>
+      <option value="all" ${ui.projectScope === 'all' ? 'selected' : ''}>Todos os projetos</option>
+    </select>
+    ${ui.projectScope !== 'all' && origins.length ? `<select class="select select-sm" data-filter-select="origin" aria-label="Filtrar por frente, épico ou marco">
+      <option value="">Todas as frentes</option>
+      ${origins.map(([v, label]) => `<option value="${escapeHtml(v)}" ${ui.kanbanFilters.origin === v ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('')}
+    </select>` : ''}`;
+}
+
+const ALL_COLUMNS = [
+  ['Planejado', ['PLANNING']],
+  ['Em execução', ['IN_PROGRESS']],
+  ['Em revisão', ['IN_REVIEW', 'READY_TO_COMMIT']],
+  ['Bloqueado', ['BLOCKED']],
+  ['Entregue', ['COMMITTED', 'SHIPPED']],
+];
+/** Every project side by side, read-only: opening a card switches to its project. */
+function renderAllProjects(state, ui) {
+  if (!ui.allProjects) return renderLoading();
+  if (!ui.allProjects.length) return '<section class="panel"><div class="panel-body"><p class="panel-subtitle">Nenhum projeto com cards nesta pasta.</p></div></section>';
+  return ui.allProjects
+    .map((p) => {
+      const columns = ALL_COLUMNS.map(([label, statuses]) => ({ label, cards: p.tasks.filter((t) => statuses.includes(t.status)) })).filter((c) => c.cards.length);
+      return `<section class="panel all-project">
+        <div class="panel-header">
+          <h2 class="panel-title">${icon('folder', 16)} ${escapeHtml(p.name)}</h2>
+          <span class="panel-subtitle">${p.tasks.length} ${p.tasks.length === 1 ? 'card' : 'cards'}${p.isActive ? ', projeto aberto' : ''}</span>
+        </div>
+        <div class="all-columns">${columns
+          .map((c) => `<div class="all-column"><h3 class="all-column-title">${c.label} <span class="mono tabular">${c.cards.length}</span></h3>
+            ${c.cards.slice(0, 12).map((t) => `<button type="button" class="all-card" data-action="open-project-task" data-workspace-id="${escapeHtml(p.id)}" data-task-id="${escapeHtml(t.id)}">
+              ${renderOriginTag(t)}
+              <span class="all-card-title">${escapeHtml(t.title)}</span>
+              <span class="track-row"><span class="mono">${escapeHtml(t.priority)}</span><span>${escapeHtml(t.assignee || 'Sem agente')}</span><span class="mono tabular">${t.acDone}/${t.acTotal}</span>${t.valid === false ? '<span class="track-stale">Arquivo com erro</span>' : ''}</span>
+            </button>`).join('')}
+            ${c.cards.length > 12 ? `<p class="panel-subtitle">Mais ${c.cards.length - 12}. Abra o projeto para ver todos.</p>` : ''}</div>`)
+          .join('')}</div>
+      </section>`;
+    })
+    .join('');
+}
+
+const SYNC_LABEL = { in_sync: ['badge-pass', 'Em dia'], pending: ['badge-warn', 'Pendente'], conflict: ['badge-danger', 'Conflito'], not_applicable: ['badge-neutral', 'Não se aplica'] };
+const syncBadge = (state) => `<span class="badge ${(SYNC_LABEL[state] || SYNC_LABEL.pending)[0]}">${(SYNC_LABEL[state] || SYNC_LABEL.pending)[1]}</span>`;
+
+/** Improvement loop: incidents with their cards, and the harness copy of each project. */
+function renderImprovements(ui, writeDisabled) {
+  const data = ui.improvements;
+  if (!data) return '<div class="panel-body"><p class="panel-subtitle">Comparando os projetos com o harness…</p></div>';
+  if (data.error) return `<div class="panel-body"><p class="panel-subtitle">${escapeHtml(data.error)}</p></div>`;
+  const targets = data.targets.length
+    ? data.targets
+        .map((t) => `<li class="imp-row">
+          <div class="imp-main"><strong>${escapeHtml(t.name)}</strong> ${syncBadge(t.state)}
+            <span class="panel-subtitle">${t.files.length ? `${t.files.length} ${t.files.length === 1 ? 'arquivo diferente' : 'arquivos diferentes'}` : `${t.same} arquivos iguais`}${t.lastSync ? `, última sincronização ${t.lastSync.ok ? 'validada' : 'sem prova'} ${escapeHtml(formatRelativeTime(t.lastSync.finishedAt))}` : ', nunca sincronizado por aqui'}</span></div>
+          ${t.files.length ? `<details><summary>Ver arquivos</summary><ul class="imp-files">${t.files.slice(0, 30).map((f) => `<li><code>${escapeHtml(f.path)}</code> ${escapeHtml({ outdated: 'versão antiga', missing: 'falta no projeto', changed_in_target: 'mudado no projeto', removed_upstream: 'removido do harness' }[f.kind])}, ${escapeHtml(f.direction)}</li>`).join('')}</ul></details>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="copy-text" data-copy="${escapeHtml(t.command)}">${icon('copy', 13)} Copiar comando de sincronização</button>` : ''}
+          ${t.manual.length ? `<p class="panel-subtitle">Comparar à mão: ${escapeHtml(t.manual.join(', '))}</p>` : ''}
+        </li>`)
+        .join('')
+    : '<li class="imp-row"><span class="panel-subtitle">Nenhum projeto desta pasta usa o harness.</span></li>';
+  const items = data.items.length
+    ? data.items
+        .map((i) => `<li class="imp-row">
+          <div class="imp-main"><strong class="mono">${escapeHtml(i.key)}</strong>${i.count > 1 ? ` <span class="badge badge-warn">${i.count} vezes</span>` : ''}${i.canClose ? ' <span class="badge badge-pass">Provado em todos</span>' : ''}
+            <span>${escapeHtml(i.what)}</span>
+            <span class="panel-subtitle">Visto em ${escapeHtml(i.projects.join(', ') || 'incidente já fechado')}${i.localFix ? '. Corrigido só no projeto, falta levar ao harness' : ''}</span></div>
+          ${i.card ? `<div class="imp-states"><span class="badge badge-accent">${escapeHtml(getStatusLabel(i.card.status))}</span>${i.targets.map((t) => `<span>${escapeHtml(t.name)} ${syncBadge(t.state)}</span>`).join('')}</div>${i.gaps?.length ? `<p class="panel-subtitle">Falta: ${escapeHtml(i.gaps.join('; '))}</p>` : ''}` : `<button type="button" class="btn btn-secondary btn-sm" data-action="create-improvement" data-key="${escapeHtml(i.key)}" ${writeDisabled}>Criar card no harness</button>`}
+        </li>`)
+        .join('')
+    : '<li class="imp-row"><span class="panel-subtitle">Nenhum incidente aberto.</span></li>';
+  return `<div class="panel-body imp"><h3 class="all-column-title">Cópia do harness em cada projeto</h3><ul class="imp-list">${targets}</ul>
+    <h3 class="all-column-title">Incidentes e seus cards</h3><ul class="imp-list">${items}</ul></div>`;
+}
+
+/** Who is on the card now, and whether it went quiet. */
+function renderTrackingRow(task) {
+  const t = task.tracking || {};
+  const agents = t.agents?.length ? t.agents : task.lock ? [{ agent: task.lock.agent, startedAt: task.lock.acquiredAt, claimed: true }] : [];
+  const bits = agents.map((a) => `<span class="track-agent"><span class="pulse-dot"></span>${escapeHtml(a.agent)} ${a.claimed ? 'reservou' : 'trabalhando'} · ${escapeHtml(formatRelativeTime(a.startedAt))}</span>`);
+  if (t.stale) bits.push(`<span class="track-stale" title="Nenhum fato observado neste card">${icon('clock', 12)} Parado ${escapeHtml(formatRelativeTime(t.lastActivityAt))}</span>`);
+  if (t.verified || t.claims) bits.push(`<span class="track-facts" title="Fatos vistos pelo Hub e relatos de agentes">${t.verified} ${t.verified === 1 ? 'fato' : 'fatos'}${t.claims ? ` · ${t.claims} ${t.claims === 1 ? 'relato' : 'relatos'}` : ''}</span>`);
+  return bits.length ? `<div class="track-row">${bits.join('')}</div>` : '';
+}
+
+const EVENT_SOURCES = { files: 'Arquivos', git: 'Git', gate: 'Gate', agent: 'Agente', keeper: 'Zelador do quadro' };
+
+function renderEventDetail(e) {
+  const v = e.evidence || {};
+  const list = (label, items) => (items?.length ? `<div class="tl-files"><span>${label}</span> ${items.slice(0, 8).map((f) => `<code>${escapeHtml(f)}</code>`).join(' ')}${items.length > 8 ? ` +${items.length - 8}` : ''}</div>` : '');
+  return [
+    e.change ? `<div class="tl-change">${escapeHtml(getStatusLabel(e.change.from))} ${icon('chevron-right', 11)} ${escapeHtml(getStatusLabel(e.change.to))}</div>` : '',
+    v.command ? `<div class="tl-files"><span>Comando</span> <code>${escapeHtml(v.command)}</code></div>` : '',
+    list('Existem', v.filesFound),
+    list('Não encontrados', v.filesMissing),
+    list('Arquivos', v.files),
+    v.needs?.length ? `<div class="tl-files"><span>Pede</span> ${escapeHtml(v.needs.join(', '))}</div>` : '',
+    e.note ? `<div class="tl-note">${escapeHtml(e.note)}</div>` : '',
+  ].join('');
+}
+
+function renderTimeline(events, { writeDisabled = '', only = null } = {}) {
+  if (!events) return '<p class="panel-subtitle">Carregando…</p>';
+  const shown = only ? events.filter(only) : events;
+  if (!shown.length) return '<p class="panel-subtitle">Nada observado ainda. O Hub registra aqui mudanças no git, gates e agentes.</p>';
+  return `<ol class="tl">${shown
+    .map((e) => `<li class="tl-item ${e.undoneAt ? 'is-undone' : ''}">
+        <div class="tl-head">
+          <span class="tl-kind ${e.verified ? 'is-verified' : 'is-claim'}">${e.verified ? 'Verificado' : 'Relato'}</span>
+          <span class="tl-source">${escapeHtml(EVENT_SOURCES[e.source] || e.source)}</span>
+          <time class="mono" datetime="${escapeHtml(e.ts)}">${escapeHtml(formatRelativeTime(e.ts))} · ${escapeHtml(formatTimeShort(e.ts))}</time>
+          ${e.undoneAt ? '<span class="tl-undone">Desfeito</span>' : e.change || e.patch || e.type === 'draft_created' ? `<button type="button" class="btn btn-ghost btn-sm" data-action="undo-event" data-event-id="${escapeHtml(e.id)}" ${writeDisabled}>Desfazer</button>` : ''}
+        </div>
+        <div class="tl-summary">${escapeHtml(e.summary)}</div>
+        ${renderEventDetail(e)}
+      </li>`)
+    .join('')}</ol>`;
+}
+
 function filterTasks(tasks, filters) {
   return tasks.filter((t) => {
     const isArchived = Boolean(t.meta?.archived);
@@ -776,6 +952,7 @@ function filterTasks(tasks, filters) {
       }
     }
 
+    if (filters.origin && !matchesOrigin(t, filters.origin)) return false;
     if (filters.agent && (t.meta?.assignee || '') !== filters.agent) return false;
     if (filters.priority && (t.meta?.priority || '') !== filters.priority) return false;
     if (filters.tier && (t.meta?.tier || '') !== filters.tier) return false;
@@ -787,8 +964,8 @@ function filterTasks(tasks, filters) {
 export function renderTaskCard(task, state, ui, { compact = false } = {}) {
   const activeRun = (state.activeRuns || []).find((r) => r.taskId === task.id && r.status === 'running') || task.activeRun;
   const isRunning = Boolean(activeRun);
-  const isInvalid = task.valid === false;
   const isTerminal = isTerminalStatus(task.status);
+  const isInvalid = task.valid === false && !isTerminal; // nobody will fix a cancelled card
   const draggable = !isTerminal && !ui.disconnected;
   const prio = task.meta?.priority || 'P2';
   const tier = task.meta?.tier || 'T2';
@@ -823,6 +1000,7 @@ export function renderTaskCard(task, state, ui, { compact = false } = {}) {
           ${task.meta?.tier === 'Prototype' ? `<span class="badge badge-info">${icon('flask', 11)} Protótipo</span>` : ''}
           ${task.status === 'COMMITTED' ? `<span class="badge badge-pass">${icon('lock', 11)} Comitado</span>` : ''}
           ${task.status === 'SHIPPED' ? `<span class="badge badge-pass">${icon('rocket', 11)} Publicado</span>` : ''}
+          ${task.filesPending ? '<span class="badge badge-neutral" title="Os arquivos ainda não foram definidos">Falta detalhar</span>' : ''}
           ${showLevelC && task.status !== 'COMMITTED' ? `<span class="badge badge-warn">Level C</span>` : ''}
         </div>
         <span class="task-card-avatar" title="${escapeHtml(task.meta?.assignee || 'Sem agente')}" aria-hidden="true">${escapeHtml(String(task.meta?.assignee || '?').replace(/^@/, '').charAt(0).toUpperCase())}</span>
@@ -836,13 +1014,14 @@ export function renderTaskCard(task, state, ui, { compact = false } = {}) {
         >${icon('more-vertical', 14)}</button>
       </div>
 
+      ${renderOriginTag(task)}
       <div class="task-card-title" title="${escapeHtml(task.title)} (${escapeHtml(task.id)})">${escapeHtml(task.title)}</div>
       ${labels.length > 0 || task.meta?.githubIssue?.number || parentTaskId ? `<div class="task-card-labels mono">${escapeHtml(labels.slice(0, 3).join(' · '))}${task.meta?.githubIssue?.number ? ` #${escapeHtml(task.meta.githubIssue.number)}` : ''}${parentTaskId ? ' · sub' : ''}</div>` : ''}
 
       ${
         isInvalid
           ? `<div class="task-card-invalid-msg">
-              <span>${icon('x-circle', 12)} <strong>Inválido</strong> — ${escapeHtml(task.validationErrors?.[0] || 'Erro de schema')}</span>
+              <span>${icon('x-circle', 12)} <strong>Arquivo com erro.</strong> ${escapeHtml(keeperOf(state, task.id)?.missing || task.validationErrors?.[0] || '')}</span>
               <span class="mono" style="opacity:0.85">${escapeHtml(task.filePath || '')}</span>
             </div>`
           : ''
@@ -862,6 +1041,8 @@ export function renderTaskCard(task, state, ui, { compact = false } = {}) {
             </div>`
           : ''
       }
+
+      ${renderTrackingRow(task)}
 
       ${
         !compact
@@ -1035,7 +1216,7 @@ function renderPipelinePlanned(planned, allTasks, state, ui) {
   const waiting = [];
   for (const t of planned) {
     const deps = Array.isArray(t.meta?.dependsOn) ? t.meta.dependsOn : [];
-    (deps.some((d) => !isDepSatisfied(d, allTasks)) ? waiting : ready).push(t);
+    (t.filesPending || deps.some((d) => !isDepSatisfied(d, allTasks)) ? waiting : ready).push(t);
   }
   const writeDisabled = ui.disconnected ? 'disabled' : '';
   const expanded = isAccordionOpen(ui, 'pipeline-waiting', false);
@@ -1055,7 +1236,7 @@ function renderPipelinePlanned(planned, allTasks, state, ui) {
         ${isQuickOpen ? renderInlineQuickCreate('planned', state.roster) : ''}
         <div class="pipeline-group-label is-ready">Pronto para começar <span class="mono">${ready.length}</span></div>
         ${ready.length === 0 ? '<div class="kanban-col-empty">Nada pronto para começar</div>' : ready.map((t) => renderTaskCard(t, state, ui)).join('')}
-        ${waiting.length > 0 ? `<div class="pipeline-group-label is-waiting">Aguardando dependência <span class="mono">${waiting.length}</span></div>
+        ${waiting.length > 0 ? `<div class="pipeline-group-label is-waiting">Ainda não pode começar <span class="mono">${waiting.length}</span></div>
         ${shown.map((t) => renderTaskCard(t, state, ui)).join('')}
         ${waiting.length > 3 ? `<button type="button" class="pipeline-more" data-action="toggle-accordion" data-accordion-id="pipeline-waiting" data-accordion-open="${expanded ? 'true' : 'false'}" aria-expanded="${expanded ? 'true' : 'false'}">${expanded ? 'Recolher cadeia' : `+ ${hidden} aguardando · ver cadeia`}</button>` : ''}` : ''}
       </div>
@@ -1168,6 +1349,7 @@ function renderKanbanBoard(state, ui) {
   const roster = state.roster || [];
   const hasFilters =
     ui.kanbanFilters.quick !== 'all' ||
+    ui.kanbanFilters.origin ||
     ui.kanbanFilters.agent ||
     ui.kanbanFilters.priority ||
     ui.kanbanFilters.tier ||
@@ -1216,6 +1398,7 @@ function renderKanbanBoard(state, ui) {
         </div>
 
         <div class="filter-selects">
+          ${renderScopeSelects(state, ui)}
           <select class="select select-sm" data-filter-select="agent" aria-label="Filtrar por agente">
             <option value="">Todos agentes</option>
             ${roster.map((a) => `<option value="${escapeHtml(a.name)}" ${ui.kanbanFilters.agent === a.name ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}
@@ -1237,6 +1420,8 @@ function renderKanbanBoard(state, ui) {
       </div>
     </div>
   `;
+
+  if (ui.projectScope === 'all') return `<div class="all-toolbar">${renderScopeSelects(state, ui)}</div>${renderAllProjects(state, ui)}`;
 
   // If user specifically filtered for Arquivadas
   if (ui.kanbanFilters.quick === 'archived') {
@@ -1768,6 +1953,7 @@ export function renderGithubPreviewModal(iss, { imported = false, disabled = fal
    ========================================================================== */
 
 export function renderQueueView(state, ui) {
+  if (ui.projectScope === 'all') return `<div class="all-toolbar">${renderScopeSelects(state, ui)}</div>${renderAllProjects(state, ui)}`;
   const queue = state.queue || { eligible: [], ineligible: [] };
   const agentFilter = ui.queueAgentFilter || '';
   const typeFilter = ui.queueTypeFilter || 'all';
@@ -1778,6 +1964,7 @@ export function renderQueueView(state, ui) {
     const dType = item.kind || item.demandType || item.type || 'build';
     if (agentFilter && agent !== agentFilter) return false;
     if (typeFilter !== 'all' && dType !== typeFilter) return false;
+    if (ui.kanbanFilters?.origin && !matchesOrigin(taskOf(state, item.taskId) || {}, ui.kanbanFilters.origin)) return false;
     return true;
   };
 
@@ -1790,6 +1977,7 @@ export function renderQueueView(state, ui) {
     <div style="display:flex;flex-direction:column;gap:var(--space-4);">
       <div class="queue-toolbar">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          ${renderScopeSelects(state, ui)}
           <select class="select select-sm" style="width:auto;" data-queue-agent="true" aria-label="Filtrar fila por agente">
             <option value="">Todos os agentes</option>
             ${roster.map((a) => `<option value="${escapeHtml(a.name)}" ${agentFilter === a.name ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}
@@ -1856,7 +2044,9 @@ export function renderQueueView(state, ui) {
                           </td>
                           <td>${typeBadge}</td>
                           <td>
+                            ${renderOriginTag(taskOf(state, item.taskId) || {})}
                             <div style="font-weight:600;">${escapeHtml(item.title || item.taskId)}</div>
+                            ${keeperOf(state, item.taskId) ? `<div class="queue-why">${escapeHtml(keeperOf(state, item.taskId).why)}</div>` : ''}
                             <div style="display:flex;gap:5px;margin-top:3px;">
                               <span class="badge ${prioClass(item.priority)} mono">${escapeHtml(item.priority || 'P2')}</span>
                               <span class="badge badge-neutral mono">${escapeHtml(item.tier || 'T2')}</span>
@@ -1886,24 +2076,27 @@ export function renderQueueView(state, ui) {
       <details class="panel" ${ineligible.length > 0 ? 'open' : ''}>
         <summary class="panel-header" style="cursor:pointer;list-style:none;">
           <h2 class="panel-title">${icon('alert-triangle', 16)} Não Elegíveis (${ineligible.length})</h2>
-          <span class="panel-subtitle">Tarefas bloqueadas por regra, sem agente ou agendadas para data futura</span>
+          <span class="panel-subtitle">${(() => {
+            const kinds = ineligible.map((i) => keeperOf(state, i.taskId)?.kind);
+            const n = (k) => kinds.filter((x) => x === k).length;
+            return [`${n('ask')} ${n('ask') === 1 ? 'espera' : 'esperam'} uma decisão`, `${n('work')} ${n('work') === 1 ? 'precisa' : 'precisam'} ser ${n('work') === 1 ? 'completado' : 'completados'}`, `${n('wait')} ${n('wait') === 1 ? 'libera' : 'liberam'} sozinhos`].join(', ');
+          })()}</span>
         </summary>
         ${
           ineligible.length === 0
             ? `<div class="panel-body"><p class="panel-subtitle">Nenhum item inelegível.</p></div>`
             : `<div class="live-list">
-                ${ineligible
+                ${[...ineligible]
+                  .sort((a, b) => ['ask', 'work', 'fix', 'wait', 'ok'].indexOf(keeperOf(state, a.taskId)?.kind) - ['ask', 'work', 'fix', 'wait', 'ok'].indexOf(keeperOf(state, b.taskId)?.kind))
                   .map(
                     (item) => `
-                  <div class="live-row">
+                  <div class="live-row queue-row">
                     <div class="live-row-main">
+                      ${renderOriginTag(taskOf(state, item.taskId) || {})}
                       <div class="live-row-title">${escapeHtml(item.title || item.taskId)}</div>
-                      <div class="live-row-meta">
-                        <span class="badge badge-danger">${escapeHtml(item.reason || 'Inelegível')}</span>
-                        <span class="mono">${escapeHtml(item.taskId)}</span>
-                      </div>
+                      ${renderKeeperNote(keeperOf(state, item.taskId), { writeDisabled: ui.disconnected ? 'disabled' : '' }) || `<p class="keeper-why">${escapeHtml(item.reason || '')}</p>`}
                     </div>
-                    <button type="button" class="btn btn-secondary btn-sm" data-action="open-task" data-task-id="${escapeHtml(item.taskId)}">Corrigir</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-action="open-task" data-task-id="${escapeHtml(item.taskId)}">Abrir</button>
                   </div>
                 `
                   )
@@ -1952,6 +2145,7 @@ export function renderScheduleView(state, ui) {
           ${done ? `<span class="badge badge-pass">Concluída</span>` : overdue ? `<span class="badge badge-danger">Atrasada</span>` : ''}
           <span class="task-card-avatar" title="${escapeHtml(agent)}" aria-hidden="true">${escapeHtml(String(agent).replace(/^@/, '').charAt(0).toUpperCase() || '?')}</span>
         </div>
+        ${renderOriginTag(t)}
         <div class="sched-card-title">${escapeHtml(t.title)}</div>
         <div class="sched-card-agent mono">${escapeHtml(agent)}</div>
         ${scheduled ? `<span class="sched-dest ${levelC ? 'is-levelc' : ''}" title="${levelC ? 'Destino Level C: pede confirmação antes de executar' : escapeHtml(getDestinationLabel(dest))}">${levelC ? icon('alert-triangle', 12) : '<i class="fnav-dot"></i>'} ${escapeHtml(getDestinationLabel(dest))}${levelC ? ' · pede confirmação' : ''}</span>` : ''}
@@ -2225,6 +2419,16 @@ export function renderAgentsView(state, ui = {}) {
         badgesHtml: `<span class="badge ${openIncidents.length > 0 ? 'badge-danger' : 'badge-pass'} mono">${openIncidents.length}</span>`,
         open: openIncOpen,
         bodyHtml: openIncBody,
+      })}
+
+      ${renderAccordion({
+        id: 'agents-improvements',
+        title: 'Melhorias do harness',
+        subtitle: 'Falhas viram cards no harness, e cada correção precisa chegar aos projetos',
+        iconName: 'refresh',
+        badgesHtml: ui.improvements?.items ? `<span class="badge badge-neutral mono">${ui.improvements.items.length}</span>` : '',
+        open: isAccordionOpen(ui, 'agents-improvements', true),
+        bodyHtml: renderImprovements(ui, ui.disconnected ? 'disabled' : ''),
       })}
 
       <!-- Gaveta 3: Histórico de Incidentes Resolvidos -->
@@ -2529,7 +2733,9 @@ export function renderTaskDrawer(task, state, ui) {
           <span class="badge ${isBlocked ? 'badge-danger' : 'badge-accent'}">${escapeHtml(getStatusLabel(task.status))}</span>
           ${task.valid === false ? `<span class="badge badge-danger">Arquivo inválido</span>` : ''}
         </div>
+        ${renderOriginTag(task)}
         <h2 style="font-size:var(--text-md);line-height:1.3;">${escapeHtml(task.title)}</h2>
+        ${renderKeeperNote(keeperOf(state, task.id), { writeDisabled })}
       </div>
       <div style="display:flex;gap:6px;flex-shrink:0;">
         <button type="button" class="btn btn-secondary btn-sm" data-action="copy-text" data-copy="${escapeHtml(cliCmd)}" title="Copiar comando CLI">
@@ -2563,7 +2769,7 @@ export function renderTaskDrawer(task, state, ui) {
       <div class="td-tabs" role="tablist" aria-label="Seções do card">
         ${[
           ['criteria', `Critérios (${(task.acceptanceCriteria || []).filter((a) => a.done).length}/${(task.acceptanceCriteria || []).length})`],
-          ['evidence', 'Evidências'],
+          ['evidence', `Evidências${task.tracking?.verified ? ` (${task.tracking.verified})` : ''}`],
           ['deps', 'Dependências'],
           ['activity', 'Atividade'],
         ]
@@ -2673,6 +2879,10 @@ export function renderTaskDrawer(task, state, ui) {
         <span class="section-heading">Evidências por critério</span>
         ${(task.acceptanceCriteria || []).length === 0 ? '<p class="panel-subtitle">Nenhum critério de aceite listado.</p>' : (task.acceptanceCriteria || []).map((a) => `<div class="ac-item ${a.done ? 'is-done' : ''}"><span class="td-ev-mark" aria-hidden="true">${a.done ? icon('check-circle', 16) : icon('clock', 16)}</span><div class="ac-content"><span class="ac-text">${escapeHtml(a.text)}</span><span class="mono td-ev-text">${escapeHtml(a.evidence || (a.done ? 'concluído sem evidência registrada' : 'aguardando'))}</span></div></div>`).join('')}
         ${task.proof ? `<div class="field-hint">Prova (oráculo): <span class="mono">${escapeHtml(task.proof)}</span></div>` : ''}
+      </div>
+      <div class="section-block">
+        <span class="section-heading">Coletado pelo Hub</span>
+        ${renderTimeline(ui.timeline?.taskId === task.id ? ui.timeline.events : null, { writeDisabled, only: (e) => !e.undoneAt && ['git', 'gate', 'agent'].includes(e.source) && e.type !== 'agent_start' })}
       </div>` : ''}
 
       ${tdTab === 'deps' ? `
@@ -2715,6 +2925,10 @@ export function renderTaskDrawer(task, state, ui) {
       }` : ''}
 
       ${tdTab === 'activity' ? `
+      <div class="section-block">
+        <span class="section-heading">Linha do tempo</span>
+        ${renderTimeline(ui.timeline?.taskId === task.id ? ui.timeline.events : null, { writeDisabled })}
+      </div>
       <!-- Log -->
       ${
         (task.log || []).length > 0
@@ -3500,6 +3714,7 @@ function renderCalendarItemCard(ev, { showDateChip = false, todayIso = '', write
             ${ev.subject ? `<span class="cal-meta-subject" title="${escapeHtml(ev.subject)}">${escapeHtml(ev.subject)}</span>` : ''}
           </div>
 
+          ${ev.linkedTaskId ? renderOriginTag(ev.linkedTask || {}) : ''}
           ${ev.notes ? `<p class="cal-item-notes">${escapeHtml(ev.notes)}</p>` : ''}
         </div>
       </div>
