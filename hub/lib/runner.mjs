@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import './no-cwd-exec.mjs';
 import { randomBytes } from 'node:crypto';
 import {
   appendFileSync,
@@ -32,6 +33,12 @@ const SECRET_PATTERNS = [
   /sk-[A-Za-z0-9_-]{16,}/g,
   /(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi,
   /(token\s+)[A-Za-z0-9._~+/=-]{12,}/gi,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
+  /\b(?:AIza[0-9A-Za-z_-]{30,}|xox[abposr]-[0-9A-Za-z-]{10,}|AKIA[0-9A-Z]{16})/g,
+  /(:\/\/[^/\s:@]{1,80}:)[^/\s@]+(?=@)/g,
+  // NAME=value and "name": "value", with the name bounded so a long line stays linear
+  /([A-Za-z0-9_.-]{0,40}(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|credential)[A-Za-z0-9_.-]{0,40}["']?\s{0,3}[:=]\s{0,3})(?:"[^"\n]*"|'[^'\n]*'|[^\s,;]+)/gi,
+  /\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g,
 ];
 
 /**
@@ -284,7 +291,8 @@ export function buildEngineCommand(engine, mode, prompt) {
     case 'cursor':
       return {
         binary: 'agent',
-        args: isVerify ? ['-p', promptArg] : ['-p', '--force', promptArg],
+        // No --force: it approves every command. Without it print mode may only propose edits (not verified: CLI not installed).
+        args: isVerify ? ['-p', '--mode', 'plan', promptArg] : ['-p', promptArg],
         useStdin,
         stdinPayload,
         stripEnvKeys: [],
@@ -294,7 +302,7 @@ export function buildEngineCommand(engine, mode, prompt) {
         binary: 'agy',
         args: isVerify
           ? ['-p', promptArg, '--mode', 'plan', '--sandbox', '--output-format', 'text']
-          : ['-p', promptArg, '--mode', 'accept-edits', '--output-format', 'text'],
+          : ['-p', promptArg, '--mode', 'accept-edits', '--sandbox', '--output-format', 'text'],
         useStdin,
         stdinPayload,
         stripEnvKeys: [],

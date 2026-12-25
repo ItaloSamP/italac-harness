@@ -176,7 +176,11 @@ describe('Prompt Builder & Secret Redaction (hub/lib/runner.mjs)', () => {
 
     const cursorImpl = buildEngineCommand('cursor', 'impl', 'hello');
     assert.equal(cursorImpl.binary, 'agent');
-    assert.deepEqual(cursorImpl.args, ['-p', '--force', 'hello']);
+    assert.deepEqual(cursorImpl.args, ['-p', 'hello']);
+    assert.deepEqual(buildEngineCommand('cursor', 'verify', 'hello').args, ['-p', '--mode', 'plan', 'hello']);
+
+    const agyImpl = buildEngineCommand('antigravity', 'impl', 'hello');
+    assert.deepEqual(agyImpl.args, ['-p', 'hello', '--mode', 'accept-edits', '--sandbox', '--output-format', 'text']);
 
     const agyVerify = buildEngineCommand('antigravity', 'verify', 'hello');
     assert.equal(agyVerify.binary, 'agy');
@@ -190,6 +194,29 @@ describe('Prompt Builder & Secret Redaction (hub/lib/runner.mjs)', () => {
       'text',
     ]);
   });
+});
+
+it('no engine is started with a flag that skips permission checks', () => {
+  for (const engine of ['claude', 'codex', 'cursor', 'antigravity']) {
+    for (const mode of ['impl', 'verify']) {
+      const { args } = buildEngineCommand(engine, mode, 'hello');
+      assert.ok(!args.some((a) => /^(--force|-f|--yolo|--dangerously.*|--full-auto)$/.test(a)), `${engine} ${mode}`);
+      if (args.includes('accept-edits')) assert.ok(args.includes('--sandbox'), `${engine} ${mode}`);
+    }
+  }
+});
+
+it('redacts NAME=value, JSON values, provider keys and key blocks', () => {
+  const samples = [
+    ['DB_PASSWORD=valor-falso-1', 'valor-falso-1'], ['GITHUB_TOKEN=valor-falso-2', 'valor-falso-2'],
+    ['AWS_SECRET_ACCESS_KEY=valor-falso-3', 'valor-falso-3'], ['"client_secret": "valor falso 4"', 'falso 4'],
+    [`AIza${'x'.repeat(35)}`, 'xxxxx'], ['xoxb-000000000000-falso', '000000'],
+    ['-----BEGIN PRIVATE KEY-----\nfalso5\n-----END PRIVATE KEY-----', 'falso5'], ['postgres://u:falso6@host/db', 'falso6'], ['CPF 000.000.000-00', '000.000'],
+  ];
+  for (const [text, leak] of samples) assert.ok(!redactSecrets(text).includes(leak), text);
+  const at = Date.now();
+  redactSecrets('a'.repeat(300_000));
+  assert.ok(Date.now() - at < 2000, 'a long line stays fast');
 });
 
 describe('Auto-Execute Runner (hub/lib/runner.mjs)', () => {
