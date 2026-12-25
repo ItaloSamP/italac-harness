@@ -136,6 +136,30 @@ describe('reconcile: detect', () => {
     assert.equal(byId[one.id].toStatus, 'IN_PROGRESS');
   });
 
+  it('a broad commit does not start cards whose labels only appear in a few of its paths', async () => {
+    const { dir, store } = setup();
+    mk(store, { title: 'Segundo fator no acesso', labels: ['auth'] });
+    mk(store, { title: 'Fila de falhas', labels: ['operations', 'core'] });
+    const engine = mk(store, { title: 'Motor de regras', labels: ['engine'] });
+    const kit = mk(store, { title: 'Kit do time', labels: ['harness'] });
+    const commitMany = (paths, subject) => {
+      for (const p of paths) {
+        mkdirSync(join(dir, p, '..'), { recursive: true });
+        writeFileSync(join(dir, p), p);
+      }
+      git(dir, ['add', '--', ...paths]);
+      git(dir, ['commit', '-q', '-m', subject]);
+    };
+    const skills = Array.from({ length: 60 }, (_, i) => `.agents/skills/s${i}/SKILL.md`);
+    commitMany([...skills, '.agents/skills/api-patterns/auth.md', '.agents/skills/batch-operations/SKILL.md', '.claude/rules/00-core.md'], 'chore(harness): adopt team harness');
+    let ids = (await detectDivergence(store)).proposals.map((p) => p.taskId);
+    assert.deepEqual(ids, [kit.id], 'only the scope of the commit counts');
+    // Many files, but the label is what the commit is about.
+    commitMany(Array.from({ length: 40 }, (_, i) => `src/engine/part${i}.js`), 'feat: add rules');
+    ids = (await detectDivergence(store)).proposals.map((p) => p.taskId);
+    assert.deepEqual(ids.sort(), [engine.id, kit.id].sort());
+  });
+
   it('(e) a non-git folder returns an empty result', async () => {
     const dir = tmp('hub-reconcile-nogit-');
     mkdirSync(join(dir, '.specs', 'tasks'), { recursive: true });

@@ -284,18 +284,24 @@ export function matchCommit(task, commit, createdMs) {
   return confidence ? { confidence, signals, labelHits } : null;
 }
 
-// A card label (>= 3 chars) found among the words of a commit's subject, scope or file paths.
+// A label in the paths of a commit counts only when at least this share of its files has it: some path of a commit
+// with hundreds of files matches almost any label.
+const MIN_LABEL_FILE_SHARE = 0.1;
+
+// A card label (>= 3 chars) found among the words of a commit's subject or scope, or in enough of its file paths.
 function labelsHit(task, commit) {
-  const words = norm(`${commit.subject} ${commit.files.join(' ')}`).split(' ');
-  const phrase = ` ${words.join(' ')} `;
+  const subject = norm(commit.subject);
+  const paths = commit.files.map(norm);
   const hits = [];
   for (const label of task.meta?.labels || []) {
     const text = norm(label);
     if (text.length < 3) continue;
-    const found = text.includes(' ')
-      ? phrase.includes(` ${text} `)
-      : words.some((w) => w === text || (w.length >= 4 && text.startsWith(w)));
-    if (found) hits.push(text);
+    const has = (words) =>
+      text.includes(' ')
+        ? ` ${words} `.includes(` ${text} `)
+        : words.split(' ').some((w) => w === text || (w.length >= 4 && text.startsWith(w)));
+    const share = paths.length ? paths.filter(has).length / paths.length : 0;
+    if (has(subject) || share >= MIN_LABEL_FILE_SHARE) hits.push(text);
   }
   return hits;
 }
