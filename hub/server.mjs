@@ -14,7 +14,7 @@ import { getAdaptersStatus, syncAdapters } from './lib/adapters.mjs';
 import { loadAgentToken } from './lib/agent-token.mjs';
 import { createCalendarStore, validateEventId } from './lib/calendar.mjs';
 import { commitTask } from './lib/committer.mjs';
-import { fetchAssignedIssues, mapIssueToTaskInput } from './lib/github.mjs';
+import { DEMO_ISSUES, fetchAssignedIssues, mapIssueToTaskInput } from './lib/github.mjs';
 import {
   applyMcpPreset,
   getMcpState,
@@ -1225,6 +1225,9 @@ export function createServer(options = {}) {
       if (method === 'POST' && pathname === '/api/github/import') {
         const body = await readJsonBody(req);
         const issue = body.issue && typeof body.issue === 'object' ? body.issue : body;
+        if (issue.demo || DEMO_ISSUES.some((d) => d.repo === issue.repo && d.number === Number(issue.number))) {
+          throw new StoreError('EXAMPLE_ITEM', 'Este item é um exemplo e não existe no GitHub. Configure o GitHub para importar itens reais.', 422);
+        }
         const requestedLane = body.boardLane || undefined;
         const startInProgress = requestedLane === 'in_progress';
 

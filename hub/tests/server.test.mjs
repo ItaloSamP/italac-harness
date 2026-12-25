@@ -405,16 +405,32 @@ describe('Harness Hub Server (S4) & CLI E2E', () => {
     assert.ok(approved.task.meta.reviewersApproved.includes('@code-reviewer'));
   });
 
-  it('GET /api/github/issues returns demo fallback and POST /api/github/import creates task & blocks duplicates', async () => {
+  it('GET /api/github/issues returns demo fallback and POST /api/github/import creates task, blocks duplicates & refuses examples', async () => {
     const listRes = await fetch(`${baseUrl}/api/github/issues`);
     assert.equal(listRes.status, 200);
     const listBody = await listRes.json();
     assert.equal(listBody.mode, 'demo');
     assert.ok(listBody.issues.length >= 3);
 
-    const regularIssue = listBody.issues.find((i) => i.kind === 'issue');
-    const prReview = listBody.issues.find((i) => i.kind === 'pr_review');
-    assert.ok(regularIssue && prReview);
+    // The examples do not exist on GitHub: no card, with or without the flag.
+    const tasksBefore = (await (await fetch(`${baseUrl}/api/state`)).json()).tasks.length;
+    const { demo, ...unflagged } = listBody.issues[0];
+    assert.equal(demo, true);
+    for (const issue of [...listBody.issues, unflagged]) {
+      const refused = await fetch(`${baseUrl}/api/github/import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ issue }),
+      });
+      assert.equal(refused.status, 422);
+      assert.equal((await refused.json()).error, 'EXAMPLE_ITEM');
+    }
+    assert.equal((await (await fetch(`${baseUrl}/api/state`)).json()).tasks.length, tasksBefore);
+
+    // Real items have the same shape.
+    const real = (kind) => ({ ...listBody.issues.find((i) => i.kind === kind), demo: false, repo: 'acme/app' });
+    const regularIssue = real('issue');
+    const prReview = real('pr_review');
 
     // Import regular issue
     const imp1 = await fetch(`${baseUrl}/api/github/import`, {

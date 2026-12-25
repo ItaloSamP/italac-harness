@@ -18,6 +18,8 @@ import {
   renderLoading,
   renderMissionControl,
   renderKanban,
+  githubCount,
+  githubState,
   renderGithubInbox,
   renderGithubPreviewModal,
   renderQueueView,
@@ -111,7 +113,7 @@ const ui = {
     month: getTodayIso().slice(0, 7),
     selectedDate: getTodayIso(),
   },
-  github: { loading: false, mode: 'demo', issues: [], error: null, hint: '', loaded: false },
+  github: { loading: false, mode: null, issues: [], error: null, hint: '', loaded: false },
   ghFilterSearch: '',
   ghFilterKind: 'all',
   ghFilterRepo: 'all',
@@ -369,7 +371,7 @@ function updateChrome() {
     el.navBadgeMcp.className = `nav-badge mono ${warnMcps > 0 ? 'is-warn' : enabledMcps > 0 ? 'is-pass' : ''}`;
   }
 
-  const ghLen = ui.github.loaded ? String(ui.github.issues.length) : '—';
+  const ghLen = githubCount(ui.github);
   el.navBadgeGithub.textContent = ghLen;
   el.topbarGhCount.textContent = ghLen;
 
@@ -1057,18 +1059,9 @@ async function loadGithubIssues() {
   ui.github.error = null;
   if (ui.view === 'github' || ui.githubDrawerOpen) renderView();
   try {
-    const res = await api.getGithubIssues();
-    ui.github = {
-      loading: false,
-      loaded: true,
-      mode: res.mode || 'demo',
-      issues: res.issues || [],
-      hint: res.message || res.hint || '',
-      error: res.mode === 'error' ? (res.message || res.error || 'Erro ao consultar GitHub') : null,
-    };
+    ui.github = githubState(await api.getGithubIssues());
   } catch (err) {
-    ui.github.loading = false;
-    ui.github.error = err.message;
+    ui.github = githubState(null, err);
   }
   updateChrome();
   if (ui.view === 'github' || ui.githubDrawerOpen) renderView();

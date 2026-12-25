@@ -1355,7 +1355,7 @@ function renderKanbanBoard(state, ui) {
     ui.kanbanFilters.tier ||
     ui.kanbanFilters.engine;
 
-  const ghCount = ui.github?.loaded ? String((ui.github.issues || []).length) : '—';
+  const ghCount = githubCount(ui.github);
 
   const toolbar = `
     <div class="kanban-toolbar">
@@ -1694,6 +1694,20 @@ function renderKanbanBoard(state, ui) {
    View 3: GitHub Inbox (Full View & Side Drawer)
    ========================================================================== */
 
+/** State of the inbox after a request. An answer that does not say its mode is an error, never a demo. */
+export function githubState(res, err = null) {
+  const known = !err && ['live', 'demo', 'offline', 'error'].includes(res?.mode);
+  if (!known || res.mode === 'error') {
+    return { loading: false, loaded: known, mode: known ? 'error' : null, issues: [], hint: '', error: err?.message || res?.message || res?.error || 'Resposta inesperada do Hub.' };
+  }
+  return { loading: false, loaded: true, mode: res.mode, issues: res.issues || [], hint: res.hint || res.message || '', error: null };
+}
+
+/** Number shown in the badges: real items only, unknown otherwise. */
+export const githubCount = (gh) => (gh?.loaded && gh.mode === 'live' ? String((gh.issues || []).length) : '—');
+
+const GH_EXAMPLE_BADGE = '<span class="badge badge-warn">Exemplo, não existe no GitHub</span>';
+
 function ghIsPr(iss) {
   return iss.kind === 'pr_review' || Boolean(iss.pull_request) || Boolean(iss.isPullRequest);
 }
@@ -1703,7 +1717,8 @@ function ghLabelName(l) {
 }
 
 export function renderGithubInbox(state, ui, { isDrawer = false } = {}) {
-  const gh = ui.github || { loading: false, mode: 'demo', issues: [], error: null, hint: '' };
+  const gh = ui.github || { loading: false, loaded: false, mode: null, issues: [], error: null, hint: '' };
+  const waiting = gh.loading || (!gh.loaded && !gh.error);
   const importedNums = new Set(
     (state.tasks || [])
       .map((t) => t.meta?.githubIssue ? `${t.meta.githubIssue.repo || ''}#${t.meta.githubIssue.number}` : null)
@@ -1712,7 +1727,7 @@ export function renderGithubInbox(state, ui, { isDrawer = false } = {}) {
 
   const search = (ui.ghFilterSearch || '').toLowerCase();
   const kindFilter = ui.ghFilterKind || 'all';
-  const all = gh.issues || [];
+  const all = waiting || gh.error ? [] : gh.issues || [];
   const matchesSearch = (iss) =>
     !search || `#${iss.number} ${iss.title} ${iss.repo || ''} ${(iss.labels || []).map(ghLabelName).join(' ')}`.toLowerCase().includes(search);
 
@@ -1745,15 +1760,19 @@ export function renderGithubInbox(state, ui, { isDrawer = false } = {}) {
 
   const writeDisabled = ui.disconnected ? 'disabled' : '';
 
+  const examplesNote = '<strong>Os itens abaixo são exemplos: não existem no GitHub e ninguém os criou.</strong>';
   const demoBanner =
-    gh.mode === 'demo'
+    waiting || gh.error
+      ? ''
+      : gh.mode === 'demo'
       ? `
       <div class="gh-banner">
         <div style="display:flex;flex-direction:column;gap:4px;">
           <div style="display:flex;align-items:center;gap:6px;">
             ${icon('alert-triangle', 15)}
-            <strong>Modo Demo — GITHUB_TOKEN não configurado</strong>
+            <strong>GitHub não configurado neste Hub</strong>
           </div>
+          ${examplesNote}
           <span>${escapeHtml(gh.hint || 'Defina GITHUB_TOKEN ou faça login com gh auth login para sincronizar issues reais.')}</span>
           <code class="mono" style="font-size:11px;opacity:0.9;">$env:GITHUB_TOKEN="ghp_..."</code>
         </div>
@@ -1765,8 +1784,9 @@ export function renderGithubInbox(state, ui, { isDrawer = false } = {}) {
         <div style="display:flex;flex-direction:column;gap:4px;">
           <div style="display:flex;align-items:center;gap:6px;">
             ${icon('alert-triangle', 15)}
-            <strong>GitHub Offline</strong>
+            <strong>GitHub fora do alcance</strong>
           </div>
+          ${examplesNote}
           <span>${escapeHtml(gh.hint || 'Sem conexão com a API do GitHub no momento.')}</span>
         </div>
         <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-github">Tentar novamente</button>
@@ -1815,10 +1835,10 @@ export function renderGithubInbox(state, ui, { isDrawer = false } = {}) {
     }
   `;
 
-  const listHtml = gh.loading
-    ? `<div class="skeleton-page"><div class="skeleton-box" style="height:64px;"></div><div class="skeleton-box" style="height:64px;"></div><div class="skeleton-box" style="height:64px;"></div></div>`
+  const listHtml = waiting
+    ? `<p class="panel-subtitle" role="status">Consultando o GitHub…</p><div class="skeleton-page"><div class="skeleton-box" style="height:64px;"></div><div class="skeleton-box" style="height:64px;"></div><div class="skeleton-box" style="height:64px;"></div></div>`
     : gh.error
-    ? `<div class="error-box"><strong>Erro ao consultar GitHub</strong><span>${escapeHtml(gh.error)}</span><div><button type="button" class="btn btn-secondary btn-sm" data-action="refresh-github">Tentar novamente</button></div></div>`
+    ? `<div class="error-box"><strong>Não foi possível consultar o GitHub</strong><span>${escapeHtml(gh.error)}</span><div><button type="button" class="btn btn-secondary btn-sm" data-action="refresh-github">Tentar novamente</button></div></div>`
     : issues.length === 0
     ? `<div class="empty-state">
         <div class="empty-state-icon">${icon('github', 28)}</div>
@@ -1832,15 +1852,15 @@ export function renderGithubInbox(state, ui, { isDrawer = false } = {}) {
             const isPr = ghIsPr(iss);
             const already = importedNums.has(key);
             const labels = (iss.labels || []).map(ghLabelName).filter(Boolean).slice(0, 3);
-            const safeUrl = safeHttpUrl(iss.url);
+            const safeUrl = iss.demo ? '' : safeHttpUrl(iss.url);
             return `
-            <article class="gh-item" data-gh-select="${escapeHtml(key)}" draggable="${!already && !ui.disconnected ? 'true' : 'false'}" data-gh-drag="${escapeHtml(key)}">
+            <article class="gh-item" data-gh-select="${escapeHtml(key)}" ${iss.demo ? '' : `draggable="${!already && !ui.disconnected ? 'true' : 'false'}" data-gh-drag="${escapeHtml(key)}"`}>
               <div class="gh-item-main">
                 <div class="gh-item-meta">
                   ${isPr ? `<span class="badge badge-info">${icon('git-pr', 11)} PR</span>` : `<span class="badge badge-neutral">Issue</span>`}
                   <span class="mono">#${escapeHtml(iss.number)}</span>
                   ${iss.repo && repoFilter === 'all' ? `<span class="mono gh-item-repo" title="${escapeHtml(iss.repo)}">${escapeHtml(repoLabel(iss.repo))}</span>` : ''}
-                  ${iss.demo ? `<span class="badge badge-warn">Demo</span>` : ''}
+                  ${iss.demo ? GH_EXAMPLE_BADGE : ''}
                   ${iss.updatedAt ? `<span class="gh-item-time">${formatRelativeTime(iss.updatedAt)}</span>` : ''}
                 </div>
                 <div class="gh-item-title">${escapeHtml(iss.title)}</div>
@@ -1850,6 +1870,8 @@ export function renderGithubInbox(state, ui, { isDrawer = false } = {}) {
                 ${
                   already
                     ? `<span class="badge badge-pass">${icon('check-circle', 11)} Importada</span>`
+                    : iss.demo
+                    ? ''
                     : `<button type="button" class="btn btn-secondary btn-sm" data-action="gh-import" data-gh-key="${escapeHtml(key)}" data-auto-run="false" ${writeDisabled}>${icon('plus', 12)} Importar</button>`
                 }
                 <button type="button" class="btn btn-ghost btn-sm" data-action="open-gh-preview" data-gh-key="${escapeHtml(key)}">Prévia</button>
@@ -1906,7 +1928,7 @@ export function renderGithubPreviewModal(iss, { imported = false, disabled = fal
   if (!iss) return '';
   const key = `${iss.repo || ''}#${iss.number}`;
   const labels = (iss.labels || []).map(ghLabelName).filter(Boolean);
-  const safeUrl = safeHttpUrl(iss.url);
+  const safeUrl = iss.demo ? '' : safeHttpUrl(iss.url);
   return `
     <div class="modal modal-wide" role="dialog" aria-label="Prévia da issue">
       <div class="modal-header">
@@ -1916,7 +1938,7 @@ export function renderGithubPreviewModal(iss, { imported = false, disabled = fal
             <span class="mono">#${escapeHtml(iss.number)}</span>
             ${iss.repo ? `<span class="mono gh-item-repo">${escapeHtml(iss.repo)}</span>` : ''}
             ${iss.mode === 'live' ? `<span class="badge badge-pass">Live GitHub</span>` : ''}
-            ${iss.demo ? `<span class="badge badge-warn">Demo</span>` : ''}
+            ${iss.demo ? GH_EXAMPLE_BADGE : ''}
           </div>
           <h2 class="modal-title">${escapeHtml(iss.title)}</h2>
         </div>
@@ -1939,6 +1961,8 @@ export function renderGithubPreviewModal(iss, { imported = false, disabled = fal
           ${
             imported
               ? `<span class="badge badge-pass">${icon('check-circle', 11)} Já importada</span>`
+              : iss.demo
+              ? ''
               : `<button type="button" class="btn btn-secondary" data-action="gh-import" data-gh-key="${escapeHtml(key)}" data-auto-run="false" ${disabled ? 'disabled' : ''}>${icon('plus', 14)} Importar p/ Planejamento</button>
                  <button type="button" class="btn btn-primary" data-action="gh-import" data-gh-key="${escapeHtml(key)}" data-auto-run="true" ${disabled ? 'disabled' : ''}>${icon('play', 14)} Importar e Executar</button>`
           }
