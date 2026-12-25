@@ -24,10 +24,14 @@ done
 mkdir -p "$TARGET"
 DST="$(cd "$TARGET" && pwd)"
 [[ "$DST" == "$SRC" ]] && { echo "Target is the harness itself." >&2; exit 1; }
+# The same folders for node: Git Bash does not translate a path with [ ] for a Windows program.
+NODE_SRC="$SRC"
+NODE_DST="$DST"
+if command -v cygpath >/dev/null; then NODE_SRC="$(cygpath -m "$SRC")"; NODE_DST="$(cygpath -m "$DST")"; fi
 
 # Fixes made inside the project copy and not yet ported to the harness repository would be overwritten.
 if [[ "$FORCE" != "--force" && -f "$DST/.specs/harness/incidents.jsonl" ]] && command -v node >/dev/null; then
-  if ! node "$SRC/scripts/incident.mjs" pending-upstream --root "$DST"; then
+  if ! node "$NODE_SRC/scripts/incident.mjs" pending-upstream --root "$NODE_DST"; then
     echo "Aborted: the fixes above were made in this project and not ported upstream." >&2
     echo "Port them to the harness, mark each with: node scripts/incident.mjs upstreamed --key <key>  (or re-run with --force)." >&2
     exit 3
@@ -53,17 +57,26 @@ if [[ ${#PACKS[@]} -gt 0 ]]; then
 fi
 if [[ ${#MCPS[@]} -gt 0 ]]; then command -v node >/dev/null || { echo "--mcp requires node on PATH." >&2; exit 1; }; fi
 
+# Copies pairs <from in the harness> <to in the project>. With node, a file whose text did not change is left alone and
+# the project's line endings are followed (copyOwned in hub/lib/drift.mjs); without node, a plain copy.
+copy_files() {
+  if command -v node >/dev/null; then node "$NODE_SRC/hub/lib/drift.mjs" --copy "$NODE_DST" "$@"; return; fi
+  while [[ $# -gt 0 ]]; do
+    local from="$1"
+    [[ "$from" == /* ]] || from="$SRC/$from"
+    if [[ -d "$from" ]]; then mkdir -p "$DST/$2"; cp -R "$from/." "$DST/$2/"
+    else mkdir -p "$(dirname "$DST/$2")"; cp "$from" "$DST/$2"; fi
+    shift 2
+  done
+}
+
 # Harness-owned folders: always refreshed. Project-local agents/skills with other names are kept.
-for dir in rules agents skills templates hooks; do
-  mkdir -p "$DST/.claude/$dir"
-  cp -R "$SRC/.claude/$dir/." "$DST/.claude/$dir/"
-done
+for dir in rules agents skills templates hooks; do mkdir -p "$DST/.claude/$dir"; done
+copy_files .claude/rules .claude/rules .claude/agents .claude/agents .claude/skills .claude/skills .claude/templates .claude/templates .claude/hooks .claude/hooks
 
 if [[ ${#SPLIT_PACKS[@]} -gt 0 ]]; then
   while IFS= read -r p; do
-    mkdir -p "$DST/.claude/packs"
-    cp -R "$SRC/optional/packs/$p/skills/." "$DST/.claude/skills/"
-    cp "$SRC/optional/packs/$p/pack.json" "$DST/.claude/packs/$p.json"
+    copy_files "optional/packs/$p/skills" .claude/skills "optional/packs/$p/pack.json" ".claude/packs/$p.json"
     echo "pack     $p"
   done < <(printf '%s\n' "${SPLIT_PACKS[@]}" | sort -u)
 fi
@@ -75,20 +88,21 @@ if [[ ${#MCPS[@]} -gt 0 ]]; then
     for m in "${items[@]}"; do
       [[ -z "$m" ]] && continue
       if [[ "$m" == preset:* ]]; then
-        node "$SRC/scripts/mcp.mjs" preset "${m#preset:}" --root "$DST"
+        node "$NODE_SRC/scripts/mcp.mjs" preset "${m#preset:}" --root "$NODE_DST"
       else
-        node "$SRC/scripts/mcp.mjs" enable "$m" --root "$DST"
+        node "$NODE_SRC/scripts/mcp.mjs" enable "$m" --root "$NODE_DST"
       fi
     done
   done
 fi
 
-mkdir -p "$DST/scripts"
-for s in validate-harness.mjs validate-task.mjs incident.mjs task-diff.mjs gate.mjs; do cp "$SRC/scripts/$s" "$DST/scripts/$s"; done
+SCRIPTS=()
+for s in validate-harness.mjs validate-task.mjs incident.mjs task-diff.mjs gate.mjs; do SCRIPTS+=("scripts/$s" "scripts/$s"); done
+copy_files "${SCRIPTS[@]}"
 
 # Project-owned files: never overwritten unless --force.
 copy_owned() {
-  if [[ "$FORCE" == "--force" || ! -e "$DST/$2" ]]; then cp "$SRC/$1" "$DST/$2"
+  if [[ "$FORCE" == "--force" || ! -e "$DST/$2" ]]; then copy_files "$1" "$2"
   else echo "kept     $2 (exists; use --force to overwrite)"; fi
 }
 copy_owned ".claude/templates/settings.harness.json" ".claude/settings.json"
@@ -96,8 +110,9 @@ copy_owned "AGENTS.md" "AGENTS.md"
 
 # CLAUDE.md: constitution part only; the project section starts empty.
 if [[ "$FORCE" == "--force" || ! -e "$DST/CLAUDE.md" ]]; then
-  awk '/^# Project[[:space:]]*$/ {exit} {print}' "$SRC/CLAUDE.md" > "$DST/CLAUDE.md"
-  cat >> "$DST/CLAUDE.md" <<'EOF'
+  TMP="$(mktemp)"
+  awk '/^# Project[[:space:]]*$/ {exit} {print}' "$SRC/CLAUDE.md" > "$TMP"
+  cat >> "$TMP" <<'EOF'
 # Project
 
 <!-- Project-specific. Filled in on the first task; correct what is wrong. -->
@@ -131,6 +146,8 @@ Delivered means:
 
 ## Lessons learned
 EOF
+  copy_files "$TMP" CLAUDE.md
+  rm -f "$TMP"
 else
   echo "kept     CLAUDE.md (exists; rules still load from .claude/rules/)"
 fi

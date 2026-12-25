@@ -4,10 +4,12 @@
 // version (the harness is ahead); content that never did was written in the project (a conflict).
 // Zero dependencies — Node.js v24 native ESM.
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { isUtf8 } from 'node:buffer';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import './no-cwd-exec.mjs';
 import { GIT_HARDENING } from './reconcile.mjs';
 import { scopeMatch } from './scope.mjs';
@@ -241,3 +243,62 @@ export function lastSyncs(harnessRoot) {
   return out;
 }
 export const targetKey = (p) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
+
+/** Map: path in the project -> { text, eol, binary } declared in its .gitattributes. Empty when git cannot tell. */
+function eolAttributes(target, paths) {
+  const run = spawnSync('git', [...GIT_HARDENING, 'check-attr', '-z', '--stdin', 'text', 'eol', 'binary'], { cwd: target, input: paths.map((p) => `${p}\0`).join(''), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 20_000, windowsHide: true });
+  const out = new Map();
+  if (run.status !== 0) return out;
+  const f = run.stdout.split('\0');
+  for (let i = 0; i + 2 < f.length; i += 3) out.set(f[i], { ...out.get(f[i]), [f[i + 1]]: f[i + 2] });
+  return out;
+}
+
+/**
+ * The copy the installers do. `pairs`: [file or folder of the harness, path in the project].
+ * A file whose text is the same is not touched, so line endings alone never show up in the project's git status.
+ * Other text takes the line endings the project declares, else the ones the file already has, else the harness ones.
+ * Binary files, by content or by declaration, are copied byte for byte.
+ */
+export function copyOwned(harnessRoot, target, pairs) {
+  const isText = (buf) => !buf.includes(0) && isUtf8(buf);
+  const writes = [];
+  for (const [from, to] of pairs) {
+    const abs = resolve(harnessRoot, from);
+    const files = statSync(abs).isDirectory() ? walk(abs).map((f) => [join(abs, f), `${to}/${f}`]) : [[abs, to]];
+    for (const [file, path] of files) {
+      const dst = join(target, path);
+      const ours = readFileSync(file);
+      const theirs = existsSync(dst) ? readFileSync(dst) : null;
+      const text = isText(ours);
+      if (theirs && (text ? normalized(theirs).equals(normalized(ours)) : theirs.equals(ours))) continue;
+      writes.push({ file, path, dst, ours, theirs, text });
+    }
+  }
+  const attributes = eolAttributes(target, writes.map((w) => w.path));
+  for (const { file, path, dst, ours, theirs, text } of writes) {
+    const attr = attributes.get(path) || {};
+    let data = ours;
+    if (text && attr.binary !== 'set') {
+      const has = theirs && theirs.includes('\n') ? (theirs.includes('\r\n') ? 'crlf' : 'lf') : null;
+      const eol = attr.text !== 'unset' && ['lf', 'crlf'].includes(attr.eol) ? attr.eol : has; // git ignores eol under -text
+      if (eol) data = normalized(ours);
+      if (eol === 'crlf') data = Buffer.from(data.toString('latin1').replaceAll('\n', '\r\n'), 'latin1');
+    }
+    mkdirSync(dirname(dst), { recursive: true });
+    if (theirs) chmodSync(dst, statSync(dst).mode | 0o200); // a read-only copy is still refreshed
+    writeFileSync(dst, data, { mode: statSync(file).mode });
+  }
+}
+
+// Used by install.ps1 and install.sh: node hub/lib/drift.mjs --copy <project> <from> <to> [<from> <to>]...
+if (process.argv[2] === '--copy' && process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+  const [target, ...rest] = process.argv.slice(3);
+  if (!rest.length || rest.length % 2) {
+    console.error('usage: drift.mjs --copy <project> <from> <to> [<from> <to>]... — fix: pass complete pairs');
+    process.exit(1);
+  }
+  const pairs = [];
+  for (let i = 0; i + 1 < rest.length; i += 2) pairs.push([rest[i], rest[i + 1]]);
+  copyOwned(resolve(dirname(fileURLToPath(import.meta.url)), '..', '..'), target, pairs);
+}
