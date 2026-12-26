@@ -292,6 +292,7 @@ function detectHasHarness(dirPath) {
  *   sse?: { broadcast: (event: string, data: unknown) => void } | null,
  *   onRunUpdate?: (run: object, ctx: object) => void,
  *   mockStepDelayMs?: number,
+ *   isEngineApproved?: (engine: string, ctx?: object) => boolean,
  * }} options
  */
 export function createWorkspaceManager(options = {}) {
@@ -325,6 +326,7 @@ export function createWorkspaceManager(options = {}) {
   const sse = options.sse || null;
   const onRunUpdate = typeof options.onRunUpdate === 'function' ? options.onRunUpdate : null;
   const mockStepDelayMs = options.mockStepDelayMs ?? 200;
+  const isEngineApproved = typeof options.isEngineApproved === 'function' ? options.isEngineApproved : undefined;
 
   let activeId = primaryId;
 
@@ -456,6 +458,7 @@ export function createWorkspaceManager(options = {}) {
         releaseLock: store.releaseLock,
       },
       mockStepDelayMs,
+      ...(isEngineApproved ? { isEngineApproved } : {}),
       onRunUpdate(run) {
         if (onRunUpdate) {
           onRunUpdate(run, ctx);

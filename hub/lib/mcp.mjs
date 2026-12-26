@@ -89,8 +89,8 @@ export function validateId(id, label = 'ID') {
 
 function checkBinaryAvailable(binary, skipCliCheck = false) {
   if (!binary) return true;
-  if (skipCliCheck) return null;
   if (binaryCache.has(binary)) return binaryCache.get(binary);
+  if (skipCliCheck) return null;
   const probe = process.platform === 'win32' ? 'where' : 'which';
   let found = false;
   try {

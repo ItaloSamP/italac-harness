@@ -13,6 +13,8 @@ import {
 /** Files line written by earlier hub versions in every card created without files, whatever the project. */
 const FAKE_DEFAULT_FILE = 'hub/lib/store.mjs';
 export const FILES_TBD = 'TBD: @tech-lead define ao detalhar a tarefa (/blueprint)';
+/** Written in a section nobody filled, instead of invented text. */
+export const TEXT_TBD = 'TBD: ainda não foi escrito';
 
 const ORDER = [
   'invalid', 'duplicate', 'empty', 'dep_superseded', 'dep_missing', 'dep_cancelled', 'dep_cycle', 'files_fake', 'files_pending',
@@ -99,8 +101,10 @@ export function diagnose({ tasks, tracking = new Map(), today = localDay(), file
     if (twin && twin.id !== task.id) {
       add('duplicate', 'ask', `Tem o mesmo título de ${twin.id}.`, 'Saber qual dos dois vale', 'Você', 'Arquivar este card, ou mudar o título se for outro trabalho', { options: [archive] });
     }
-    if (String(task.problem || '').trim() === `Entregar "${task.title}" com escopo fechado e verificação automatizada.`) {
-      add('empty', 'ask', 'O card só tem o título; o resto é texto automático.', 'O problema e um critério de aceite reais', 'Você ou @product-manager', 'Descrever o problema, ou arquivar', { options: [archive] });
+    const problem = String(task.problem || '').trim();
+    // The second one is what earlier hub versions wrote in every card created from a title.
+    if (/^TBD\b/.test(problem) || problem === `Entregar "${task.title}" com escopo fechado e verificação automatizada.`) {
+      add('empty', 'ask', 'Ninguém escreveu ainda o problema deste card.', `O problema${/^TBD\b/.test(String(task.proof || '').trim()) ? ', a prova' : ''} e um critério de aceite reais`, 'Você ou @product-manager', 'Descrever o problema, ou arquivar', { options: [archive] });
     }
 
     const deps = Array.isArray(meta.dependsOn) ? meta.dependsOn : [];
@@ -125,7 +129,7 @@ export function diagnose({ tasks, tracking = new Map(), today = localDay(), file
       if (task.files?.length === 1 && task.files[0] === FAKE_DEFAULT_FILE && !fileExists(FAKE_DEFAULT_FILE)) {
         add('files_fake', 'fix', 'O arquivo listado é um texto padrão, não deste projeto.', 'Nada', 'Hub', 'Marcar os arquivos como a definir', { fix: { files: [FILES_TBD] }, fixSummary: 'Arquivo padrão trocado por "a definir"' });
       }
-      if (task.filesPending) add('files_pending', 'work', 'Planejado, falta detalhar os arquivos.', task.filesPending, (task.filesPending.match(/@[a-z-]+/) || ['@tech-lead'])[0], 'Detalhar com /blueprint antes de iniciar');
+      if (task.filesPending) add('files_pending', 'work', 'Planejado, falta detalhar os arquivos.', task.filesPending, (task.filesPending.match(/@[a-z-]+/) || ['@tech-lead'])[0], 'Preencher "Arquivos em escopo" no card');
       if (!parents.has(task.id)) {
         if (!agent) add('no_agent', 'ask', 'Ninguém é responsável.', 'Um agente', 'Você ou @tech-lead', 'Escolher o agente');
         else if (READ_ONLY_AGENTS.has(agent) || agent === '@committer') add('wrong_agent', 'ask', `${agent} não constrói.`, 'Um agente que escreve', 'Você ou @tech-lead', 'Trocar o agente');

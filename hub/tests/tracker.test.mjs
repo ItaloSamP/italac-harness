@@ -102,6 +102,52 @@ describe('self-tracking from git', () => {
     assert.equal(p.store.listTasks().length, 1);
   });
 
+  it('keeps the draft when the worktree switches branch, from main a day later, or when work is committed on the new branch between scans', async () => {
+    // 1. Worktree v2 switches to a new branch with uncommitted files still pending
+    const p1 = project();
+    await p1.tracker.scan();
+    write(p1.v2, 'lib/pending.js');
+    await p1.tracker.scan();
+    const [d1] = p1.store.listTasks();
+    assert.equal(d1.meta.archived, false);
+    git(p1.v2, 'checkout', '-q', '-b', 'feat-x');
+    await p1.tracker.scan();
+    assert.equal(p1.store.getTask(d1.id).meta.archived, false, 'draft must stay open after branch switch in v2');
+
+    // 2. From main branch, switches to a new branch, and a day passes
+    const p2 = project();
+    let clock = Date.now();
+    const t2 = createTracker({ store: p2.store, now: () => clock });
+    cleanups.push(() => t2.stop());
+    await t2.scan();
+    write(p2.dir, 'lib/from-main.js');
+    await t2.scan();
+    const [d2] = p2.store.listTasks();
+    assert.equal(d2.meta.archived, false);
+    git(p2.dir, 'checkout', '-q', '-b', 'feat-from-main');
+    clock += 25 * 3600_000;
+    await t2.scan();
+    assert.equal(p2.store.getTask(d2.id).meta.archived, false, 'draft from main must stay open a day later after branch switch');
+
+    // 3. Work is committed on the new branch between scans (not yet merged to main)
+    const p3 = project();
+    await p3.tracker.scan();
+    write(p3.v2, 'lib/committed.js');
+    await p3.tracker.scan();
+    const [d3] = p3.store.listTasks();
+    assert.equal(d3.meta.archived, false);
+    git(p3.v2, 'checkout', '-q', '-b', 'feat-committed');
+    git(p3.v2, 'add', 'lib/committed.js');
+    git(p3.v2, 'commit', '-q', '-m', 'wip: committed on new branch');
+    await p3.tracker.scan();
+    assert.equal(p3.store.getTask(d3.id).meta.archived, false, 'draft must stay open while committed on unmerged branch');
+
+    // Once merged into main, the draft can be archived
+    git(p3.dir, 'merge', '-q', '--no-edit', 'feat-committed');
+    await p3.tracker.scan();
+    assert.equal(p3.store.getTask(d3.id).meta.archived, true, 'draft archives once merged into main');
+  });
+
   it('a commit on a worktree branch that names the card moves it to IN_REVIEW and never further', async () => {
     const p = project();
     const t = p.card('Parser de grafos', ['src/g.js']);
@@ -295,10 +341,10 @@ describe('hub-events hook', () => {
     assert.equal(existsSync(join(p.dir, '.specs', 'logs', 'hub', 'agent-spool.jsonl')), false);
   });
 
-  it('is not enabled in the shipped settings', () => {
-    for (const f of ['.claude/settings.json', '.claude/templates/settings.harness.json']) {
-      if (existsSync(join(repo, f))) assert.ok(!readFileSync(join(repo, f), 'utf8').includes('hub-events'), f);
-    }
+  // The harness repository turns the hook on for itself (user's decision); installed projects start without it.
+  it('is not enabled in the settings shipped to other projects', () => {
+    const f = '.claude/templates/settings.harness.json';
+    assert.ok(!readFileSync(join(repo, f), 'utf8').includes('hub-events'), f);
   });
 });
 

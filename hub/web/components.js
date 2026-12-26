@@ -4,6 +4,7 @@
  */
 
 import { ISSUE_TYPES, TYPE_ORDER, RISKS, buildIssueMarkdown, buildPrMarkdown } from './issue-template.js';
+import { draftKey } from './session.js';
 
 export function escapeHtml(value) {
   if (value === null || value === undefined) return '';
@@ -151,6 +152,18 @@ export function isBlockedStatus(status) {
   return typeof status === 'string' && status.startsWith('BLOCKED');
 }
 
+/** The "Needs from user" text of a card, or '' when it says that nothing is needed. */
+export function needFromUser(task) {
+  const text = String(task?.needsFromUser || '').trim();
+  return /^[-*]?\s*(nada|nenhum[a]?|não|none|no|n\/?a|-|—)?[.!\s]*$/i.test(text) ? '' : text;
+}
+
+/** Waiting for a decision of the user. The one definition behind every counter and filter of the screens. */
+export function isWaitingUser(task) {
+  if (task.meta?.archived || isTerminalStatus(task.status) || ['COMMITTED', 'SHIPPED'].includes(task.status)) return false;
+  return Boolean(needFromUser(task)) || (isBlockedStatus(task.status) && Boolean(task.meta?.blockedNeedsUser));
+}
+
 export function getTaskLane(task) {
   const status = task?.status || 'PLANNING';
   if (isBlockedStatus(status)) return 'blocked';
@@ -214,6 +227,7 @@ export function isTransitionAllowed(task, toLane, toStatus) {
 
   if (toStatus === 'IN_PROGRESS') {
     if (!task.valid) return { allowed: false, reason: 'Arquivo da tarefa possui erros de validação' };
+    if (task.filesPending) return { allowed: false, reason: 'Preencha os arquivos em escopo do card antes de iniciar' };
     if (from === 'PLANNING' || from === 'IN_REVIEW' || from === 'IN_PROGRESS') return { allowed: true };
     return { allowed: false, reason: `Transição ${from} → IN_PROGRESS proibida` };
   }
@@ -409,7 +423,7 @@ export function renderLoading() {
 }
 
 export function renderMissionControl(state, ui) {
-  const tasks = state.tasks || [];
+  const tasks = (state.tasks || []).filter((t) => !t.meta?.archived);
   const activeRuns = state.activeRuns || [];
   const working = tasks.filter((t) => !activeRuns.some((r) => r.taskId === t.id) && (t.tracking?.agents?.length || t.lock));
   const gates = state.gates || [];
@@ -419,7 +433,8 @@ export function renderMissionControl(state, ui) {
   const inProgressCount = tasks.filter((t) => t.status === 'IN_PROGRESS').length;
   const inReviewCount = tasks.filter((t) => t.status === 'IN_REVIEW').length;
   const blockedTasks = tasks.filter((t) => isBlockedStatus(t.status));
-  const waitingUser = tasks.filter((t) => (t.needsFromUser && t.needsFromUser.trim()) || (isBlockedStatus(t.status) && t.meta?.blockedNeedsUser));
+  const waitingUser = tasks.filter(isWaitingUser);
+  const held = [...new Set([...blockedTasks, ...waitingUser])];
   const p0Open = tasks.filter((t) => t.meta?.priority === 'P0' && !['COMMITTED', 'SHIPPED', 'CANCELLED', 'SUPERSEDED'].includes(t.status)).length;
   const acTotal = tasks.reduce((acc, t) => acc + (t.acceptanceCriteria?.length || 0), 0);
   const acDone = tasks.reduce((acc, t) => acc + (t.acceptanceCriteria?.filter((a) => a.done).length || 0), 0);
@@ -578,13 +593,13 @@ export function renderMissionControl(state, ui) {
           <section class="panel" aria-label="Bloqueadas e aguardando decisão">
             <div class="panel-header">
               <h2 class="panel-title">${icon('ban', 16)} Bloqueadas &amp; Aguardando decisão</h2>
-              <span class="badge ${blockedTasks.length > 0 ? 'badge-danger' : 'badge-neutral'} mono">${blockedTasks.length}</span>
+              <span class="badge ${blockedTasks.length > 0 ? 'badge-danger' : held.length > 0 ? 'badge-warn' : 'badge-neutral'} mono">${held.length}</span>
             </div>
             ${
-              blockedTasks.length === 0 && waitingUser.length === 0
+              held.length === 0
                 ? `<div class="panel-body"><p class="panel-subtitle">Nenhuma tarefa bloqueada ou aguardando decisão humana.</p></div>`
                 : `<div class="live-list">
-                    ${[...new Map([...blockedTasks, ...waitingUser].map((t) => [t.id, t])).values()]
+                    ${held
                       .slice(0, 6)
                       .map(
                         (t) => `
@@ -593,7 +608,7 @@ export function renderMissionControl(state, ui) {
                           <div class="live-row-title">${escapeHtml(t.title)}</div>
                           <div class="live-row-meta">
                             ${t.blockedFrom ? `<span class="badge badge-danger">estava em ${escapeHtml(t.blockedFrom)}</span>` : '<span class="badge badge-warn">Aguardando você</span>'}
-                            <span>${escapeHtml(t.blockedReason || t.needsFromUser || 'Sem motivo registrado')}</span>
+                            <span>${escapeHtml(t.blockedReason || needFromUser(t) || 'Sem motivo registrado')}</span>
                           </div>
                         </div>
                         <button type="button" class="btn btn-secondary btn-sm" data-action="open-task" data-task-id="${escapeHtml(t.id)}">Abrir tarefa</button>
@@ -601,6 +616,7 @@ export function renderMissionControl(state, ui) {
                     `
                       )
                       .join('')}
+                    ${held.length > 6 ? `<div class="live-row"><span class="panel-subtitle">E mais ${held.length - 6} no Quadro.</span></div>` : ''}
                   </div>`
             }
           </section>
@@ -937,7 +953,7 @@ function filterTasks(tasks, filters) {
     if (filters.quick === 'blocked' && !isBlockedStatus(t.status)) return false;
     if (filters.quick === 'bug' && t.meta?.type !== 'Bug' && t.meta?.type !== 'Hotfix') return false;
     if (filters.quick === 'prototype' && t.meta?.tier !== 'Prototype' && t.meta?.type !== 'Prototype') return false;
-    if (filters.quick === 'waiting' && !(t.needsFromUser && t.needsFromUser.trim()) && !(isBlockedStatus(t.status) && t.meta?.blockedNeedsUser)) return false;
+    if (filters.quick === 'waiting' && !isWaitingUser(t)) return false;
     if (filters.quick === 'p0' && t.meta?.priority !== 'P0') return false;
     if (filters.quick === 'closed' && !isTerminalStatus(t.status)) return false;
     if (filters.quick === 'in_review' && t.status !== 'IN_REVIEW') return false;
@@ -959,6 +975,22 @@ function filterTasks(tasks, filters) {
     if (filters.engine && (t.meta?.aiEngine || '') !== filters.engine) return false;
     return true;
   });
+}
+
+/** Where a run of the simulator must not read as work done. */
+const isSimulated = (run) => (run?.engine || 'mock') === 'mock';
+
+/** How the last run of a card ended, kept in the card's own data. */
+function renderLastRun(task) {
+  const run = task.meta?.lastRun;
+  if (!run || task.activeRun) return '';
+  const when = formatRelativeTime(run.finishedAt);
+  const log = run.logFile ? `<div><button type="button" class="btn btn-secondary btn-sm" data-action="focus-run" data-run-id="${escapeHtml(run.runId)}">Ver log</button></div>` : '';
+  if (run.status === 'failed') {
+    return `<div class="error-box"><strong>A última execução falhou (${escapeHtml(run.engine)}, ${when})</strong><span>${escapeHtml(run.error || `Código de saída ${run.exitCode ?? 'desconhecido'}`)}</span>${log}</div>`;
+  }
+  const text = run.status === 'stopped' ? 'interrompida' : isSimulated(run) ? 'simulação, nenhum arquivo foi alterado' : 'terminou sem erro';
+  return `<div class="section-block"><div class="field-hint">Última execução ${escapeHtml(when)}: ${text} (${escapeHtml(run.engine)}, ${escapeHtml(run.agent)})</div>${log}</div>`;
 }
 
 export function renderTaskCard(task, state, ui, { compact = false } = {}) {
@@ -1039,6 +1071,12 @@ export function renderTaskCard(task, state, ui, { compact = false } = {}) {
                 <button type="button" class="btn btn-ghost btn-sm" style="height:20px;padding:0 6px;color:inherit;" data-action="focus-run" data-run-id="${escapeHtml(activeRun.runId)}">Log</button>
               </span>
             </div>`
+          : ''
+      }
+
+      ${
+        task.meta?.lastRun?.status === 'failed' && !isRunning && !isTerminal && !['COMMITTED', 'SHIPPED'].includes(task.status)
+          ? `<div class="task-card-invalid-msg"><span>${icon('x-circle', 12)} <strong>A última execução falhou.</strong> ${escapeHtml(String(task.meta.lastRun.error || '').slice(0, 160))}</span></div>`
           : ''
       }
 
@@ -1386,7 +1424,7 @@ function renderKanbanBoard(state, ui) {
             { id: 'blocked', label: `Bloqueadas (${blockedAll.length})` },
             { id: 'bug', label: 'Em correção' },
             { id: 'prototype', label: 'Em prototipagem' },
-            { id: 'waiting', label: 'Aguardando você' },
+            { id: 'waiting', label: `Aguardando você (${allTasks.filter(isWaitingUser).length})` },
             { id: 'p0', label: 'P0' },
             { id: 'closed', label: `Canceladas / Descartadas (${closedAll.length})` },
             { id: 'archived', label: `Arquivadas (${archivedAll.length})` },
@@ -2523,7 +2561,7 @@ export function renderAdaptersModal(state, ui) {
                 <div class="ma-row-head">
                   <div class="ma-id">
                     <span class="ma-name">${escapeHtml(p.name || p.id)}</span>
-                    <span class="ma-meta mono">${escapeHtml(p.binary || p.id)}${p.installed ? ` · ${p.version ? escapeHtml(p.version) : 'instalada'}` : ' · CLI ausente'}</span>
+                    <span class="ma-meta mono">${escapeHtml(p.binary || p.id)}${p.installed === true ? ` · ${p.version ? escapeHtml(p.version) : 'instalada'}` : p.installed === false ? ' · CLI ausente' : ' · não verificado'}</span>
                   </div>
                   <div class="ma-row-end">
                     <span class="badge ${st.cls}">${icon(st.iconName, 11)} ${escapeHtml(st.label)}</span>
@@ -2583,16 +2621,17 @@ function resolveStepIndex(stepStr) {
 
 export function renderExecConsole(state, ui) {
   const runsMap = ui.runs || {};
-  const allRuns = Object.values(runsMap).sort((a, b) => new Date(b.startedAt || 0) - new Date(a.startedAt || 0));
+  const allRuns = Object.values(runsMap).sort((a, b) => new Date(b.startedAt || b.finishedAt || 0) - new Date(a.startedAt || a.finishedAt || 0));
   const activeRun = allRuns.find((r) => r.runId === ui.activeConsoleRunId) || allRuns[0] || null;
   const isRunning = activeRun?.status === 'running';
   const isCompleted = activeRun?.status === 'finished' || activeRun?.status === 'completed';
+  const simulated = Boolean(activeRun) && isSimulated(activeRun);
   const mode = ui.consoleMode || 'collapsed'; // collapsed | expanded | maximized
 
   const barLeft = activeRun
     ? `
-      <span class="badge ${isRunning ? 'badge-running' : isCompleted ? 'badge-pass' : 'badge-danger'}">
-        ${isRunning ? '<span class="pulse-dot"></span> Executando' : isCompleted ? 'Concluído' : activeRun.status === 'stopped' ? 'Interrompido' : 'Falhou'}
+      <span class="badge ${isRunning ? 'badge-running' : isCompleted ? (simulated ? 'badge-neutral' : 'badge-pass') : 'badge-danger'}">
+        ${isRunning ? `<span class="pulse-dot"></span> ${simulated ? 'Simulando' : 'Executando'}` : isCompleted ? (simulated ? 'Simulação: nada foi alterado' : 'Concluído') : activeRun.status === 'stopped' ? 'Interrompido' : 'Falhou'}
       </span>
       <span class="mono" style="font-size:12px;color:#F1F5F9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
         ${escapeHtml(activeRun.taskId)}
@@ -2678,7 +2717,7 @@ export function renderExecConsole(state, ui) {
         let cls = 'stepper-item';
         let ic = '';
         if (activeRun) {
-          if (idx < currentStepIdx) {
+          if (idx < currentStepIdx && !(simulated && isCompleted)) {
             cls += ' is-done';
             ic = icon('check-circle', 13);
           } else if (idx === currentStepIdx) {
@@ -2731,6 +2770,27 @@ export function renderExecConsole(state, ui) {
    Task Detail Drawer (S3)
    ========================================================================== */
 
+/** A text of the card that is saved when the user leaves the field. `ui.drafts` holds what was typed and not saved. */
+function renderCardText(task, ui, { field, label, rows, value, placeholder, writeDisabled }) {
+  const typed = ui.drafts?.[draftKey(task.id, field)];
+  return `<div class="field">
+    <label class="field-label" for="td-${field}">${escapeHtml(label)}</label>
+    <textarea id="td-${field}" class="textarea ${field === 'problem' ? '' : 'mono'}" rows="${rows}" placeholder="${escapeHtml(placeholder)}" data-task-text="${field}" data-task-id="${escapeHtml(task.id)}" ${writeDisabled}>${escapeHtml(typed ?? value)}</textarea>
+  </div>`;
+}
+
+/** The card file says "TBD: ..." where nobody has written the text yet. */
+const isGap = (text) => !String(text || '').trim() || /^TBD\b/.test(String(text).trim());
+
+/** Why the user cannot approve this card yet; '' when he can. */
+function approvalBlock(task) {
+  if (task.meta?.tier === 'Prototype' || task.meta?.type === 'Prototype') return 'Protótipo não é comitado: mude o tier para T2 ou T3 antes de aprovar.';
+  const acs = task.acceptanceCriteria || [];
+  const open = acs.filter((a) => !a.done || !a.evidence).length;
+  if (!acs.length) return 'O card não tem critério de aceite para aprovar.';
+  return open ? `Para aprovar, ${open === 1 ? 'falta marcar 1 critério' : `faltam marcar ${open} critérios`} com a evidência.` : '';
+}
+
 export function renderTaskDrawer(task, state, ui) {
   if (!task) return '';
   const roster = state.roster || [];
@@ -2747,6 +2807,10 @@ export function renderTaskDrawer(task, state, ui) {
   const tdTab = ['criteria', 'evidence', 'deps', 'activity'].includes(ui.taskTab) ? ui.taskTab : 'criteria';
   const stageStatus = isBlocked ? task.blockedFrom || 'PLANNING' : task.status;
   const stageIdx = { PLANNING: 0, IN_PROGRESS: 1, IN_REVIEW: 2, READY_TO_COMMIT: 3, COMMITTED: 4, SHIPPED: 4 }[stageStatus] ?? 0;
+  const isClosed = isTerminal || ['COMMITTED', 'SHIPPED'].includes(task.status);
+  const acDisabled = writeDisabled || isClosed || task.status === 'READY_TO_COMMIT' ? 'disabled' : '';
+  const inReview = task.status === 'IN_REVIEW';
+  const cannotApprove = inReview ? approvalBlock(task) : '';
   const cliCmd = `node scripts/hub.mjs claim ${task.id} --agent ${m.assignee || '@developer'} --engine ${m.aiEngine || 'claude'}`;
 
   return `
@@ -2771,10 +2835,13 @@ export function renderTaskDrawer(task, state, ui) {
 
     <div class="drawer-body">
       ${
-        task.needsFromUser && task.needsFromUser.trim()
-          ? `<div class="needs-user-card"><strong>Aguardando você:</strong> ${escapeHtml(task.needsFromUser)}</div>`
+        needFromUser(task)
+          ? `<div class="needs-user-card"><strong>Aguardando você:</strong> ${escapeHtml(needFromUser(task))}</div>`
           : ''
       }
+
+      ${renderLastRun(task)}
+      ${inReview ? `<div class="needs-user-card">${escapeHtml(cannotApprove || 'Todos os critérios têm evidência. Confira e aprove a revisão.')}</div>` : ''}
 
       ${
         isBlocked
@@ -2804,10 +2871,19 @@ export function renderTaskDrawer(task, state, ui) {
       ${tdTab === 'criteria' ? `
       <!-- Problem & Source -->
       <div class="section-block">
-        <span class="section-heading">Problema</span>
-        <div style="font-size:var(--text-sm);color:var(--text-secondary);white-space:pre-wrap;">${escapeHtml(task.problem || 'Sem descrição de problema.')}</div>
+        ${
+          isGap(task.problem) && !isClosed
+            ? renderCardText(task, ui, { field: 'problem', label: 'Problema', rows: 3, value: '', placeholder: 'Ninguém escreveu ainda: quem tem o problema, o que acontece e por que importa.', writeDisabled })
+            : `<span class="section-heading">Problema</span>
+        <div style="font-size:var(--text-sm);color:var(--text-secondary);white-space:pre-wrap;">${escapeHtml(isGap(task.problem) ? 'Sem descrição de problema.' : task.problem)}</div>`
+        }
         ${task.source ? `<div class="field-hint">Origem: <span class="mono">${escapeHtml(task.source)}</span></div>` : ''}
-        ${task.proof ? `<div class="field-hint">Prova: <span class="mono">${escapeHtml(task.proof)}</span></div>` : ''}
+        ${
+          isGap(task.proof) && !isClosed
+            ? renderCardText(task, ui, { field: 'proof', label: 'Prova', rows: 2, value: '', placeholder: 'Ninguém escreveu ainda: o comando ou a conferência que mostra que funcionou.', writeDisabled })
+            : task.proof ? `<div class="field-hint">Prova: <span class="mono">${escapeHtml(task.proof)}</span></div>` : ''
+        }
+        ${isClosed ? '' : renderCardText(task, ui, { field: 'files', label: task.filesPending ? 'Arquivos em escopo (falta para começar)' : 'Arquivos em escopo', rows: Math.min(Math.max(task.files?.length || 0, 2), 6), value: (task.files || []).join('\n'), placeholder: 'Um por linha: src/pagina.js ou src/api/**', writeDisabled })}
       </div>
       <!-- Interactive Acceptance Criteria -->
       <div class="section-block">
@@ -2819,10 +2895,10 @@ export function renderTaskDrawer(task, state, ui) {
                 .map(
                   (ac, idx) => `
               <div class="ac-item ${ac.done ? 'is-done' : ''}">
-                <input type="checkbox" ${ac.done ? 'checked' : ''} data-ac-toggle="${idx}" data-task-id="${escapeHtml(task.id)}" aria-label="Critério ${idx + 1}" ${writeDisabled} />
+                <input type="checkbox" ${ac.done ? 'checked' : ''} data-ac-toggle="${idx}" data-task-id="${escapeHtml(task.id)}" aria-label="Critério ${idx + 1}" ${acDisabled} />
                 <div class="ac-content">
                   <span class="ac-text">${escapeHtml(ac.text)}</span>
-                  <input type="text" class="input input-sm mono" placeholder="Evidência obrigatória para concluir…" value="${escapeHtml(ac.evidence || '')}" data-ac-evidence="${idx}" data-task-id="${escapeHtml(task.id)}" ${writeDisabled} />
+                  <input type="text" class="input input-sm mono" placeholder="Evidência obrigatória para concluir…" value="${escapeHtml(ui.drafts?.[draftKey(task.id, 'ac', ac.text)] ?? ac.evidence ?? '')}" data-ac-evidence="${idx}" data-task-id="${escapeHtml(task.id)}" ${acDisabled} />
                 </div>
               </div>
             `
@@ -2971,9 +3047,14 @@ export function renderTaskDrawer(task, state, ui) {
         ${
           task.status === 'READY_TO_COMMIT'
             ? `<button type="button" class="btn btn-primary btn-sm" data-action="commit-task-now" data-task-id="${escapeHtml(task.id)}" ${writeDisabled}>${icon('git-commit', 13)} Comitar (@committer)</button>`
-            : !isTerminal && !isBlocked
-              ? `<button type="button" class="btn btn-primary btn-sm" data-action="run-task-now" data-task-id="${escapeHtml(task.id)}" ${writeDisabled}>${icon('play', 13)} Executar agora</button>`
+            : inReview
+              ? `<button type="button" class="btn btn-primary btn-sm" data-action="approve-task" data-task-id="${escapeHtml(task.id)}" ${cannotApprove ? 'disabled' : writeDisabled}>${icon('check', 13)} Aprovar revisão</button>`
               : ''
+        }
+        ${
+          !isClosed && !isBlocked && task.status !== 'READY_TO_COMMIT'
+            ? `<button type="button" class="btn ${inReview ? 'btn-secondary' : 'btn-primary'} btn-sm" data-action="run-task-now" data-task-id="${escapeHtml(task.id)}" ${task.filesPending ? 'disabled title="Preencha os arquivos em escopo antes"' : writeDisabled}>${icon('play', 13)} Executar agora</button>`
+            : ''
         }
         ${
           isBlocked
@@ -3014,12 +3095,13 @@ export function renderDorBox(dor) {
     <div class="nt-dor-head"><strong>Pronta para sair de Planejado?</strong><span class="nt-chip mono ${missing === 0 ? 'is-ok' : 'is-warn'}"><i class="fnav-dot"></i>${dor.done} de ${dor.total}</span></div>
     <div class="nt-dor-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${dor.total}" aria-valuenow="${dor.done}" aria-label="Definition of Ready"><span style="width:${pct}%"></span></div>
     <ul class="nt-dor-list">${dor.items.map((i) => `<li class="${i.ok ? 'is-ok' : ''}"><span class="nt-dor-mark" aria-hidden="true">${i.ok ? icon('check', 12) : ''}</span>${escapeHtml(i.label)}</li>`).join('')}</ul>
-    ${dor.missingRequired.length ? `<p class="nt-dor-more">Obrigatórios vazios: ${escapeHtml(dor.missingRequired.join(', '))}</p>` : ''}`;
+    ${dor.missingRequired.length ? `<p class="nt-dor-more">Ainda vazios: ${escapeHtml(dor.missingRequired.join(', '))}</p>` : ''}`;
 }
 
 function renderNtSection(sec, draft) {
   const val = draft?.values?.[sec.id];
-  const tag = sec.required ? '<span class="nt-req is-required">obrigatório</span>' : '<span class="nt-req">opcional</span>';
+  // Only the title and one criterion stop the creation; the rest is what the card needs to start well.
+  const tag = sec.kind === 'checklist' ? '<span class="nt-req is-required">obrigatório</span>' : `<span class="nt-req">${sec.required ? 'para ficar pronta' : 'opcional'}</span>`;
   const id = `nt-f-${sec.id}`;
   const head = (forId) => `<label class="field-label" ${forId ? `for="${forId}"` : ''}>${escapeHtml(sec.label)} ${tag}</label>`;
   if (sec.kind === 'checklist') {
@@ -4751,7 +4833,7 @@ export function renderMcpDetailModal(kind, id, state, ui, nav = null) {
         ${section('Como é configurado', kv([
           ['Transporte', `<span class="mono">${escapeHtml(s.transport)}</span>`],
           s.launch ? ['Comando', `<code class="mono">${escapeHtml(s.launch)}</code>`] : null,
-          s.binary ? ['Requer', `<span class="mono">${escapeHtml(s.binary)}</span> <span class="badge ${s.binaryAvailable === false ? 'badge-warn' : 'badge-neutral'}">${s.binaryAvailable === false ? 'não encontrado no PATH' : 'no PATH'}</span>` ] : null,
+          s.binary ? ['Requer', `<span class="mono">${escapeHtml(s.binary)}</span> <span class="badge ${s.binaryAvailable === false ? 'badge-warn' : 'badge-neutral'}">${s.binaryAvailable === false ? 'não encontrado no PATH' : s.binaryAvailable === true ? 'no PATH' : 'não verificado'}</span>` ] : null,
           s.pairsWithSkill ? ['Skill pareada', `<span class="mono">${escapeHtml(s.pairsWithSkill)}</span>`] : null,
           ['Sincroniza em', `<span class="mono">.mcp.json</span> · <span class="mono">.cursor/mcp.json</span>`],
         ]))}

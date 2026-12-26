@@ -6,6 +6,7 @@ import { describe, it } from 'node:test';
 import { diagnose, explainError } from '../lib/keeper.mjs';
 import { createStore, validateTaskContent } from '../lib/store.mjs';
 import { createTracker } from '../lib/tracker.mjs';
+import { createReloadGuard } from '../web/session.js';
 import { base, cleanups, git, repo, temp } from './helpers.mjs';
 
 const tasksOf = (dir) => diagnose({ tasks: createStore(dir).listTasks(), fileExists: (p) => existsSync(join(dir, p)) });
@@ -120,5 +121,41 @@ describe('web modules', () => {
       const r = spawnSync(process.execPath, ['--input-type=module', '--check'], { input: readFileSync(join(repo, 'hub/web', f), 'utf8'), encoding: 'utf8' });
       assert.equal(r.status, 0, `${f}: ${r.stderr}`);
     }
+  });
+
+  it('createReloadGuard re-checks hasUnsaved() after await isUp() before reloading', async () => {
+    let dirty = false;
+    let reloads = 0;
+    let announcements = 0;
+    const queued = [];
+    let resolveUp;
+    const guard = createReloadGuard({
+      hasUnsaved: () => dirty,
+      isUp: () => new Promise((r) => { resolveUp = r; }),
+      reload: () => { reloads += 1; },
+      announce: () => { announcements += 1; },
+      wait: (fn) => queued.push(fn),
+    });
+
+    guard('boot-1');
+    guard('boot-2');
+    assert.equal(queued.length, 1);
+
+    // Start attempt while clean; user starts typing before isUp() resolves
+    const firstAttempt = queued.shift()();
+    dirty = true;
+    resolveUp(true);
+    await firstAttempt;
+
+    assert.equal(reloads, 0, 'must not reload when form became dirty during isUp()');
+    assert.equal(announcements, 1);
+    assert.equal(queued.length, 1);
+
+    // Once saved, the next attempt reloads cleanly
+    dirty = false;
+    const secondAttempt = queued.shift()();
+    resolveUp(true);
+    await secondAttempt;
+    assert.equal(reloads, 1);
   });
 });

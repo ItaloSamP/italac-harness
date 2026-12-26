@@ -8,10 +8,14 @@
 import {
   closeSync,
   existsSync,
+  fstatSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
+  readSync,
+  realpathSync,
   renameSync,
   statSync,
   unlinkSync,
@@ -20,8 +24,12 @@ import {
   writeSync,
 } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
-import { FILES_TBD, explainError } from './keeper.mjs';
+import { ENGINE_IDS } from './engines/index.mjs';
+import { FILES_TBD, TEXT_TBD, explainError } from './keeper.mjs';
+import { redactSecrets } from './runner.mjs';
 import {
+  FILES_PENDING_MESSAGE,
+  USER_APPROVAL,
   computeQueue,
   DESTINATIONS,
   ENVIRONMENTS,
@@ -54,6 +62,7 @@ const VAGUE_AC_RE =
 
 const ALLOWED_THEMES = new Set(['dark', 'light']);
 const ALLOWED_BOARD_VIEW_MODES = new Set(['dual', 'unified']);
+const MAX_RUN_LOG_BYTES = 512 * 1024;
 
 const DEFAULT_CONFIG = Object.freeze({
   autoRunOnInProgress: true,
@@ -75,6 +84,17 @@ export class StoreError extends Error {
     this.statusCode = statusCode;
     if (details !== undefined) this.details = details;
   }
+}
+
+function validateAiEngine(engine) {
+  if (typeof engine !== 'string' || !ENGINE_IDS.includes(engine)) {
+    throw new StoreError(
+      'INVALID_ENGINE',
+      `Engine inválida: "${String(engine)}". Use: ${ENGINE_IDS.join(', ')}.`,
+      400,
+    );
+  }
+  return engine;
 }
 
 /**
@@ -227,6 +247,16 @@ export function validateTaskContent(rawText, filename = 'task-item.md') {
   if (!status) errors.push('missing "## Status:" line');
   else if (!VALIDATOR_STATUS_RE.test(status)) {
     errors.push(`status "${status}" is not in the state machine`);
+  }
+
+  if (status === 'CANCELLED' || /^SUPERSEDED: .+$/.test(status || '')) {
+    return {
+      valid: errors.length === 0,
+      profile,
+      errors,
+      warnings,
+      filesPending: null,
+    };
   }
 
   const required =
@@ -507,8 +537,8 @@ function updateAcLineInMarkdown(rawText, acIndex, { done, evidence, text }) {
     const existingText = parts[0].trim();
     const existingEv = parts.length > 1 ? parts.slice(1).join('— evidence:').trim() : '';
     const nextDone = done !== undefined ? Boolean(done) : m[1] === 'x';
-    const nextText = text !== undefined ? String(text).trim() : existingText;
-    const nextEv = evidence !== undefined ? String(evidence).trim() : existingEv;
+    const nextText = text !== undefined ? String(text).replace(/[\r\n]+/g, ' ').trim() : existingText;
+    const nextEv = evidence !== undefined ? String(evidence).replace(/[\r\n]+/g, ' ').trim() : existingEv;
     return `- [${nextDone ? 'x' : ' '}] ${nextText} — evidence: ${nextEv}`;
   });
 
@@ -544,7 +574,11 @@ function appendLogLine(rawText, entry) {
 function fileLine(raw) {
   const text = String(raw).replace(/[\r\n]+/g, ' ').trim().replace(/^-\s+/, ''); // a line break would open a new section
   if (/^TBD\b/.test(text)) return `- ${text.replace(/\s+/g, ' ')}`;
-  return `- \`${normalizeFilePath(text) || text}\``;
+  const path = normalizeFilePath(text) || text;
+  if (/^(\/|[a-z]:)/i.test(path) || path.split('/').includes('..')) {
+    throw new StoreError('INVALID_FILE_PATH', `Use um caminho dentro do projeto, sem "..": ${path}`, 400);
+  }
+  return `- \`${path}\``;
 }
 
 /**
@@ -553,10 +587,8 @@ function fileLine(raw) {
 function buildTaskMarkdown(input) {
   const title = String(input.title).trim();
   const source = String(input.source || '').trim() || 'Solicitação via Harness Hub';
-  const proof = String(input.proof || '').trim() || 'node --test';
-  const problem =
-    String(input.problem || '').trim() ||
-    `Entregar "${title}" com escopo fechado e verificação automatizada.`;
+  const proof = String(input.proof || '').trim() || TEXT_TBD;
+  const problem = String(input.problem || '').trim() || TEXT_TBD;
 
   const rawAcs = Array.isArray(input.acceptanceCriteria) ? input.acceptanceCriteria : [];
   const acLines =
@@ -569,7 +601,7 @@ function buildTaskMarkdown(input) {
           const ev = ac.evidence ? String(ac.evidence).trim() : '';
           return `- [${mark}] ${String(ac.text || '').trim()} — evidence: ${ev}`;
         })
-      : [`- [ ] Entrega "${title}" verificada com 0 erros no teste automatizado — evidence: `];
+      : [`- [ ] O que "${title}" pede foi entregue e conferido — evidence: `];
 
   const rawOut = Array.isArray(input.outOfScope) ? input.outOfScope : [];
   const outLines =
@@ -577,9 +609,7 @@ function buildTaskMarkdown(input) {
       ? rawOut.map((o) => `- ${String(o).trim()}`)
       : ['- Alterações fora dos arquivos listados em Files'];
 
-  const approach =
-    String(input.approach || '').trim() ||
-    'Implementar alterações diretas nos arquivos declarados e validar com o oráculo definido.';
+  const approach = String(input.approach || '').trim() || TEXT_TBD;
 
   const rawFiles = Array.isArray(input.files) ? input.files : [];
   const fileLines =
@@ -589,9 +619,7 @@ function buildTaskMarkdown(input) {
         })
       : [fileLine(FILES_TBD)];
 
-  const testScope =
-    String(input.testScope || '').trim() ||
-    'Run: node --test\nDo not run: full suite (that is the @committer gate)';
+  const testScope = String(input.testScope || '').trim() || TEXT_TBD;
 
   const securityNotes = String(input.securityNotes || '').trim() || 'none';
   const today = localDay();
@@ -781,8 +809,7 @@ export function createStore(rootDir) {
       board.config.maxConcurrentRuns = n;
     }
     if (patch.defaultEngine !== undefined) {
-      const allowed = ['mock', 'claude', 'codex', 'cursor', 'antigravity'];
-      if (!allowed.includes(patch.defaultEngine)) {
+      if (typeof patch.defaultEngine !== 'string' || !ENGINE_IDS.includes(patch.defaultEngine)) {
         throw new StoreError('INVALID_CONFIG', `Engine inválido: ${patch.defaultEngine}`, 400);
       }
       board.config.defaultEngine = patch.defaultEngine;
@@ -1022,6 +1049,7 @@ export function createStore(rootDir) {
       expiresAt: rawMeta.expiresAt || null,
       schedule: rawMeta.schedule || null,
       githubIssue: rawMeta.githubIssue || null,
+      lastRun: rawMeta.lastRun && typeof rawMeta.lastRun === 'object' ? rawMeta.lastRun : null,
       createdAt: rawMeta.createdAt || new Date(taskParsed.mtimeMs || Date.now()).toISOString(),
     };
     return meta;
@@ -1119,6 +1147,10 @@ export function createStore(rootDir) {
         `Ambiente inválido: "${environment}". Use ${ENVIRONMENTS.join(', ')}.`,
         400,
       );
+    }
+
+    if (input.aiEngine !== undefined) {
+      validateAiEngine(input.aiEngine);
     }
 
     const labels = normalizeLabels(input.labels);
@@ -1246,6 +1278,9 @@ export function createStore(rootDir) {
         400,
       );
     }
+    if (draft.aiEngine !== undefined) {
+      validateAiEngine(draft.aiEngine);
+    }
     const reviewCheck = validateReviewerAssignment({
       tier,
       assignee: draft.assignee || null,
@@ -1281,6 +1316,9 @@ export function createStore(rootDir) {
         400,
       );
     }
+    if (input.aiEngine !== undefined) {
+      validateAiEngine(input.aiEngine);
+    }
     const baseLabels = normalizeLabels(input.labels);
     const defaultLane = input.boardLane || 'planned';
     const defaultActor = input.actor || 'maestro';
@@ -1300,7 +1338,7 @@ export function createStore(rootDir) {
         boardLane: input.parent.boardLane || defaultLane,
         environment: input.parent.environment || defaultEnv,
         labels: normalizeLabels([...baseLabels, ...(normalizeLabels(input.parent.labels))]),
-        aiEngine: input.parent.aiEngine || input.aiEngine,
+        aiEngine: input.parent.aiEngine !== undefined ? input.parent.aiEngine : input.aiEngine,
         actor: input.parent.actor || defaultActor,
       };
       validateTaskDraft(parentDraft);
@@ -1324,7 +1362,7 @@ export function createStore(rootDir) {
         boardLane: raw.boardLane || defaultLane,
         environment: raw.environment || defaultEnv,
         labels: normalizeLabels([...baseLabels, ...(normalizeLabels(raw.labels))]),
-        aiEngine: raw.aiEngine || input.aiEngine,
+        aiEngine: raw.aiEngine !== undefined ? raw.aiEngine : input.aiEngine,
         actor: raw.actor || defaultActor,
         rawDependsOn: Array.isArray(raw.dependsOn)
           ? raw.dependsOn.map((d) => String(d || '').trim()).filter(Boolean)
@@ -1442,6 +1480,9 @@ export function createStore(rootDir) {
         400,
       );
     }
+    if (patch.aiEngine !== undefined) {
+      validateAiEngine(patch.aiEngine);
+    }
     const nextLabels = patch.labels !== undefined ? normalizeLabels(patch.labels) : normalizeLabels(meta.labels);
     const nextParentTaskId =
       patch.parentTaskId !== undefined ? normalizeParentTaskId(patch.parentTaskId, taskId) : meta.parentTaskId || null;
@@ -1469,7 +1510,51 @@ export function createStore(rootDir) {
       (meta.tier === 'Prototype' || meta.type === 'Prototype') &&
       (nextTier === 'T2' || nextTier === 'T3');
 
-    // Update markdown ONLY if markdown fields changed or promoted (AC-05.6)
+    // Scope edits on an approved READY_TO_COMMIT card invalidate prior human approval
+    // and return the card to IN_REVIEW so it cannot be committed without re-approval.
+    const filesChanged =
+      Array.isArray(patch.files) &&
+      JSON.stringify(
+        patch.files.map(
+          (f) =>
+            normalizeFilePath(String(f).replace(/[\r\n]+/g, ' ').trim().replace(/^-\s+/, '')) ||
+            String(f).replace(/[\r\n]+/g, ' ').trim(),
+        ),
+      ) !== JSON.stringify(task.files || []);
+    const acChanged =
+      Array.isArray(patch.acceptanceCriteria) &&
+      JSON.stringify(
+        patch.acceptanceCriteria.map((ac) =>
+          typeof ac === 'string'
+            ? { done: false, text: ac.trim(), evidence: '' }
+            : {
+                done: Boolean(ac.done),
+                text: String(ac.text || '').trim(),
+                evidence: ac.evidence ? String(ac.evidence).trim() : '',
+              },
+        ),
+      ) !==
+        JSON.stringify(
+          (task.acceptanceCriteria || []).map((ac) => ({
+            done: Boolean(ac.done),
+            text: String(ac.text || '').trim(),
+            evidence: String(ac.evidence || '').trim(),
+          })),
+        );
+    const problemChanged =
+      patch.problem !== undefined && String(patch.problem ?? '').trim() !== String(task.problem ?? '').trim();
+    const tierChanged = patch.tier !== undefined && nextTier !== meta.tier;
+    // A new scope voids the user's approval in any column; an approved card also goes back to review.
+    const scopeChanged = filesChanged || acChanged || problemChanged || tierChanged;
+    const scopeChangedAfterApproval = task.status === 'READY_TO_COMMIT' && scopeChanged;
+    const baseApproved = Array.isArray(patch.reviewersApproved)
+      ? [...new Set(patch.reviewersApproved)]
+      : meta.reviewersApproved || [];
+    const nextReviewersApproved = scopeChanged
+      ? baseApproved.filter((r) => r !== 'user')
+      : baseApproved;
+
+    // Update markdown ONLY if markdown fields changed, promoted, or scope edit returns card to IN_REVIEW (AC-05.6)
     const mdFields = [
       'problem',
       'proof',
@@ -1484,7 +1569,7 @@ export function createStore(rootDir) {
     ];
     const hasMdChange = promoted || mdFields.some((k) => patch[k] !== undefined);
 
-    if (hasMdChange) {
+    if (hasMdChange || scopeChangedAfterApproval) {
       const filePath = resolveTaskFile(taskId);
       let rawText = readFileSync(filePath, 'utf8');
       if (patch.problem !== undefined) rawText = replaceSectionBody(rawText, 'Problem', patch.problem);
@@ -1525,6 +1610,13 @@ export function createStore(rootDir) {
         const today = localDay();
         rawText = appendLogLine(rawText, `${today} — ${actor} — promovido de Prototype para ${nextTier}`);
       }
+      if (scopeChangedAfterApproval) {
+        rawText = replaceStatusLine(rawText, 'IN_REVIEW');
+        rawText = appendLogLine(
+          rawText,
+          `${localDay()} — ${actor} — READY_TO_COMMIT → IN_REVIEW (escopo alterado após aprovação)`,
+        );
+      }
       // An edit may leave a broken card broken, but never breaks a valid one.
       const check = validateTaskContent(rawText, filePath);
       if (task.valid && !check.valid) {
@@ -1547,15 +1639,14 @@ export function createStore(rootDir) {
       labels: nextLabels,
       parentTaskId: nextParentTaskId,
       dependsOn: nextDependsOn,
-      boardLane:
-        patch.boardLane !== undefined && PLANNING_LANES.includes(patch.boardLane) && task.status === 'PLANNING'
+      boardLane: scopeChangedAfterApproval
+        ? 'in_review'
+        : patch.boardLane !== undefined && PLANNING_LANES.includes(patch.boardLane) && task.status === 'PLANNING'
           ? patch.boardLane
           : meta.boardLane,
       assignee: nextAssignee,
       reviewer: nextReviewer,
-      reviewersApproved: Array.isArray(patch.reviewersApproved)
-        ? [...new Set(patch.reviewersApproved)]
-        : meta.reviewersApproved || [],
+      reviewersApproved: nextReviewersApproved,
       sensitiveSurface:
         patch.sensitiveSurface !== undefined ? Boolean(patch.sensitiveSurface) : meta.sensitiveSurface,
       userFacing: patch.userFacing !== undefined ? Boolean(patch.userFacing) : meta.userFacing,
@@ -1569,10 +1660,19 @@ export function createStore(rootDir) {
       expiresAt: patch.expiresAt !== undefined ? patch.expiresAt : meta.expiresAt || null,
       schedule: patch.schedule !== undefined ? patch.schedule : meta.schedule,
       githubIssue: patch.githubIssue !== undefined ? patch.githubIssue : meta.githubIssue,
+      lastRun: meta.lastRun || null,
       createdAt: meta.createdAt || new Date().toISOString(),
     };
 
     board.tasks[taskId] = nextMeta;
+    if (scopeChangedAfterApproval) {
+      pushActivity(board, {
+        actor,
+        type: 'status_changed',
+        taskId,
+        message: 'READY_TO_COMMIT → IN_REVIEW (escopo alterado após aprovação)',
+      });
+    }
     pushActivity(board, {
       actor,
       type: promoted ? 'task_promoted' : 'task_updated',
@@ -1586,7 +1686,8 @@ export function createStore(rootDir) {
     return readTaskById(taskId, board);
   }
 
-  function toggleAc(taskId, acIndex, { done, evidence, text, actor = 'user', expectedMtimeMs } = {}) {
+  /** `expectedText`: the criterion the caller saw at this position; another one there means the list changed. */
+  function toggleAc(taskId, acIndex, { done, evidence, text, expectedText, actor = 'user', expectedMtimeMs } = {}) {
     validateTaskId(taskId);
     const board = editBoard();
     const task = readTaskById(taskId, board);
@@ -1599,9 +1700,13 @@ export function createStore(rootDir) {
     if (!existingAc) {
       throw new StoreError('AC_NOT_FOUND', `Critério de aceite #${acIndex} não encontrado`, 404);
     }
+    if (expectedText !== undefined && expectedText !== existingAc.text) {
+      throw new StoreError('CONFLICT', 'Os critérios deste card mudaram. Confira a lista e marque de novo.', 409);
+    }
 
     const nextDone = done !== undefined ? Boolean(done) : !existingAc.done;
-    const nextEvidence = evidence !== undefined ? String(evidence).trim() : existingAc.evidence;
+    const nextEvidence =
+      evidence !== undefined ? String(evidence).replace(/[\r\n]+/g, ' ').trim() : existingAc.evidence;
 
     if (nextDone && !nextEvidence) {
       throw new StoreError('EVIDENCE_REQUIRED', 'Evidência obrigatória', 400);
@@ -1614,6 +1719,15 @@ export function createStore(rootDir) {
       evidence: nextEvidence,
       text,
     });
+    const check = validateTaskContent(updatedText, filePath);
+    if (task.valid && !check.valid) {
+      throw new StoreError(
+        'TASK_INVALID',
+        `A edição deixaria o card inválido: ${check.errors.map(explainError).join('. ')}`,
+        422,
+        { validationErrors: check.errors },
+      );
+    }
     atomicWriteFile(filePath, updatedText);
 
     pushActivity(board, {
@@ -1625,6 +1739,93 @@ export function createStore(rootDir) {
     writeBoard(board);
 
     return readTaskById(taskId, board);
+  }
+
+  /** The user's own approval: it stands for the required reviewers, never for the evidence of the criteria. */
+  function approveTask(taskId, { expectedMtimeMs } = {}) {
+    validateTaskId(taskId);
+    const task = readTaskById(taskId);
+    if (!task) throw new StoreError('NOT_FOUND', `Tarefa não encontrada: ${taskId}`, 404);
+    if (task.status !== 'IN_REVIEW') {
+      throw new StoreError('NOT_IN_REVIEW', 'Só um card em revisão pode ser aprovado.', 422);
+    }
+    return moveTask(taskId, { toStatus: 'READY_TO_COMMIT', actor: 'user', expectedMtimeMs, [USER_APPROVAL]: true });
+  }
+
+  /** Keeps how the last run of a card ended, so it is still there after the hub restarts. */
+  function recordRun(run) {
+    const board = editBoard();
+    const task = readTaskById(run.taskId, board);
+    if (!task) return;
+    const { runId, agent, engine, status, step, exitCode, error, startedAt, finishedAt, durationMs, logFile } = run;
+    board.tasks[run.taskId] = {
+      ...(board.tasks[run.taskId] || task.meta),
+      lastRun: { runId, agent, engine, status, step, exitCode, error, startedAt, finishedAt, durationMs, logFile },
+    };
+    writeBoard(board);
+  }
+
+  /** Log of the last run of a card, from disk. board.json can be edited by hand, so the path is checked. */
+  function readRunLog(runId) {
+    const found = Object.entries(readBoard().tasks).find(([, meta]) => meta?.lastRun?.runId === runId);
+    const logFile = String(found?.[1]?.lastRun?.logFile || '');
+    if (!/^\.specs\/logs\/run-[\w.-]+\.log$/.test(logFile)) return null;
+    const absLog = join(root, logFile);
+    let st;
+    try {
+      st = lstatSync(absLog);
+    } catch {
+      return null;
+    }
+    if (st.isSymbolicLink() || !st.isFile()) return null;
+    let realRoot;
+    let realLogsDir;
+    let realLog;
+    try {
+      realRoot = realpathSync(root);
+      realLogsDir = realpathSync(logsDir);
+      realLog = realpathSync(absLog);
+    } catch {
+      return null;
+    }
+    if (!realLogsDir.startsWith(realRoot + sep) || !realLog.startsWith(realLogsDir + sep)) {
+      return null;
+    }
+    let rawContent = '';
+    let fd = null;
+    try {
+      fd = openSync(realLog, 'r');
+      const fst = fstatSync(fd);
+      if (!fst.isFile()) return null;
+      const toRead = Math.min(fst.size, MAX_RUN_LOG_BYTES);
+      const offset = fst.size - toRead;
+      if (toRead > 0) {
+        const buf = Buffer.allocUnsafe(toRead);
+        let bytesRead = 0;
+        while (bytesRead < toRead) {
+          const n = readSync(fd, buf, bytesRead, toRead - bytesRead, offset + bytesRead);
+          if (n <= 0) break;
+          bytesRead += n;
+        }
+        rawContent = buf.subarray(0, bytesRead).toString('utf8');
+        if (offset > 0) {
+          const firstNl = rawContent.indexOf('\n');
+          if (firstNl >= 0) rawContent = rawContent.slice(firstNl + 1);
+        }
+      }
+    } catch {
+      return null;
+    } finally {
+      if (fd !== null) {
+        try {
+          closeSync(fd);
+        } catch {
+          // ignore close error
+        }
+      }
+    }
+    const content = redactSecrets(rawContent);
+    return { runId, taskId: found[0], logFile, lines: content.split(/\r?\n/).filter(Boolean), content };
   }
 
   function moveTask(taskId, options = {}) {
@@ -1680,12 +1881,17 @@ export function createStore(rootDir) {
           ? ` (${check.supersededBy})`
           : check.toStatus === 'SHIPPED'
             ? ' (Level C confirmado)'
-            : '';
+            : options[USER_APPROVAL]
+              ? ' (aprovado pelo usuário)'
+              : '';
     rawText = appendLogLine(rawText, `${today} — ${actor} — ${check.fromStatus} → ${check.toStatus}${extra}`);
     atomicWriteFile(filePath, rawText);
 
+    // The user approved what was in review; work that goes back needs a new look.
+    const approvals = (existingMeta.reviewersApproved || []).filter((r) => r !== 'user' || check.toStatus !== 'IN_PROGRESS');
     board.tasks[taskId] = {
       ...existingMeta,
+      reviewersApproved: options[USER_APPROVAL] ? [...new Set([...approvals, 'user'])] : approvals,
       boardLane: check.toLane,
       order: typeof options.order === 'number' ? options.order : existingMeta.order ?? 0,
       blockedNeedsUser:
@@ -1931,7 +2137,7 @@ export function createStore(rootDir) {
         });
       }
       if (task.filesPending) {
-        throw new StoreError('FILES_PENDING', 'Faltam os arquivos deste card. Detalhe com /blueprint antes de iniciar', 422);
+        throw new StoreError('FILES_PENDING', FILES_PENDING_MESSAGE, 422);
       }
       const overlaps = findFileOverlaps(task, allTasks);
       if (overlaps.length > 0) {
@@ -2480,6 +2686,9 @@ export function createStore(rootDir) {
     moveTask,
     blockTask,
     unblockTask,
+    approveTask,
+    recordRun,
+    readRunLog,
     archiveTask,
     unarchiveTask,
     pruneTasks,

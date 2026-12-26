@@ -589,6 +589,7 @@ describe('Multi-Workspace HTTP + SSE API & Isolation', () => {
     const createRes = await apiRequest(port, 'POST', '/api/tasks', {
       title: 'Background Run Continuity Task',
       quickCreate: true,
+      files: ['src/run.js'],
     });
     assert.equal(createRes.status, 201);
     const taskId = createRes.json.task.id;

@@ -366,7 +366,54 @@ describe('Auto-Execute Runner (hub/lib/runner.mjs)', () => {
       return child;
     }
 
-    const runner = createRunner({ rootDir, spawnImpl: fakeSpawn });
+    // Default runner must fail-closed on every real engine BEFORE lock, log, or spawn
+    const lockedRunner = createRunner({ rootDir, spawnImpl: fakeSpawn });
+    for (const realEngine of ['claude', 'codex', 'cursor', 'antigravity']) {
+      assert.throws(
+        () => lockedRunner.startRun({ task: { id: 'task-cli-missing', title: 'Bloqueada' }, engine: realEngine }),
+        (err) => err.code === 'ENGINE_NOT_APPROVED' && err.statusCode === 403,
+        `Expected ${realEngine} to be blocked by default`,
+      );
+    }
+    assert.equal(spawnCalls.length, 0);
+    assert.equal(existsSync(resolve(rootDir, '.specs', 'hub', 'locks', 'task-cli-missing.lock')), false);
+
+    // Explicit engine differing from task.meta.aiEngine must fail with 409 ENGINE_MISMATCH (never fall back to mock)
+    assert.throws(
+      () =>
+        lockedRunner.startRun({
+          task: { id: 'task-cli-missing', title: 'Mismatch', meta: { aiEngine: 'antigravity' } },
+          engine: 'mock',
+        }),
+      (err) => err.code === 'ENGINE_MISMATCH' && err.statusCode === 409,
+    );
+    assert.throws(
+      () =>
+        lockedRunner.startRun({
+          task: { id: 'task-cli-missing', title: 'Sem fallback', meta: { aiEngine: 'antigravity' } },
+        }),
+      (err) => err.code === 'ENGINE_NOT_APPROVED' && err.statusCode === 403,
+    );
+    // Unapproved explicit engine on a mock card must fail with 403 ENGINE_NOT_APPROVED (not 409)
+    assert.throws(
+      () =>
+        lockedRunner.startRun({
+          task: { id: 'task-cli-missing', title: 'Unapproved override', meta: { aiEngine: 'mock' } },
+          engine: 'claude',
+        }),
+      (err) => err.code === 'ENGINE_NOT_APPROVED' && err.statusCode === 403,
+    );
+    // engine: null is treated as not given and falls back to the card/default engine
+    const nullEngineRun = lockedRunner.startRun({
+      task: { id: 'task-null-engine', title: 'Null engine', meta: { aiEngine: 'mock' } },
+      engine: null,
+    });
+    assert.equal(nullEngineRun.engine, 'mock');
+    lockedRunner.stopAll();
+    assert.equal(spawnCalls.length, 0);
+
+    // Test-only override to exercise low-level CLI spawn mechanics
+    const runner = createRunner({ rootDir, spawnImpl: fakeSpawn, isEngineApproved: () => true });
     const run = runner.startRun({
       task: { id: 'task-cli-missing', title: 'CLI ausente' },
       engine: 'claude',
@@ -387,6 +434,96 @@ describe('Auto-Execute Runner (hub/lib/runner.mjs)', () => {
 
     const lockPath = resolve(rootDir, '.specs', 'hub', 'locks', 'task-cli-missing.lock');
     assert.equal(existsSync(lockPath), false);
+  });
+
+  it('rejects forbidden engine args synchronously BEFORE lock acquisition (zero lock leak) and catches unexpected throws in executeCliRun', async () => {
+    const rootDir = makeTempRoot();
+    let spawnCount = 0;
+    const fakeSpawn = () => {
+      spawnCount += 1;
+      throw new Error('must not spawn on forbidden arg');
+    };
+
+    const forbiddenArgLists = [
+      ['--dangerously-skip-permissions'],
+      ['-pf', 'hello'],
+      ['--mode', 'yolo'],
+      ['-a', 'never'],
+      ['--no-sandbox'],
+    ];
+
+    for (let i = 0; i < forbiddenArgLists.length; i += 1) {
+      const badArgs = forbiddenArgLists[i];
+      let acquireCount = 0;
+      const lockPath = resolve(rootDir, '.specs', 'hub', 'locks', `task-forbidden-${i}.lock`);
+      const runner = createRunner({
+        rootDir,
+        spawnImpl: fakeSpawn,
+        isEngineApproved: () => true,
+        buildEngineCommandImpl: () => ({
+          binary: 'claude',
+          args: badArgs,
+          useStdin: false,
+          stdinPayload: null,
+          stripEnvKeys: [],
+        }),
+        lockManager: {
+          acquireLock() {
+            acquireCount += 1;
+            return { ok: true };
+          },
+          releaseLock() {
+            return { ok: true };
+          },
+        },
+      });
+
+      assert.throws(
+        () =>
+          runner.startRun({
+            task: { id: `task-forbidden-${i}`, title: 'Forbidden arg test' },
+            engine: 'claude',
+            mode: 'impl',
+          }),
+        (err) => err.code === 'FORBIDDEN_ENGINE_ARG' && err.statusCode === 400,
+        `Expected synchronous FORBIDDEN_ENGINE_ARG for ${JSON.stringify(badArgs)}`,
+      );
+      assert.equal(acquireCount, 0, 'lockManager.acquireLock must not be called when args are forbidden');
+      assert.equal(existsSync(lockPath), false);
+      assert.equal(runner.listRuns().length, 0);
+    }
+    assert.equal(spawnCount, 0);
+
+    // Defense-in-depth: if cmd.args is tampered after synchronous validation (before microtask runs),
+    // executeCliRun catches the throw, finalizes the run as failed, and releases the lock without crashing Node.
+    const mutableCmd = {
+      binary: 'claude',
+      args: ['-p', 'safe'],
+      useStdin: false,
+      stdinPayload: null,
+      stripEnvKeys: [],
+    };
+    const defenseRunner = createRunner({
+      rootDir,
+      spawnImpl: fakeSpawn,
+      isEngineApproved: () => true,
+      buildEngineCommandImpl: () => mutableCmd,
+    });
+    const run = defenseRunner.startRun({
+      task: { id: 'task-defense-depth', title: 'Defense in depth test' },
+      engine: 'claude',
+      mode: 'impl',
+    });
+    // Mutate before queued microtask executes executeCliRun
+    mutableCmd.args.push('--yolo');
+
+    await waitFor(() => defenseRunner.getRun(run.runId)?.status === 'failed', 2000);
+    const failed = defenseRunner.getRun(run.runId);
+    assert.equal(failed.status, 'failed');
+    assert.match(failed.error, /Argumento proibido/i);
+    assert.equal(spawnCount, 0);
+    const defenseLockPath = resolve(rootDir, '.specs', 'hub', 'locks', 'task-defense-depth.lock');
+    assert.equal(existsSync(defenseLockPath), false, 'lock must be released by finalizeRun on catch');
   });
 });
 
@@ -511,6 +648,103 @@ describe('GitHub Issues & PR Review Client (hub/lib/github.mjs)', () => {
 
     // Token must never appear in serialized response
     assert.ok(!JSON.stringify(res).includes(fakeToken));
+  });
+
+  it('follows pagination via Link header with per_page=100 for issues and review requests, capped at 10 pages', async () => {
+    const requestedUrls = [];
+    async function twoPageFetch(url) {
+      requestedUrls.push(url);
+      if (url === 'https://api.github.com/issues?filter=assigned&state=open&per_page=100') {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({
+            Link: '<https://api.github.com/issues?filter=assigned&state=open&per_page=100&page=2>; rel="next", <https://api.github.com/issues?filter=assigned&state=open&per_page=100&page=2>; rel="last"',
+          }),
+          async json() {
+            return [
+              { number: 1, title: 'Issue page 1', html_url: 'https://github.com/acme/hub/issues/1', repository: { full_name: 'acme/hub' }, labels: [], state: 'open' },
+            ];
+          },
+        };
+      }
+      if (url === 'https://api.github.com/issues?filter=assigned&state=open&per_page=100&page=2') {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          async json() {
+            return [
+              { number: 2, title: 'Issue page 2', html_url: 'https://github.com/acme/hub/issues/2', repository: { full_name: 'acme/hub' }, labels: [], state: 'open' },
+            ];
+          },
+        };
+      }
+      if (url === 'https://api.github.com/search/issues?q=is:pr+is:open+review-requested:@me&per_page=100') {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({
+            Link: '<https://api.github.com/search/issues?q=is:pr+is:open+review-requested:@me&per_page=100&page=2>; rel="next"',
+          }),
+          async json() {
+            return {
+              items: [
+                { number: 10, title: 'PR page 1', html_url: 'https://github.com/acme/hub/pull/10', repository_url: 'https://api.github.com/repos/acme/hub', labels: [], state: 'open' },
+              ],
+            };
+          },
+        };
+      }
+      if (url === 'https://api.github.com/search/issues?q=is:pr+is:open+review-requested:@me&per_page=100&page=2') {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          async json() {
+            return {
+              items: [
+                { number: 11, title: 'PR page 2', html_url: 'https://github.com/acme/hub/pull/11', repository_url: 'https://api.github.com/repos/acme/hub', labels: [], state: 'open' },
+              ],
+            };
+          },
+        };
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    }
+
+    const res = await fetchAssignedIssues({ token: 'ghp_paginatedtoken123456', fetchImpl: twoPageFetch });
+    assert.equal(res.mode, 'live');
+    assert.equal(requestedUrls.length, 4);
+    assert.deepEqual(
+      res.issues.map((i) => `${i.kind}:${i.number}`),
+      ['issue:1', 'issue:2', 'pr_review:10', 'pr_review:11'],
+    );
+
+    // Cap at 10 pages even if Link header keeps offering a next page
+    let issuePages = 0;
+    async function endlessFetch(url) {
+      if (url.startsWith('https://api.github.com/issues')) {
+        issuePages += 1;
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({
+            Link: `<https://api.github.com/issues?filter=assigned&state=open&per_page=100&page=${issuePages + 1}>; rel="next"`,
+          }),
+          async json() {
+            return [
+              { number: issuePages, title: `Issue ${issuePages}`, html_url: `https://github.com/acme/hub/issues/${issuePages}`, repository: { full_name: 'acme/hub' }, labels: [], state: 'open' },
+            ];
+          },
+        };
+      }
+      return { ok: true, status: 200, headers: new Headers(), async json() { return { items: [] }; } };
+    }
+
+    const capped = await fetchAssignedIssues({ token: 'ghp_paginatedtoken123456', fetchImpl: endlessFetch });
+    assert.equal(issuePages, 10);
+    assert.equal(capped.issues.length, 10);
   });
 
   it('handles 401 unauthorized, 403 rate limit, and offline network errors cleanly', async () => {

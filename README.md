@@ -40,7 +40,7 @@ Instala o harness + pack `data` (13 skills de LGPD/LC 105, pandas, scikit-learn,
 
 ```powershell
 # Subir o Mission Control (http://127.0.0.1:7331)
-node scripts/hub.mjs serve
+node scripts/hub.mjs serve           # --watch: restarts, and reloads the open page, when the hub code changes
 
 # Gerenciar MCPs por CLI em qualquer projeto (zero segredos em .mcp.json)
 node scripts/mcp.mjs list --root C:\caminho\do\projeto

@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
+import { TEXT_TBD } from './keeper.mjs';
 
 const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const MAX_PAGES = 10;
 const HINT_UNCONFIGURED =
   "Defina GITHUB_TOKEN ou faça login com 'gh auth login' para sincronizar issues e PRs reais.";
 
@@ -215,6 +217,45 @@ function mapHttpError(res) {
   };
 }
 
+function parseNextLink(linkHeader) {
+  if (typeof linkHeader !== 'string' || !linkHeader) return null;
+  for (const part of linkHeader.split(',')) {
+    const match = part.match(/<([^>]+)>;\s*rel="next"/i);
+    if (match) {
+      try {
+        const parsed = new URL(match[1]);
+        if (parsed.origin === 'https://api.github.com') return parsed.toString();
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+async function fetchPaginated(initialUrl, { headers, fetchImpl, maxPages = MAX_PAGES, extractItems }) {
+  const items = [];
+  let url = initialUrl;
+  for (let page = 0; page < maxPages && url; page += 1) {
+    const res = await fetchImpl(url, {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) {
+      return { ok: false, res, items };
+    }
+    const data = await res.json();
+    const pageItems = extractItems(data);
+    if (Array.isArray(pageItems) && pageItems.length > 0) {
+      items.push(...pageItems);
+    }
+    const linkHeader = res.headers?.get?.('link') ?? res.headers?.get?.('Link') ?? null;
+    url = parseNextLink(linkHeader);
+  }
+  return { ok: true, res: null, items };
+}
+
 /**
  * Fetches assigned open GitHub issues AND open Pull Requests where the user's
  * review was requested (`review-requested:@me`).
@@ -275,50 +316,49 @@ export async function fetchAssignedIssues(options = {}) {
 
   const headers = buildGitHubHeaders(resolvedToken);
   const issuesUrl = repo
-    ? `https://api.github.com/repos/${repo}/issues?state=open&per_page=30`
-    : 'https://api.github.com/issues?filter=assigned&state=open&per_page=30';
+    ? `https://api.github.com/repos/${repo}/issues?state=open&per_page=100`
+    : 'https://api.github.com/issues?filter=assigned&state=open&per_page=100';
 
   const prSearchQuery = repo
     ? `is:pr+is:open+review-requested:@me+repo:${encodeURIComponent(repo)}`
     : 'is:pr+is:open+review-requested:@me';
-  const prReviewsUrl = `https://api.github.com/search/issues?q=${prSearchQuery}&per_page=15`;
+  const prReviewsUrl = `https://api.github.com/search/issues?q=${prSearchQuery}&per_page=100`;
 
   try {
-    const issuesRes = await fetchImpl(issuesUrl, {
-      method: 'GET',
+    const issuesResult = await fetchPaginated(issuesUrl, {
       headers,
-      signal: AbortSignal.timeout(10_000),
+      fetchImpl,
+      maxPages: MAX_PAGES,
+      extractItems: (rawIssues) =>
+        Array.isArray(rawIssues)
+          ? rawIssues
+              .filter((item) => item && !item.pull_request)
+              .map((item) => normalizeGitHubItem(item, 'issue', repo))
+          : [],
     });
 
-    if (!issuesRes.ok) {
-      return mapHttpError(issuesRes);
+    if (!issuesResult.ok) {
+      return mapHttpError(issuesResult.res);
     }
 
-    const rawIssues = await issuesRes.json();
-    const assignedIssues = Array.isArray(rawIssues)
-      ? rawIssues
-          .filter((item) => item && !item.pull_request)
-          .map((item) => normalizeGitHubItem(item, 'issue', repo))
-      : [];
+    const assignedIssues = issuesResult.items;
 
     // Fetch open PRs awaiting user's review; degrade gracefully if search endpoint fails
     let prReviewItems = [];
     let prWarning = null;
     try {
-      const prRes = await fetchImpl(prReviewsUrl, {
-        method: 'GET',
+      const prResult = await fetchPaginated(prReviewsUrl, {
         headers,
-        signal: AbortSignal.timeout(10_000),
+        fetchImpl,
+        maxPages: MAX_PAGES,
+        extractItems: (prData) =>
+          Array.isArray(prData?.items)
+            ? prData.items.map((item) => normalizeGitHubItem(item, 'pr_review', repo))
+            : [],
       });
-      if (prRes.ok) {
-        const prData = await prRes.json();
-        if (Array.isArray(prData?.items)) {
-          prReviewItems = prData.items.map((item) =>
-            normalizeGitHubItem(item, 'pr_review', repo)
-          );
-        }
-      } else {
-        prWarning = `PR review search returned HTTP ${prRes.status}`;
+      prReviewItems = prResult.items;
+      if (!prResult.ok) {
+        prWarning = `PR review search returned HTTP ${prResult.res.status}`;
       }
     } catch {
       prWarning = 'PR review search unavailable';
@@ -528,7 +568,7 @@ export function mapIssueToTaskInput(item, overrides = {}) {
     reviewer,
     sensitiveSurface: isSensitive,
     problem: bodyClean || `Resolver a issue #${number} (${repo}): ${rawTitle}.`,
-    proof: 'node --test',
+    proof: TEXT_TBD,
     acceptanceCriteria,
     outOfScope: [`Alterações não relacionadas à issue #${number} (${repo})`],
     approach: `Analisar os arquivos em escopo da issue #${number}, implementar a solução com testes automatizados e validar com os gates do harness.`,

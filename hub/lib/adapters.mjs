@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process';
-import { locatorArgs } from './no-cwd-exec.mjs';
 import { createHash } from 'node:crypto';
 import {
   existsSync,
@@ -10,7 +9,15 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
+import {
+  buildCleanEnv,
+  isUnsafeBinaryPath,
+  resolveWindowsNpmShim,
+  sanitizeVersion,
+} from './engines/probe.mjs';
+import { locatorArgs } from './no-cwd-exec.mjs';
 
 export const MANIFEST_REL_PATH = '.specs/hub/adapters-manifest.json';
 
@@ -353,50 +360,95 @@ const CLI_CACHE_MS = 10 * 60_000;
 const cliCache = new Map();
 
 // Asking four CLIs for their version takes over a second and blocks the server; it rarely changes.
-export function detectCliBinary(binary, { now = Date.now(), probe = probeCliBinary } = {}) {
-  const hit = cliCache.get(binary);
+export function detectCliBinary(
+  binary,
+  { now = Date.now(), probe = probeCliBinary, projectRoot = null, rootDir = projectRoot, cacheOnly = false } = {},
+) {
+  const effectiveRoot = rootDir ?? projectRoot ?? null;
+  const cacheKey = `${binary}\0${effectiveRoot ? resolve(effectiveRoot) : ''}`;
+  const hit = cliCache.get(cacheKey);
+  if (cacheOnly) return hit ? hit.value : { installed: null, version: null };
   if (hit && now - hit.at < CLI_CACHE_MS) return hit.value;
-  const value = probe(binary);
-  cliCache.set(binary, { at: now, value });
+  const value = probe(binary, { rootDir: effectiveRoot });
+  cliCache.set(cacheKey, { at: now, value });
   return value;
 }
 
-function probeCliBinary(binary) {
+function probeCliBinary(binary, { projectRoot = null, rootDir = projectRoot } = {}) {
   if (typeof binary !== 'string' || !/^[a-zA-Z0-9._-]+$/.test(binary)) {
     return { installed: false, version: null };
   }
 
+  const effectiveRoot = rootDir ?? projectRoot ?? null;
+  const cleanEnv = buildCleanEnv();
   const locator = process.platform === 'win32' ? 'where' : 'which';
-  let foundPath = null;
+  let safeCandidates = [];
   try {
     const out = execFileSync(locator, locatorArgs(binary), {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: 1500,
+      maxBuffer: 512 * 1024,
       shell: false,
+      windowsHide: true,
+      cwd: tmpdir(),
+      env: cleanEnv,
     });
-    const firstLine = out.split(/\r?\n/).map((s) => s.trim()).find(Boolean);
-    if (firstLine) foundPath = firstLine;
+    safeCandidates = out
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter((candidate) => candidate && !isUnsafeBinaryPath(candidate, { rootDir: effectiveRoot }));
   } catch {
     return { installed: false, version: null };
   }
 
-  if (!foundPath) {
+  if (safeCandidates.length === 0) {
     return { installed: false, version: null };
+  }
+
+  let execTarget = safeCandidates[0];
+  let execArgs = ['--version'];
+  let canProbeVersion = true;
+
+  if (process.platform === 'win32') {
+    const exeCandidate = safeCandidates.find((p) => /\.(exe|com)$/i.test(p));
+    if (exeCandidate) {
+      execTarget = exeCandidate;
+    } else {
+      const orderedShims = [
+        ...safeCandidates.filter((p) => /\.(cmd|bat)$/i.test(p)),
+        ...safeCandidates.filter((p) => !/\.(cmd|bat)$/i.test(p)),
+      ];
+      canProbeVersion = false;
+      for (const shimPath of orderedShims) {
+        const shim = resolveWindowsNpmShim(shimPath, { rootDir: effectiveRoot, platform: 'win32' });
+        if (shim.ok) {
+          execTarget = process.execPath;
+          execArgs = [shim.scriptPath, '--version'];
+          canProbeVersion = true;
+          break;
+        }
+      }
+    }
   }
 
   let version = null;
-  try {
-    const out = execFileSync(foundPath, ['--version'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 1500,
-      shell: false,
-    });
-    const line = out.split(/\r?\n/).map((s) => s.trim()).find(Boolean);
-    if (line) version = line.slice(0, 120);
-  } catch {
-    version = null;
+  if (canProbeVersion) {
+    try {
+      const out = execFileSync(execTarget, execArgs, {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: 1500,
+        maxBuffer: 512 * 1024,
+        shell: false,
+        windowsHide: true,
+        cwd: tmpdir(),
+        env: cleanEnv,
+      });
+      version = sanitizeVersion(out);
+    } catch {
+      version = null;
+    }
   }
 
   return { installed: true, version };
@@ -488,11 +540,12 @@ function runHarnessValidator(rootDir) {
  */
 export function getAdaptersStatus(rootDir, options = {}) {
   const { skipCliCheck = false } = options;
+  const projectRoot = resolve(rootDir);
   const canonical = readCanonicalSources(rootDir);
   const manifest = readManifest(rootDir);
 
   const platforms = PLATFORMS.map((platform) => {
-    const cli = skipCliCheck ? { installed: false, version: null } : detectCliBinary(platform.binary);
+    const cli = detectCliBinary(platform.binary, { rootDir: projectRoot, cacheOnly: skipCliCheck });
 
     if (platform.native) {
       const files = [

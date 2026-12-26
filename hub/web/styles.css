@@ -5483,8 +5483,7 @@ a:hover {
 @font-face { font-family: 'Geist'; font-weight: 400 700; font-display: swap; src: local('Geist'), local('Geist Variable'), local('Geist-Regular'); }
 @font-face { font-family: 'Geist Mono'; font-weight: 400 600; font-display: swap; src: local('Geist Mono'), local('GeistMono-Regular'); }
 
-:root,
-[data-theme="dark"] {
+:root:not([data-theme="light"]) {
   --bg-canvas: #0A0C10;
   --bg-sidebar: #0E1117;
   --bg-surface: #12161D;

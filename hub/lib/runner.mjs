@@ -12,6 +12,7 @@ import {
   writeSync,
 } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
+import { assertSafeArgs, checkEngineApproval } from './engines/index.mjs';
 
 export const SUPPORTED_ENGINES = Object.freeze([
   'mock',
@@ -454,6 +455,8 @@ function killProcessTree(pid, child) {
  *   lockManager?: { acquireLock: Function, releaseLock: Function },
  *   mockStepDelayMs?: number,
  *   spawnImpl?: typeof spawn,
+ *   buildEngineCommandImpl?: typeof buildEngineCommand,
+ *   isEngineApproved?: (engine: string, ctx?: object) => boolean,
  * }} options
  */
 export function createRunner(options) {
@@ -465,6 +468,8 @@ export function createRunner(options) {
     lockManager = createDefaultLockManager(rootDir),
     mockStepDelayMs = 200,
     spawnImpl = spawn,
+    buildEngineCommandImpl = buildEngineCommand,
+    isEngineApproved = (engine) => engine === 'mock',
   } = options || {};
 
   if (!rootDir) {
@@ -517,6 +522,8 @@ export function createRunner(options) {
     const ts = new Date().toISOString();
     const formatted = `[${ts}] [${stream}] ${cleanLine}`;
     record.lines.push(formatted);
+    if (stream === 'STDERR' && cleanLine.trim()) record.lastError = cleanLine.trim();
+    if (stream === 'STDOUT' && cleanLine.trim()) record.lastOutput = cleanLine.trim();
     try {
       appendFileSync(record.absLogFile, `${formatted}\n`, 'utf8');
     } catch {
@@ -554,6 +561,12 @@ export function createRunner(options) {
     }
   }
 
+  /** The message plus the last thing the process said, which is usually the reason. */
+  const withReason = (record, message) => {
+    const said = record.lastError || record.lastOutput;
+    return said ? `${message}: ${said.slice(0, 300)}` : message;
+  };
+
   function finalizeRun(record, { status, exitCode, error = null, emitEvent = 'run:finished', reason = null }) {
     if (record.finalized) return;
     record.finalized = true;
@@ -582,6 +595,7 @@ export function createRunner(options) {
       emitSse('run:finished', {
         runId: record.runId,
         taskId: record.taskId,
+        engine: record.engine,
         exitCode,
         durationMs: record.durationMs,
         status,
@@ -601,7 +615,7 @@ export function createRunner(options) {
       appendLog(
         record,
         'STDOUT',
-        `Gate simulado concluído (task=${record.taskId}, proof="${record.taskProof || 'node --test'}")`
+        'Simulação: nenhuma verificação foi executada.'
       );
       return 0;
     }
@@ -619,11 +633,19 @@ export function createRunner(options) {
       };
       signal.addEventListener('abort', onAbort, { once: true });
 
-      const pipeLines = (streamName) => (chunk) => {
-        const text = chunk.toString('utf8');
-        for (const line of text.split(/\r?\n/)) {
-          if (line.trim()) appendLog(record, streamName, line);
+      const buffers = { STDOUT: '', STDERR: '' };
+      const emitLine = (streamName, line) => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        appendLog(record, streamName, line);
+        if (streamName === 'STDOUT' && /^ERROR\s/.test(trimmed)) {
+          record.lastError = redactSecrets(trimmed);
         }
+      };
+      const pipeLines = (streamName) => (chunk) => {
+        const parts = (buffers[streamName] + chunk.toString('utf8')).split(/\r?\n/);
+        buffers[streamName] = parts.pop() ?? '';
+        for (const line of parts) emitLine(streamName, line);
       };
 
       child.stdout?.on('data', pipeLines('STDOUT'));
@@ -637,6 +659,8 @@ export function createRunner(options) {
 
       child.on('close', (code) => {
         signal.removeEventListener('abort', onAbort);
+        emitLine('STDOUT', buffers.STDOUT);
+        emitLine('STDERR', buffers.STDERR);
         resolveCode(code ?? 0);
       });
     });
@@ -674,6 +698,8 @@ export function createRunner(options) {
       await sleepAbortable(mockStepDelayMs, signal);
 
       setStep(record, 'Validando Gate', 95);
+      record.lastOutput = null; // what follows comes from the validator, not from the simulation
+      record.lastError = null;
       const gateExit = await runTaskValidator(record, signal);
       if (signal.aborted || record.finalized) return;
 
@@ -683,7 +709,7 @@ export function createRunner(options) {
         finalizeRun(record, {
           status: 'failed',
           exitCode: gateExit,
-          error: `Validação da tarefa retornou código ${gateExit}`,
+          error: withReason(record, `Validação da tarefa retornou código ${gateExit}`),
         });
       }
     } catch (err) {
@@ -698,102 +724,109 @@ export function createRunner(options) {
     }
   }
 
-  function executeCliRun(record, prompt) {
-    setStep(record, 'Amplificando Prompt', 15);
-    appendLog(
-      record,
-      'INFO',
-      `Amplified prompt montado (${Buffer.byteLength(prompt, 'utf8')} bytes, 4 partes de 80-prompt-amplifier.md)`
-    );
-
-    const cmd = buildEngineCommand(record.engine, record.mode, prompt);
-    const childEnv = { ...process.env };
-    for (const key of cmd.stripEnvKeys) {
-      delete childEnv[key];
-    }
-
-    setStep(record, 'Executando Slice', 40);
-    appendLog(record, 'INFO', `Iniciando CLI "${cmd.binary}" (shell: false, mode=${record.mode})`);
-
-    let child;
+  function executeCliRun(record, prompt, preparedCmd = null) {
     try {
-      child = spawnImpl(cmd.binary, cmd.args, {
-        cwd: rootDir,
-        shell: false,
-        env: childEnv,
-        detached: process.platform !== 'win32',
-        stdio: ['pipe', 'pipe', 'pipe'],
+      setStep(record, 'Amplificando Prompt', 15);
+      appendLog(
+        record,
+        'INFO',
+        `Amplified prompt montado (${Buffer.byteLength(prompt, 'utf8')} bytes, 4 partes de 80-prompt-amplifier.md)`
+      );
+
+      const cmd = preparedCmd || buildEngineCommandImpl(record.engine, record.mode, prompt);
+      assertSafeArgs(cmd.args);
+      const childEnv = { ...process.env };
+      for (const key of cmd.stripEnvKeys) {
+        delete childEnv[key];
+      }
+
+      setStep(record, 'Executando Slice', 40);
+      appendLog(record, 'INFO', `Iniciando CLI "${cmd.binary}" (shell: false, mode=${record.mode})`);
+
+      let child;
+      try {
+        child = spawnImpl(cmd.binary, cmd.args, {
+          cwd: rootDir,
+          shell: false,
+          env: childEnv,
+          detached: process.platform !== 'win32',
+          stdio: ['pipe', 'pipe', 'pipe'],
+        });
+      } catch (err) {
+        const msg =
+          err?.code === 'ENOENT'
+            ? `CLI "${cmd.binary}" não encontrada no PATH para a engine "${record.engine}". Instale a ferramenta ou use engine="mock".`
+            : `Falha ao iniciar CLI "${cmd.binary}": ${err.message}`;
+        appendLog(record, 'STDERR', msg);
+        finalizeRun(record, { status: 'failed', exitCode: 127, error: msg });
+        return;
+      }
+
+      record.child = child;
+      record.pid = child.pid ?? null;
+      notifyUpdate(record);
+
+      if (cmd.useStdin && cmd.stdinPayload) {
+        try {
+          child.stdin.write(cmd.stdinPayload, 'utf8');
+        } catch {
+          // ignore broken pipe
+        }
+      }
+      try {
+        child.stdin.end();
+      } catch {
+        // ignore
+      }
+
+      let stdoutBuffer = '';
+      let stderrBuffer = '';
+
+      const handleStreamChunk = (streamName, isStdout) => (chunk) => {
+        const text = chunk.toString('utf8');
+        const combined = (isStdout ? stdoutBuffer : stderrBuffer) + text;
+        const parts = combined.split(/\r?\n/);
+        const remainder = parts.pop() ?? '';
+        if (isStdout) stdoutBuffer = remainder;
+        else stderrBuffer = remainder;
+
+        for (const line of parts) {
+          if (line.length > 0) appendLog(record, streamName, line);
+        }
+      };
+
+      child.stdout?.on('data', handleStreamChunk('STDOUT', true));
+      child.stderr?.on('data', handleStreamChunk('STDERR', false));
+
+      child.on('error', (err) => {
+        const msg =
+          err?.code === 'ENOENT'
+            ? `CLI "${cmd.binary}" não encontrada no PATH para a engine "${record.engine}". Instale a ferramenta ou use engine="mock".`
+            : `Erro no processo "${cmd.binary}": ${err.message}`;
+        appendLog(record, 'STDERR', msg);
+        finalizeRun(record, { status: 'failed', exitCode: 127, error: msg });
+      });
+
+      child.on('close', (code, signal) => {
+        if (stdoutBuffer.trim()) appendLog(record, 'STDOUT', stdoutBuffer);
+        if (stderrBuffer.trim()) appendLog(record, 'STDERR', stderrBuffer);
+        if (record.finalized) return;
+
+        if (code === 0) {
+          setStep(record, 'Validando Gate', 95);
+          finalizeRun(record, { status: 'completed', exitCode: 0 });
+        } else {
+          const msg = signal
+            ? `Processo encerrado por sinal ${signal}`
+            : withReason(record, `Processo "${cmd.binary}" terminou com código ${code}`);
+          finalizeRun(record, { status: 'failed', exitCode: code ?? 1, error: msg });
+        }
       });
     } catch (err) {
-      const msg =
-        err?.code === 'ENOENT'
-          ? `CLI "${cmd.binary}" não encontrada no PATH para a engine "${record.engine}". Instale a ferramenta ou use engine="mock".`
-          : `Falha ao iniciar CLI "${cmd.binary}": ${err.message}`;
+      const msg = err?.message || 'Erro inesperado ao executar CLI';
       appendLog(record, 'STDERR', msg);
-      finalizeRun(record, { status: 'failed', exitCode: 127, error: msg });
-      return;
+      finalizeRun(record, { status: 'failed', exitCode: 1, error: msg });
     }
-
-    record.child = child;
-    record.pid = child.pid ?? null;
-    notifyUpdate(record);
-
-    if (cmd.useStdin && cmd.stdinPayload) {
-      try {
-        child.stdin.write(cmd.stdinPayload, 'utf8');
-      } catch {
-        // ignore broken pipe
-      }
-    }
-    try {
-      child.stdin.end();
-    } catch {
-      // ignore
-    }
-
-    let stdoutBuffer = '';
-    let stderrBuffer = '';
-
-    const handleStreamChunk = (streamName, isStdout) => (chunk) => {
-      const text = chunk.toString('utf8');
-      const combined = (isStdout ? stdoutBuffer : stderrBuffer) + text;
-      const parts = combined.split(/\r?\n/);
-      const remainder = parts.pop() ?? '';
-      if (isStdout) stdoutBuffer = remainder;
-      else stderrBuffer = remainder;
-
-      for (const line of parts) {
-        if (line.length > 0) appendLog(record, streamName, line);
-      }
-    };
-
-    child.stdout?.on('data', handleStreamChunk('STDOUT', true));
-    child.stderr?.on('data', handleStreamChunk('STDERR', false));
-
-    child.on('error', (err) => {
-      const msg =
-        err?.code === 'ENOENT'
-          ? `CLI "${cmd.binary}" não encontrada no PATH para a engine "${record.engine}". Instale a ferramenta ou use engine="mock".`
-          : `Erro no processo "${cmd.binary}": ${err.message}`;
-      appendLog(record, 'STDERR', msg);
-      finalizeRun(record, { status: 'failed', exitCode: 127, error: msg });
-    });
-
-    child.on('close', (code, signal) => {
-      if (stdoutBuffer.trim()) appendLog(record, 'STDOUT', stdoutBuffer);
-      if (stderrBuffer.trim()) appendLog(record, 'STDERR', stderrBuffer);
-      if (record.finalized) return;
-
-      if (code === 0) {
-        setStep(record, 'Validando Gate', 95);
-        finalizeRun(record, { status: 'completed', exitCode: 0 });
-      } else {
-        const msg = signal
-          ? `Processo encerrado por sinal ${signal}`
-          : `Processo "${cmd.binary}" terminou com código ${code}`;
-        finalizeRun(record, { status: 'failed', exitCode: code ?? 1, error: msg });
-      }
-    });
   }
 
   function getActiveRuns() {
@@ -818,11 +851,14 @@ export function createRunner(options) {
   function startRun(params) {
     const {
       task,
-      engine = 'mock',
       mode = 'impl',
       agent = task?.meta?.assignee || '@developer',
       maxConcurrentRuns: overrideMax = maxConcurrentRuns,
     } = params || {};
+    const hasExplicitEngine = Boolean(
+      params && Object.prototype.hasOwnProperty.call(params, 'engine') && params.engine !== undefined && params.engine !== null,
+    );
+    const explicitEngine = hasExplicitEngine ? params.engine : undefined;
 
     if (!task || typeof task !== 'object') {
       const err = new Error('startRun requires a task object');
@@ -832,6 +868,37 @@ export function createRunner(options) {
     }
 
     assertSafeTaskId(task.id);
+
+    if (hasExplicitEngine && (typeof explicitEngine !== 'string' || !SUPPORTED_ENGINES.includes(explicitEngine))) {
+      const err = new Error(`Engine inválida: "${String(explicitEngine)}". Use: ${SUPPORTED_ENGINES.join(', ')}`);
+      err.code = 'INVALID_ENGINE';
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const taskEngine = task?.meta?.aiEngine || null;
+    if (taskEngine && !SUPPORTED_ENGINES.includes(taskEngine)) {
+      const err = new Error(`Engine inválida no card: "${String(taskEngine)}". Use: ${SUPPORTED_ENGINES.join(', ')}`);
+      err.code = 'INVALID_ENGINE';
+      err.statusCode = 400;
+      throw err;
+    }
+
+    if (hasExplicitEngine) {
+      checkEngineApproval({ engine: explicitEngine, task, mode, isEngineApproved });
+    }
+
+    if (hasExplicitEngine && taskEngine && explicitEngine !== taskEngine) {
+      const err = new Error(
+        `Engine solicitada ("${explicitEngine}") difere da engine configurada no card ("${taskEngine}").`,
+      );
+      err.code = 'ENGINE_MISMATCH';
+      err.statusCode = 409;
+      err.details = { requestedEngine: explicitEngine, taskEngine };
+      throw err;
+    }
+
+    const engine = hasExplicitEngine ? explicitEngine : (taskEngine || 'mock');
 
     if (!SUPPORTED_ENGINES.includes(engine)) {
       const err = new Error(`Engine inválida: "${String(engine)}". Use: ${SUPPORTED_ENGINES.join(', ')}`);
@@ -846,6 +913,8 @@ export function createRunner(options) {
       err.statusCode = 400;
       throw err;
     }
+
+    checkEngineApproval({ engine, task, mode, isEngineApproved });
 
     const activeRuns = getActiveRuns();
     if (activeRuns.some((r) => r.taskId === task.id)) {
@@ -864,6 +933,20 @@ export function createRunner(options) {
 
     const runId = `run-${Date.now()}-${randomBytes(3).toString('hex')}`;
     const normalizedAgent = normalizeAgentName(agent);
+
+    const prompt = buildExecutionPrompt(task, {
+      rootDir,
+      agent: normalizedAgent,
+      mode,
+      engine,
+    });
+
+    // Validate CLI command and arguments synchronously BEFORE acquiring any task lock
+    let preparedCmd = null;
+    if (engine !== 'mock') {
+      preparedCmd = buildEngineCommandImpl(engine, mode, prompt);
+      assertSafeArgs(preparedCmd.args);
+    }
 
     const lockResult = lockManager.acquireLock(task.id, {
       agent: normalizedAgent,
@@ -886,17 +969,9 @@ export function createRunner(options) {
     const absLogFile = ensurePathInside(logsDir, join(logsDir, logFileName));
     const relLogFile = relative(rootDir, absLogFile).replace(/\\/g, '/');
 
-    const prompt = buildExecutionPrompt(task, {
-      rootDir,
-      agent: normalizedAgent,
-      mode,
-      engine,
-    });
-
     const record = {
       runId,
       taskId: task.id,
-      taskProof: task.proof || '',
       agent: normalizedAgent,
       engine,
       mode,
@@ -912,6 +987,8 @@ export function createRunner(options) {
       absLogFile,
       pid: null,
       error: null,
+      lastError: null,
+      lastOutput: null,
       lines: [],
       abortController: new AbortController(),
       child: null,
@@ -940,7 +1017,7 @@ export function createRunner(options) {
       });
     } else {
       queueMicrotask(() => {
-        executeCliRun(record, prompt);
+        executeCliRun(record, prompt, preparedCmd);
       });
     }
 

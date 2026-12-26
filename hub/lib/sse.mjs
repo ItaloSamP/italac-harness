@@ -17,6 +17,9 @@ export function createSseHub(options = {}) {
   /** @type {Map<string, { id: string, res: import('node:http').ServerResponse, cleanup: () => void }>} */
   const clients = new Map();
 
+  // Changes at every server start, so an open page can tell a restart from a short disconnection.
+  const bootId = randomBytes(8).toString('hex');
+
   let heartbeatTimer = null;
 
   function formatFrame(event, data) {
@@ -106,6 +109,7 @@ export function createSseHub(options = {}) {
       formatFrame('connected', {
         ts: new Date().toISOString(),
         clientId,
+        bootId,
       })
     );
 

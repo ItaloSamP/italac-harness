@@ -96,6 +96,20 @@ export const api = {
     return request(`/api/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: payload });
   },
 
+  /** One criterion alone: the server changes only its line, so two at once do not conflict. */
+  toggleCriterion(id, { index, done, evidence, expectedText }) {
+    return request(`/api/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: { toggleAc: { index, done, evidence, expectedText } } });
+  },
+
+  /** The user's own approval of a card in review. */
+  approveTask(id, payload = {}) {
+    return request(`/api/tasks/${encodeURIComponent(id)}/approve`, { method: 'POST', body: { ...payload, by: 'user' } });
+  },
+
+  getRunLogs(runId) {
+    return request(`/api/runs/${encodeURIComponent(runId)}/logs`);
+  },
+
   moveTask(id, payload) {
     return request(`/api/tasks/${encodeURIComponent(id)}/move`, { method: 'POST', body: payload });
   },

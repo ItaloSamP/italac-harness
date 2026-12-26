@@ -14,6 +14,7 @@ import { getAdaptersStatus, syncAdapters } from './lib/adapters.mjs';
 import { loadAgentToken } from './lib/agent-token.mjs';
 import { createCalendarStore, validateEventId } from './lib/calendar.mjs';
 import { commitTask } from './lib/committer.mjs';
+import { ENGINE_IDS, checkEngineApproval, createEngineRegistry } from './lib/engines/index.mjs';
 import { DEMO_ISSUES, fetchAssignedIssues, mapIssueToTaskInput } from './lib/github.mjs';
 import {
   applyMcpPreset,
@@ -26,7 +27,7 @@ import { assertClosable, createImprovementCard, isImprovement, listImprovements 
 import { diagnose } from './lib/keeper.mjs';
 import { applyReconciliation, detectDivergence, undoReconciliation } from './lib/reconcile.mjs';
 import { createSseHub } from './lib/sse.mjs';
-import { READ_ONLY_AGENTS, TYPES } from './lib/state-machine.mjs';
+import { FILES_PENDING_MESSAGE, READ_ONLY_AGENTS, TYPES } from './lib/state-machine.mjs';
 import { StoreError, TASK_ID_RE, createStore, validateTaskId } from './lib/store.mjs';
 import { createTracker, mainCheckoutOf } from './lib/tracker.mjs';
 import { createWorkspaceManager } from './lib/workspaces.mjs';
@@ -218,6 +219,9 @@ function hasTraversalAttempt(rawUrlPath, decodedPath) {
  *   githubFetchImpl?: typeof fetch,
  *   githubToken?: string | null,
  *   skipCliCheck?: boolean,
+ *   engineExecFileImpl?: Function,
+ *   engineNow?: () => number,
+ *   isEngineApproved?: (engine: string, ctx?: object) => boolean,
  *   mockStepDelayMs?: number,
  *   heartbeatMs?: number,
  *   tracking?: boolean,
@@ -272,9 +276,11 @@ export function createServer(options = {}) {
     pinnedRoots: options.pinnedRoots ?? [resolve(__dirname, '..')],
     sse,
     mockStepDelayMs: options.mockStepDelayMs ?? 200,
+    ...(typeof options.isEngineApproved === 'function' ? { isEngineApproved: options.isEngineApproved } : {}),
     onRunUpdate(run, ctx) {
       if (run.status === 'completed' || run.status === 'failed' || run.status === 'stopped') {
         try {
+          ctx.store.recordRun(run);
           ctx.store.recordActivity({
             actor: run.agent || 'system',
             engine: run.engine || null,
@@ -282,7 +288,9 @@ export function createServer(options = {}) {
             taskId: run.taskId,
             message:
               run.status === 'completed'
-                ? `Execução concluída (${run.engine})`
+                ? run.engine === 'mock'
+                  ? 'Simulação terminada: nenhum arquivo foi alterado (mock)'
+                  : `Execução concluída (${run.engine})`
                 : run.status === 'stopped'
                   ? `Execução interrompida (${run.engine})`
                   : `Execução falhou (${run.engine}): ${run.error || `exit ${run.exitCode}`}`,
@@ -299,6 +307,79 @@ export function createServer(options = {}) {
       }
     },
   });
+
+  // Multi-AI Engine Registry (read-only probes with TTL cache, single-flight coalescing & 10s refresh cooldown)
+  const engineRegistry = createEngineRegistry({
+    rootDir: () => workspaceManager.getActiveContext().path,
+    skipCliCheck,
+    execFileImpl: options.engineExecFileImpl,
+    now: options.engineNow,
+    isEngineApproved: options.isEngineApproved,
+  });
+
+  function assertEngineApprovedOrRecord({ engine, task = null, mode = 'impl', actor = 'user', store = null }) {
+    try {
+      checkEngineApproval({
+        engine,
+        task,
+        mode,
+        isEngineApproved: options.isEngineApproved,
+      });
+    } catch (err) {
+      if (err?.code === 'ENGINE_NOT_APPROVED' && store && task?.id) {
+        try {
+          store.recordActivity({
+            actor: actor || 'user',
+            engine,
+            type: 'run_blocked',
+            taskId: task.id,
+            message: err.message,
+          });
+          sse.broadcast('state:changed', { reason: 'run_blocked', taskId: task.id });
+        } catch {
+          // ignore activity write failure if board is unreadable
+        }
+      }
+      throw err;
+    }
+  }
+
+  function resolveRequestedEngine(body, taskEngine, defaultEngine, approvalCtx = null) {
+    const hasExplicitEngine = Boolean(
+      body && Object.prototype.hasOwnProperty.call(body, 'engine') && body.engine !== undefined && body.engine !== null,
+    );
+    const explicitEngine = hasExplicitEngine ? body.engine : undefined;
+    if (hasExplicitEngine && (typeof explicitEngine !== 'string' || !ENGINE_IDS.includes(explicitEngine))) {
+      throw new StoreError(
+        'INVALID_ENGINE',
+        `Engine inválida: "${String(explicitEngine)}". Use: ${ENGINE_IDS.join(', ')}.`,
+        400,
+      );
+    }
+    if (hasExplicitEngine) {
+      assertEngineApprovedOrRecord({
+        engine: explicitEngine,
+        ...(approvalCtx || {}),
+      });
+    }
+    if (hasExplicitEngine && taskEngine && explicitEngine !== taskEngine) {
+      throw new StoreError(
+        'ENGINE_MISMATCH',
+        `Engine solicitada ("${explicitEngine}") difere da engine configurada no card ("${taskEngine}").`,
+        409,
+        { requestedEngine: explicitEngine, taskEngine },
+      );
+    }
+    const effectiveEngine = hasExplicitEngine ? explicitEngine : (taskEngine || defaultEngine || 'mock');
+    if (typeof effectiveEngine !== 'string' || !ENGINE_IDS.includes(effectiveEngine)) {
+      throw new StoreError(
+        'INVALID_ENGINE',
+        `Engine inválida: "${String(effectiveEngine)}". Use: ${ENGINE_IDS.join(', ')}.`,
+        400,
+      );
+    }
+    return { hasExplicitEngine, explicitEngine, effectiveEngine };
+  }
 
   // One tracker per opened project; it keeps working when another project is the active one.
   const trackers = new Map();
@@ -396,8 +477,8 @@ export function createServer(options = {}) {
     });
     const allRuns = activeRunner.listRuns();
     const activeRuns = allRuns.filter((r) => r.status === 'running');
-    const adapters = getAdaptersStatus(activePath, { skipCliCheck });
-    const mcp = getMcpState(activePath, { harnessRootDir: rootDir, skipCliCheck });
+    const adapters = getAdaptersStatus(activePath, { skipCliCheck: true });
+    const mcp = getMcpState(activePath, { harnessRootDir: rootDir, skipCliCheck: true });
     const packs = getPacksState(activePath, { harnessRootDir: rootDir });
     const config = {
       ...base.config,
@@ -748,6 +829,23 @@ export function createServer(options = {}) {
         return;
       }
 
+      // ---- Multi-AI Engines ----
+      if (method === 'GET' && pathname === '/api/engines') {
+        const engines = await engineRegistry.listEngines();
+        sendJson(res, 200, { ok: true, engines });
+        return;
+      }
+
+      const engineRefreshMatch = pathname.match(/^\/api\/engines\/([^/]+)\/refresh$/);
+      if (method === 'POST' && engineRefreshMatch) {
+        await readJsonBody(req);
+        const engineId = engineRefreshMatch[1];
+        const engine = await engineRegistry.refresh(engineId);
+        sse.broadcast('engines:updated', { engineId, engine });
+        sendJson(res, 200, { ok: true, engine });
+        return;
+      }
+
       const { store, runner, path: activeRootDir } = workspaceManager.getActiveContext();
 
       if (method === 'GET' && pathname === '/api/queue') {
@@ -934,6 +1032,7 @@ export function createServer(options = {}) {
               done: body.toggleAc.done,
               evidence: body.toggleAc.evidence,
               text: body.toggleAc.text,
+              expectedText: body.toggleAc.expectedText,
               actor: body.actor || 'user',
               expectedMtimeMs: body.expectedMtimeMs,
             });
@@ -955,10 +1054,40 @@ export function createServer(options = {}) {
 
         if (action === 'move' && method === 'POST') {
           const body = await readJsonBody(req);
-          const closing = body.toStatus === 'SHIPPED' || body.toLane === 'done' ? store.getTask(taskId) : null;
+          const existing = store.getTask(taskId);
+          const closing = body.toStatus === 'SHIPPED' || body.toLane === 'done' ? existing : null;
           if (closing?.status === 'COMMITTED' && isImprovement(closing)) {
             assertClosable(closing, { harnessRoot, workspaces: workspaceManager.listWorkspaces().workspaces });
           }
+
+          const preConfig = store.readBoard().config;
+          const targetIsInProgress = body.toStatus === 'IN_PROGRESS' || body.toLane === 'in_progress';
+          const preShouldAutoRun =
+            Boolean(existing) &&
+            targetIsInProgress &&
+            body.skipAutoRun !== true &&
+            (body.autoRun ?? preConfig.autoRunOnInProgress) === true;
+
+          let preResolvedEngine = null;
+          if (preShouldAutoRun) {
+            const moveApprovalCtx = {
+              task: existing,
+              mode: body.mode || preConfig.defaultMode || 'impl',
+              actor: body.actor || 'user',
+              store,
+            };
+            preResolvedEngine = resolveRequestedEngine(
+              body,
+              existing.meta?.aiEngine || null,
+              preConfig.defaultEngine,
+              moveApprovalCtx,
+            );
+            assertEngineApprovedOrRecord({
+              engine: preResolvedEngine.effectiveEngine,
+              ...moveApprovalCtx,
+            });
+          }
+
           const moved = store.moveTask(taskId, body);
           const config = store.readBoard().config;
           let run = null;
@@ -970,15 +1099,25 @@ export function createServer(options = {}) {
             (body.autoRun ?? config.autoRunOnInProgress) === true;
 
           if (shouldAutoRun) {
+            const resolved =
+              preResolvedEngine ||
+              resolveRequestedEngine(body, moved.meta?.aiEngine || null, config.defaultEngine);
             try {
               run = runner.startRun({
                 task: moved,
-                engine: body.engine || moved.meta?.aiEngine || config.defaultEngine || 'mock',
+                engine: resolved.hasExplicitEngine ? resolved.explicitEngine : resolved.effectiveEngine,
                 mode: body.mode || config.defaultMode || 'impl',
                 agent: body.agent || moved.meta?.assignee || '@developer',
                 maxConcurrentRuns: config.maxConcurrentRuns || 2,
               });
             } catch (err) {
+              if (
+                err?.code === 'ENGINE_NOT_APPROVED' ||
+                err?.code === 'ENGINE_MISMATCH' ||
+                err?.code === 'INVALID_ENGINE'
+              ) {
+                throw err;
+              }
               autoRunError = {
                 code: err.code || 'AUTO_RUN_FAILED',
                 message: err.message || 'Não foi possível iniciar o Runner automaticamente.',
@@ -1074,8 +1213,18 @@ export function createServer(options = {}) {
         if (action === 'approve' && method === 'POST') {
           const body = await readJsonBody(req);
           const reviewer = String(body.reviewer || body.agent || '').trim();
-          if (!reviewer) {
+          if (!reviewer && body.by !== 'user') {
             throw new StoreError('REVIEWER_REQUIRED', 'Informe o revisor para aprovar.', 400);
+          }
+          if (!reviewer) {
+            if (req.headers['x-hub-token'] !== undefined || req.headers['x-hub-agent-token'] !== undefined) {
+              throw new StoreError('AGENT_CANNOT_USER_APPROVE', 'Agentes não podem aprovar como usuário.', 403);
+            }
+            // The user approves in the page, and the card is ready. The commit is another decision.
+            const task = enrichTask(store.approveTask(taskId, { expectedMtimeMs: body.expectedMtimeMs }));
+            sse.broadcast('state:changed', { reason: 'task_approved', taskId });
+            sendJson(res, 200, { ok: true, task });
+            return;
           }
           const existing = store.getTask(taskId);
           if (!existing) {
@@ -1142,11 +1291,31 @@ export function createServer(options = {}) {
           if (!existing) {
             throw new StoreError('NOT_FOUND', `Tarefa não encontrada: ${taskId}`, 404);
           }
+          if (existing.filesPending) {
+            throw new StoreError('FILES_PENDING', FILES_PENDING_MESSAGE, 422);
+          }
           const config = store.readBoard().config;
+          const mode = body.mode || config.defaultMode || 'impl';
+          const runApprovalCtx = {
+            task: existing,
+            mode,
+            actor: body.actor || 'user',
+            store,
+          };
+          const { hasExplicitEngine, explicitEngine, effectiveEngine } = resolveRequestedEngine(
+            body,
+            existing.meta?.aiEngine || null,
+            config.defaultEngine,
+            runApprovalCtx,
+          );
+          assertEngineApprovedOrRecord({
+            engine: effectiveEngine,
+            ...runApprovalCtx,
+          });
           const run = runner.startRun({
             task: existing,
-            engine: body.engine || existing.meta?.aiEngine || config.defaultEngine || 'mock',
-            mode: body.mode || config.defaultMode || 'impl',
+            engine: hasExplicitEngine ? explicitEngine : effectiveEngine,
+            mode,
             agent: body.agent || existing.meta?.assignee || '@developer',
             maxConcurrentRuns: config.maxConcurrentRuns || 2,
           });
@@ -1169,7 +1338,7 @@ export function createServer(options = {}) {
       const runLogsMatch = pathname.match(/^\/api\/runs\/([^/]+)\/logs$/);
       if (method === 'GET' && runLogsMatch) {
         const runId = runLogsMatch[1];
-        const logs = runner.getRunLogs(runId);
+        const logs = runner.getRunLogs(runId) || store.readRunLog(runId);
         if (!logs) {
           throw new StoreError('NOT_FOUND', `Execução não encontrada: ${runId}`, 404);
         }
@@ -1259,6 +1428,37 @@ export function createServer(options = {}) {
           );
         }
 
+        if (body.aiEngine !== undefined && (typeof body.aiEngine !== 'string' || !ENGINE_IDS.includes(body.aiEngine))) {
+          throw new StoreError(
+            'INVALID_ENGINE',
+            `Engine inválida: "${String(body.aiEngine)}". Use: ${ENGINE_IDS.join(', ')}.`,
+            400,
+          );
+        }
+
+        const preConfig = store.readBoard().config;
+        const shouldAutoRunOnImport =
+          startInProgress &&
+          body.skipAutoRun !== true &&
+          (body.autoRun ?? preConfig.autoRunOnInProgress) === true;
+
+        let resolvedImportEngine = null;
+        if (shouldAutoRunOnImport) {
+          const effectiveCardEngine = body.aiEngine ?? preConfig.defaultEngine ?? 'mock';
+          const importMode = body.mode || preConfig.defaultMode || 'impl';
+          resolvedImportEngine = resolveRequestedEngine(
+            body,
+            effectiveCardEngine,
+            preConfig.defaultEngine,
+            { mode: importMode },
+          );
+          checkEngineApproval({
+            engine: resolvedImportEngine.effectiveEngine,
+            mode: importMode,
+            isEngineApproved: options.isEngineApproved,
+          });
+        }
+
         // Normalize mapped fields to satisfy store invariants (TYPES & READ_ONLY_AGENTS)
         const safeType = TYPES.includes(mapped.type) ? mapped.type : 'Feature';
         const safeAssignee =
@@ -1292,6 +1492,7 @@ export function createServer(options = {}) {
           approach: mapped.approach,
           files: mapped.files,
           githubIssue: mapped.githubIssue,
+          ...(body.aiEngine !== undefined ? { aiEngine: body.aiEngine } : {}),
           actor: body.actor || 'user',
         });
 
@@ -1308,15 +1509,25 @@ export function createServer(options = {}) {
             body.skipAutoRun !== true &&
             (body.autoRun ?? config.autoRunOnInProgress) === true;
           if (shouldAutoRun) {
+            const resolved =
+              resolvedImportEngine ||
+              resolveRequestedEngine(body, task.meta?.aiEngine || null, config.defaultEngine);
             try {
               run = runner.startRun({
                 task,
-                engine: body.engine || task.meta?.aiEngine || config.defaultEngine || 'mock',
+                engine: resolved.hasExplicitEngine ? resolved.explicitEngine : resolved.effectiveEngine,
                 mode: body.mode || config.defaultMode || 'impl',
                 agent: body.agent || task.meta?.assignee || '@developer',
                 maxConcurrentRuns: config.maxConcurrentRuns || 2,
               });
             } catch (err) {
+              if (
+                err?.code === 'ENGINE_NOT_APPROVED' ||
+                err?.code === 'ENGINE_MISMATCH' ||
+                err?.code === 'INVALID_ENGINE'
+              ) {
+                throw err;
+              }
               autoRunError = {
                 code: err.code || 'AUTO_RUN_FAILED',
                 message: err.message,
@@ -1453,6 +1664,10 @@ export function createServer(options = {}) {
             'scripts/gate.mjs não encontrado no repositório.',
             404,
           );
+        }
+
+        if (store.readGates().length === 0) {
+          throw new StoreError('NO_GATES', 'Nenhuma verificação configurada: falta a tabela de gates em "## Verification" no CLAUDE.md do projeto.', 422);
         }
 
         const timeoutSec = Math.min(Math.max(Number(body.timeout) || 300, 1), 300);
@@ -1783,6 +1998,7 @@ export function createServer(options = {}) {
       return workspaceManager.getActiveContext().runner;
     },
     calendar,
+    engines: engineRegistry,
     workspaceManager,
     sse,
   };

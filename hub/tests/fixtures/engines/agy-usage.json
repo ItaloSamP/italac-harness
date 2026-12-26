@@ -1,0 +1,65 @@
+{
+  "conversation_id": "",
+  "status": "SUCCESS",
+  "response": "Gemini Models\tWeekly Limit Remaining\t72%\t2027-01-01T16:50:47Z\nGemini Models\tFive Hour Limit Remaining\t90%\t2026-12-26T02:50:47Z\nClaude and GPT models\tWeekly Limit Remaining\t50%\t2027-01-01T20:13:11Z\nClaude and GPT models\tFive Hour Limit Remaining\t0%\t\n",
+  "duration_seconds": 0,
+  "num_turns": 0,
+  "usage": {
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "thinking_tokens": 0,
+    "cache_read_tokens": 0,
+    "total_tokens": 0
+  },
+  "command": {
+    "name": "usage",
+    "data": {
+      "description": "Within each group, models share a weekly limit and a 5-hour limit.",
+      "groups": [
+        {
+          "name": "Gemini Models",
+          "description": "Models within this group: Gemini Neon, Gemini Helium, Orchestrator (Carbon)",
+          "buckets": [
+            {
+              "id": "gemini-weekly",
+              "name": "Weekly Limit Remaining",
+              "description": "You have used some of your weekly limit.",
+              "window": "weekly",
+              "remaining_fraction": 0.7174249291419983,
+              "reset_time": "2027-01-01T16:50:47Z"
+            },
+            {
+              "id": "gemini-5h",
+              "name": "Five Hour Limit Remaining",
+              "description": "You have used some of your 5-hour limit.",
+              "window": "5h",
+              "remaining_fraction": 0.897051990032196,
+              "reset_time": "2026-12-26T02:50:47Z"
+            }
+          ]
+        },
+        {
+          "name": "Claude and GPT models",
+          "description": "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5",
+          "buckets": [
+            {
+              "id": "3p-weekly",
+              "name": "Weekly Limit Remaining",
+              "description": "Weekly limit for 3p models.",
+              "window": "weekly",
+              "remaining_fraction": 0.5,
+              "reset_time": "2027-01-01T20:13:11Z"
+            },
+            {
+              "id": "3p-5h",
+              "name": "Five Hour Limit Remaining",
+              "description": "5-hour limit reached.",
+              "window": "5h",
+              "remaining_fraction": 0
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

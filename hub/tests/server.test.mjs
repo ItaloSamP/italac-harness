@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -1046,5 +1047,521 @@ describe('Harness Hub Server (S4) & CLI E2E', () => {
       writeFileSync(file, good);
     }
     assert.equal((await (await fetch(`${baseUrl}/api/state`)).json()).boardProblem, null);
+  });
+
+  it('Multi-AI Slice 1: GET /api/engines, POST /api/engines/:id/refresh (200/400/415/429/403), and zero live CLI spawns in /api/state', async () => {
+    const modelsFixture = readFileSync(join(__dirname, 'fixtures', 'engines', 'agy-models.txt'), 'utf8');
+    const usageFixture = readFileSync(join(__dirname, 'fixtures', 'engines', 'agy-usage.json'), 'utf8');
+
+    const isolatedRepo = createTempRepo();
+    const binDir = mkdtempSync(join(tmpdir(), 'hub-srv-bins-'));
+    const isWin = process.platform === 'win32';
+    const agyExe = join(binDir, isWin ? 'agy.exe' : 'agy');
+    const claudeExe = join(binDir, isWin ? 'claude.exe' : 'claude');
+    const codexDir = join(binDir, 'node_modules', '@openai', 'codex', 'bin');
+    mkdirSync(codexDir, { recursive: true });
+    const codexJs = join(codexDir, 'codex.js');
+    const codexCmd = join(binDir, isWin ? 'codex.cmd' : 'codex');
+    writeFileSync(agyExe, 'stub');
+    writeFileSync(claudeExe, 'stub');
+    writeFileSync(codexJs, '// stub\n');
+    writeFileSync(codexCmd, '@ECHO off\r\n"%_prog%" "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n');
+    const realCodexJs = realpathSync(codexJs);
+
+    let probeCalls = 0;
+    let fakeNow = 1_700_000_000_000;
+    const engineExecFileImpl = (file, args, opts, cb) => {
+      probeCalls += 1;
+      assert.equal(opts.shell, false);
+      if (file === 'where' || file === 'which') {
+        const bin = args[0].replace(/^\$PATH:/, '');
+        if (bin === 'agy') return cb(null, `${agyExe}\n`, '');
+        if (bin === 'claude') return cb(null, `${claudeExe}\n`, '');
+        if (bin === 'codex') return cb(null, `${codexCmd}\n`, '');
+        return cb(Object.assign(new Error('not found'), { code: 1 }), '', '');
+      }
+      if (file === agyExe && args.includes('--version')) return cb(null, '1.6.4\n', '');
+      if (file === agyExe && args.includes('models')) return cb(null, modelsFixture, '');
+      if (file === agyExe && args.includes('usage')) return cb(null, usageFixture, '');
+      if (file === claudeExe && args.includes('--version')) return cb(null, '2.1.353 (Claude Code)\n', '');
+      if ((file === process.execPath && args[0] === realCodexJs) || file === codexCmd) {
+        return cb(
+          Object.assign(new Error('exit 1'), { code: 1 }),
+          '',
+          'Error: spawn codex.exe ENOENT\n',
+        );
+      }
+      return cb(new Error(`Unexpected probe call: ${file} ${args.join(' ')}`));
+    };
+
+    const engHub = createServer({
+      rootDir: isolatedRepo,
+      workspacesDir: isolatedRepo,
+      homeRootDir: isolatedRepo,
+      pinnedRoots: [],
+      tracking: false,
+      port: 0,
+      skipCliCheck: false,
+      engineExecFileImpl,
+      engineNow: () => fakeNow,
+      mockStepDelayMs: 5,
+    });
+    const info = await engHub.start();
+    try {
+      // H1: GET /api/state must NEVER spawn live CLIs (engines, adapters, or mcp) even when skipCliCheck: false
+      const stRes = await fetch(`${info.url}/api/state`);
+      assert.equal(stRes.status, 200);
+      const stBody = await stRes.json();
+      assert.equal(probeCalls, 0);
+      assert.ok(
+        stBody.adapters.platforms.every((p) => p.installed === null && p.version === null),
+        'GET /api/state must return null (not false) for unchecked adapter CLIs',
+      );
+      assert.ok(
+        stBody.mcp.servers.every((s) => (!s.binary ? s.binaryAvailable === true : s.binaryAvailable === null)),
+        'GET /api/state must skip live MCP binary checks',
+      );
+
+      // GET /api/engines probes all 4 CLIs read-only and returns normalized data
+      const engRes = await fetch(`${info.url}/api/engines`);
+      assert.equal(engRes.status, 200);
+      const engBody = await engRes.json();
+      assert.equal(engBody.ok, true);
+      assert.deepEqual(
+        engBody.engines.map((e) => e.id),
+        ['mock', 'claude', 'codex', 'cursor', 'antigravity'],
+      );
+      const byId = Object.fromEntries(engBody.engines.map((e) => [e.id, e]));
+      assert.equal(byId.mock.state, 'ready');
+      assert.equal(byId.mock.approved, true);
+      assert.equal(byId.claude.state, 'ready');
+      assert.equal(byId.claude.version, '2.1.353 (Claude Code)');
+      assert.equal(byId.claude.approved, false);
+      assert.equal(byId.codex.state, 'broken');
+      assert.equal(byId.cursor.state, 'missing');
+      assert.equal(byId.antigravity.state, 'ready');
+      assert.equal(byId.antigravity.version, '1.6.4');
+      assert.equal(byId.antigravity.models.some((m) => m.id.startsWith('claude-')), false);
+      assert.equal(byId.antigravity.quota.length, 2);
+      assert.equal(byId.antigravity.quotaLevel, 'ok');
+
+      // POST /api/engines/:id/refresh -> 200
+      const ref1 = await fetch(`${info.url}/api/engines/antigravity/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.equal(ref1.status, 200);
+      const ref1Body = await ref1.json();
+      assert.equal(ref1Body.ok, true);
+      assert.equal(ref1Body.engine.id, 'antigravity');
+
+      // Immediate second refresh within 10s -> 429 RATE_LIMITED
+      fakeNow += 2000;
+      const ref2 = await fetch(`${info.url}/api/engines/antigravity/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.equal(ref2.status, 429);
+      const ref2Body = await ref2.json();
+      assert.equal(ref2Body.error, 'RATE_LIMITED');
+      assert.equal(ref2Body.details.retryAfterMs, 8000);
+
+      // Invalid engine id -> 400 INVALID_ENGINE
+      const badEng = await fetch(`${info.url}/api/engines/unknown-ai/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.equal(badEng.status, 400);
+      assert.equal((await badEng.json()).error, 'INVALID_ENGINE');
+
+      // Cross-origin POST -> 403 FORBIDDEN_ORIGIN
+      const badOrigin = await rawHttpRequest({
+        port: info.port,
+        method: 'POST',
+        path: '/api/engines/antigravity/refresh',
+        headers: {
+          Host: `127.0.0.1:${info.port}`,
+          Origin: 'http://evil.example:9999',
+          'Content-Type': 'application/json',
+          Connection: 'close',
+        },
+        body: '{}',
+      });
+      assert.equal(badOrigin.status, 403);
+      assert.equal(badOrigin.json?.error, 'FORBIDDEN_ORIGIN');
+
+      // Non-JSON Content-Type -> 415 UNSUPPORTED_MEDIA_TYPE (no probe triggered)
+      const callsBefore415 = probeCalls;
+      const badContentType = await rawHttpRequest({
+        port: info.port,
+        method: 'POST',
+        path: '/api/engines/antigravity/refresh',
+        headers: {
+          Host: `127.0.0.1:${info.port}`,
+          'Content-Type': 'text/plain',
+          'Content-Length': '9',
+          Connection: 'close',
+        },
+        body: 'refresh=1',
+      });
+      assert.equal(badContentType.status, 415);
+      assert.equal(badContentType.json?.error, 'UNSUPPORTED_MEDIA_TYPE');
+      assert.equal(probeCalls, callsBefore415);
+    } finally {
+      await engHub.stop();
+      rmSync(isolatedRepo, { recursive: true, force: true });
+      rmSync(binDir, { recursive: true, force: true });
+    }
+  });
+
+  it('Multi-AI Slice 1: enforces 403 ENGINE_NOT_APPROVED on all 3 run routes, 409 ENGINE_MISMATCH, and 400 INVALID_ENGINE', async () => {
+    const isolatedRepo = createTempRepo();
+    const lockHub = createServer({
+      rootDir: isolatedRepo,
+      port: 0,
+      skipCliCheck: true,
+      mockStepDelayMs: 5,
+    });
+    const info = await lockHub.start();
+    const apiUrl = info.url;
+    try {
+      // 1. Store validation: 400 INVALID_ENGINE on POST /api/tasks, POST /api/tasks/chain, and PATCH /api/tasks/:id
+      const badCreate = await fetch(`${apiUrl}/api/tasks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: 'Invalid engine card',
+          acceptanceCriteria: ['Deve recusar engine inválida'],
+          files: ['hub/server.mjs'],
+          aiEngine: 'gpt-99',
+        }),
+      });
+      assert.equal(badCreate.status, 400);
+      assert.equal((await badCreate.json()).error, 'INVALID_ENGINE');
+
+      const badChain = await fetch(`${apiUrl}/api/tasks/chain`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tasks: [
+            {
+              key: 'S1',
+              title: 'Invalid chain engine',
+              acceptanceCriteria: ['Recusa engine inválida'],
+              files: ['hub/chain-bad.mjs'],
+              aiEngine: 'bogus',
+            },
+          ],
+        }),
+      });
+      assert.equal(badChain.status, 400);
+      assert.equal((await badChain.json()).error, 'INVALID_ENGINE');
+
+      // Create valid card configured for antigravity
+      const createRes = await fetch(`${apiUrl}/api/tasks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: 'Card para Gemini bloqueado',
+          boardLane: 'queued',
+          assignee: '@developer',
+          reviewer: '@code-reviewer',
+          acceptanceCriteria: ['Bloqueia execução sem aprovação'],
+          files: ['hub/gemini-card.mjs'],
+          aiEngine: 'antigravity',
+        }),
+      });
+      assert.equal(createRes.status, 201);
+      const agyTask = (await createRes.json()).task;
+      assert.equal(agyTask.meta.aiEngine, 'antigravity');
+
+      // PATCH /api/tasks/:id with invalid aiEngine -> 400 INVALID_ENGINE
+      for (const badVal of ['unknown', '', null]) {
+        const badPatch = await fetch(`${apiUrl}/api/tasks/${agyTask.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ aiEngine: badVal }),
+        });
+        assert.equal(badPatch.status, 400, `Expected 400 for aiEngine=${JSON.stringify(badVal)}`);
+        assert.equal((await badPatch.json()).error, 'INVALID_ENGINE');
+      }
+
+      // 2. Route 1: POST /api/tasks/:id/run
+      // 2a. Explicit empty or unknown body.engine -> 400 INVALID_ENGINE
+      for (const badBodyEngine of ['', 'nope']) {
+        const res = await fetch(`${apiUrl}/api/tasks/${agyTask.id}/run`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ engine: badBodyEngine }),
+        });
+        assert.equal(res.status, 400);
+        assert.equal((await res.json()).error, 'INVALID_ENGINE');
+      }
+
+      // 2a-null. engine: null is treated as not given (falls back to task engine -> 403 ENGINE_NOT_APPROVED, not 400)
+      const nullEngineRun = await fetch(`${apiUrl}/api/tasks/${agyTask.id}/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ engine: null }),
+      });
+      assert.equal(nullEngineRun.status, 403);
+      assert.equal((await nullEngineRun.json()).error, 'ENGINE_NOT_APPROVED');
+
+      // 2b. Explicit body.engine differing from task.meta.aiEngine -> 409 ENGINE_MISMATCH
+      const mismatchRun = await fetch(`${apiUrl}/api/tasks/${agyTask.id}/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ engine: 'mock' }),
+      });
+      assert.equal(mismatchRun.status, 409);
+      assert.equal((await mismatchRun.json()).error, 'ENGINE_MISMATCH');
+
+      // 2c. Real engine without approval -> 403 ENGINE_NOT_APPROVED, records run_blocked activity, does NOT mutate status
+      const blockedRun = await fetch(`${apiUrl}/api/tasks/${agyTask.id}/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.equal(blockedRun.status, 403);
+      assert.equal((await blockedRun.json()).error, 'ENGINE_NOT_APPROVED');
+      const afterRun = lockHub.store.getTask(agyTask.id);
+      assert.equal(afterRun.status, 'PLANNING');
+      assert.equal(afterRun.lock, null);
+      const blockedActivity = lockHub.store.readBoard().activity.find(
+        (a) => a.type === 'run_blocked' && a.taskId === agyTask.id && a.engine === 'antigravity',
+      );
+      assert.ok(blockedActivity, 'Expected run_blocked activity on card');
+      assert.equal(lockHub.runner.listRuns().length, 0);
+
+      // 3. Route 2: POST /api/tasks/:id/move when shouldAutoRun
+      // 3a. Engine mismatch on move -> 409 BEFORE moving
+      const mismatchMove = await fetch(`${apiUrl}/api/tasks/${agyTask.id}/move`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ toLane: 'in_progress', engine: 'mock' }),
+      });
+      assert.equal(mismatchMove.status, 409);
+      assert.equal((await mismatchMove.json()).error, 'ENGINE_MISMATCH');
+      assert.equal(lockHub.store.getTask(agyTask.id).status, 'PLANNING');
+
+      // 3b. Unapproved real engine on move -> 403 BEFORE moving (card remains PLANNING) and records run_blocked
+      const blockedBeforeMove = lockHub.store
+        .readBoard()
+        .activity.filter((a) => a.type === 'run_blocked' && a.taskId === agyTask.id).length;
+      const blockedMove = await fetch(`${apiUrl}/api/tasks/${agyTask.id}/move`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ toLane: 'in_progress' }),
+      });
+      assert.equal(blockedMove.status, 403);
+      assert.equal((await blockedMove.json()).error, 'ENGINE_NOT_APPROVED');
+      assert.equal(lockHub.store.getTask(agyTask.id).status, 'PLANNING');
+      assert.equal(lockHub.runner.listRuns().length, 0);
+      const blockedAfterMove = lockHub.store
+        .readBoard()
+        .activity.filter((a) => a.type === 'run_blocked' && a.taskId === agyTask.id).length;
+      assert.equal(blockedAfterMove, blockedBeforeMove + 1, 'Expected blocked move to record run_blocked activity');
+
+      // 4. Route 3: POST /api/github/import when startInProgress && shouldAutoRun
+      const tasksBeforeImport = lockHub.store.listTasks().length;
+      const sampleImportIssue = {
+        number: 901,
+        kind: 'issue',
+        repo: 'acme/app',
+        title: 'Issue real bloqueada antes de criar',
+        body: 'Corrigir `hub/lib/x.mjs`\n- [ ] Critério verificável',
+        url: 'https://github.com/acme/app/issues/901',
+        labels: ['bug'],
+        demo: false,
+      };
+
+      // 4a. Unapproved explicit body.engine ('claude') rejects with 403 ENGINE_NOT_APPROVED BEFORE store.createTask (0 orphan tasks)
+      const mismatchImportDefault = await fetch(`${apiUrl}/api/github/import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          boardLane: 'in_progress',
+          engine: 'claude',
+          issue: sampleImportIssue,
+        }),
+      });
+      assert.equal(mismatchImportDefault.status, 403);
+      assert.equal((await mismatchImportDefault.json()).error, 'ENGINE_NOT_APPROVED');
+      assert.equal(lockHub.store.listTasks().length, tasksBeforeImport, '403 unapproved engine must write 0 orphan tasks');
+      assert.equal(lockHub.runner.listRuns().length, 0);
+
+      // 4b. Regression M2: configured defaultEngine ('antigravity') vs body.engine ('mock') also rejects with 409 BEFORE store.createTask
+      await fetch(`${apiUrl}/api/config`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ defaultEngine: 'antigravity' }),
+      });
+      const mismatchImportCustomDefault = await fetch(`${apiUrl}/api/github/import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          boardLane: 'in_progress',
+          engine: 'mock',
+          issue: sampleImportIssue,
+        }),
+      });
+      assert.equal(mismatchImportCustomDefault.status, 409);
+      assert.equal((await mismatchImportCustomDefault.json()).error, 'ENGINE_MISMATCH');
+      assert.equal(lockHub.store.listTasks().length, tasksBeforeImport, '409 mismatch must write 0 orphan tasks');
+      await fetch(`${apiUrl}/api/config`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ defaultEngine: 'mock' }),
+      });
+
+      // 4c. Matching card aiEngine + body.engine for an unapproved real engine rejects with 403 BEFORE store.createTask
+      const blockedImport = await fetch(`${apiUrl}/api/github/import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          boardLane: 'in_progress',
+          aiEngine: 'claude',
+          engine: 'claude',
+          issue: sampleImportIssue,
+        }),
+      });
+      assert.equal(blockedImport.status, 403);
+      assert.equal((await blockedImport.json()).error, 'ENGINE_NOT_APPROVED');
+      assert.equal(lockHub.store.listTasks().length, tasksBeforeImport, 'Import must fail BEFORE creating task');
+      assert.equal(lockHub.runner.listRuns().length, 0);
+
+      // 5. Unapproved explicit engine on a mock card returns 403 (not 409) and records run_blocked;
+      // mock engine and the page's move payload (both with engine: null and with engine omitted) succeed.
+      const mockCard = (
+        await (
+          await fetch(`${apiUrl}/api/tasks`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              title: 'Card mock funcional',
+              boardLane: 'queued',
+              assignee: '@developer',
+              reviewer: '@code-reviewer',
+              acceptanceCriteria: ['Mock continua executando'],
+              files: ['hub/mock-ok.mjs'],
+              aiEngine: 'mock',
+            }),
+          })
+        ).json()
+      ).task;
+
+      const unapprovedOnMockRun = await fetch(`${apiUrl}/api/tasks/${mockCard.id}/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ engine: 'claude' }),
+      });
+      assert.equal(unapprovedOnMockRun.status, 403);
+      assert.equal((await unapprovedOnMockRun.json()).error, 'ENGINE_NOT_APPROVED');
+
+      const unapprovedOnMockMove = await fetch(`${apiUrl}/api/tasks/${mockCard.id}/move`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ toLane: 'in_progress', toStatus: 'IN_PROGRESS', engine: 'claude' }),
+      });
+      assert.equal(unapprovedOnMockMove.status, 403);
+      assert.equal((await unapprovedOnMockMove.json()).error, 'ENGINE_NOT_APPROVED');
+      assert.equal(lockHub.store.getTask(mockCard.id).status, 'PLANNING');
+      const mockBlockedEvents = lockHub.store
+        .readBoard()
+        .activity.filter((a) => a.type === 'run_blocked' && a.taskId === mockCard.id && a.engine === 'claude');
+      assert.equal(mockBlockedEvents.length, 2);
+
+      // Page's own move request body (api.moveTask arguments from handleMoveTask) with engine: null
+      const pageMoveCard = (
+        await (
+          await fetch(`${apiUrl}/api/tasks`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              title: 'Card arrastado com engine null',
+              boardLane: 'queued',
+              assignee: '@developer',
+              reviewer: '@code-reviewer',
+              acceptanceCriteria: ['Arrastar para Em Execucao inicia mock'],
+              files: ['hub/mock-move-null.mjs'],
+              aiEngine: 'mock',
+            }),
+          })
+        ).json()
+      ).task;
+      const pageMoveNullRes = await fetch(`${apiUrl}/api/tasks/${pageMoveCard.id}/move`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          toLane: 'in_progress',
+          toStatus: 'IN_PROGRESS',
+          actor: 'user',
+          reason: null,
+          blockedNeedsUser: false,
+          confirmLevelC: false,
+          autoRun: true,
+          engine: null,
+          expectedMtimeMs: pageMoveCard.mtimeMs,
+        }),
+      });
+      assert.equal(pageMoveNullRes.status, 200);
+      const pageMoveNullBody = await pageMoveNullRes.json();
+      assert.equal(pageMoveNullBody.task.status, 'IN_PROGRESS');
+      assert.equal(pageMoveNullBody.run?.engine, 'mock');
+      lockHub.runner.stopRun(pageMoveNullBody.run.runId, 'cleanup');
+
+      // Page's own move request body with engine omitted when unset
+      const pageMoveOmittedCard = (
+        await (
+          await fetch(`${apiUrl}/api/tasks`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              title: 'Card arrastado sem engine',
+              boardLane: 'queued',
+              assignee: '@developer',
+              reviewer: '@code-reviewer',
+              acceptanceCriteria: ['Arrastar sem engine inicia mock'],
+              files: ['hub/mock-move-omitted.mjs'],
+              aiEngine: 'mock',
+            }),
+          })
+        ).json()
+      ).task;
+      const pageMoveOmittedRes = await fetch(`${apiUrl}/api/tasks/${pageMoveOmittedCard.id}/move`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          toLane: 'in_progress',
+          toStatus: 'IN_PROGRESS',
+          actor: 'user',
+          reason: null,
+          blockedNeedsUser: false,
+          confirmLevelC: false,
+          autoRun: true,
+          expectedMtimeMs: pageMoveOmittedCard.mtimeMs,
+        }),
+      });
+      assert.equal(pageMoveOmittedRes.status, 200);
+      const pageMoveOmittedBody = await pageMoveOmittedRes.json();
+      assert.equal(pageMoveOmittedBody.task.status, 'IN_PROGRESS');
+      assert.equal(pageMoveOmittedBody.run?.engine, 'mock');
+      lockHub.runner.stopRun(pageMoveOmittedBody.run.runId, 'cleanup');
+
+      const mockRun = await fetch(`${apiUrl}/api/tasks/${mockCard.id}/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.equal(mockRun.status, 202);
+      const mockRunBody = await mockRun.json();
+      assert.equal(mockRunBody.run.engine, 'mock');
+    } finally {
+      await lockHub.stop();
+      rmSync(isolatedRepo, { recursive: true, force: true });
+    }
   });
 });

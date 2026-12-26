@@ -14,6 +14,7 @@ import { dirname, join, resolve } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  detectCliBinary,
   getAdaptersStatus,
   MANIFEST_REL_PATH,
   readCanonicalSources,
@@ -21,6 +22,7 @@ import {
   sha256,
   syncAdapters,
 } from '../lib/adapters.mjs';
+import { renderAdaptersModal, renderMcpDetailModal } from '../web/components.js';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SYNC_CLI = join(REPO_ROOT, 'scripts', 'sync-adapters.mjs');
@@ -295,5 +297,65 @@ describe('hub/lib/adapters.mjs — Multi-AI Canonical Projections & Drift Checke
     const forceJson = JSON.parse(forceOut);
     assert.equal(forceJson.ok, true);
     assert.equal(forceJson.status.inParityCount, 4);
+  });
+
+  it('serves cached CLI detection or null (never false) when skipCliCheck is true, and renders "não verificado" in UI', () => {
+    const root = createIsolatedRepo();
+    const unchecked = getAdaptersStatus(root, { skipCliCheck: true });
+    for (const plat of unchecked.platforms) {
+      assert.equal(plat.installed, null, `${plat.id} must be null when unchecked`);
+      assert.equal(plat.version, null);
+    }
+
+    // Populating cache lets skipCliCheck serve the last cached detection without spawning
+    let probeCalls = 0;
+    detectCliBinary('claude', {
+      rootDir: root,
+      probe: () => {
+        probeCalls += 1;
+        return { installed: true, version: '2.1.0' };
+      },
+    });
+    assert.equal(probeCalls, 1);
+
+    const afterCache = getAdaptersStatus(root, { skipCliCheck: true });
+    const claudePlat = afterCache.platforms.find((p) => p.id === 'claude');
+    const codexPlat = afterCache.platforms.find((p) => p.id === 'codex');
+    assert.equal(claudePlat.installed, true);
+    assert.equal(claudePlat.version, '2.1.0');
+    assert.equal(codexPlat.installed, null);
+
+    // UI renderers show "não verificado" for null instead of "CLI ausente" / "no PATH"
+    const adaptersHtml = renderAdaptersModal({ adapters: afterCache }, {});
+    assert.match(adaptersHtml, /2\.1\.0/);
+    assert.match(adaptersHtml, /não verificado/);
+    assert.ok(!adaptersHtml.includes('CLI ausente'));
+
+    const mcpHtml = renderMcpDetailModal(
+      'server',
+      'demo',
+      {
+        mcp: {
+          servers: [
+            {
+              id: 'demo',
+              name: 'Demo MCP',
+              category: 'Test',
+              description: 'Demo',
+              transport: 'stdio',
+              binary: 'npx',
+              binaryAvailable: null,
+              requiredEnv: [],
+              enabled: false,
+              status: 'available',
+            },
+          ],
+        },
+        packs: { packs: [] },
+      },
+      {},
+    );
+    assert.match(mcpHtml, /não verificado/);
+    assert.ok(!mcpHtml.includes('>no PATH<'));
   });
 });

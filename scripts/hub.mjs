@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Unified Agent & Operator CLI for Harness Hub.
 // Usage:
-//   node scripts/hub.mjs serve   [--port 7331] [--open] [--root <path>]
+//   node scripts/hub.mjs serve   [--port 7331] [--open] [--watch] [--root <path>]
 //   node scripts/hub.mjs create  --title <text> [--agent <@agent>] [--priority P0..P3] [--env work|company|personal] [--labels a,b] [--depends-on id1,id2] [--json] [--root <path>]
 //   node scripts/hub.mjs plan    [--stdin | --file <path>] [--json] [--root <path>]
 //   node scripts/hub.mjs queue     [--agent <@agent>] [--bucket build|review|commit] [--json] [--root <path>]
@@ -39,7 +39,7 @@ function printHelp() {
       'Harness Hub CLI — Local Visual Hub, Atomic Queue & Multi-AI Sync',
       '',
       'Usage:',
-      '  node scripts/hub.mjs serve   [--port 7331] [--open] [--root <path>]',
+      '  node scripts/hub.mjs serve   [--port 7331] [--open] [--watch] [--root <path>]   (--watch: restarts when the hub code changes)',
       '  node scripts/hub.mjs create  --title <text> [--agent <@agent>] [--reviewer <@agent>] [--priority P0..P3] [--tier T2|T3|Hotfix|Prototype] [--type Feature|Bug|...] [--lane planned|scheduled|to_fix|queued] [--env work|company|personal] [--labels a,b] [--parent <taskId>] [--depends-on id1,id2] [--problem <text>] [--approach <text>] [--proof <oracle>] [--ac <text>] [--file <path>] [--quick] [--ai <engine>] [--json] [--root <path>]',
       '  node scripts/hub.mjs plan    [--stdin | --file <jsonPath>] [--json] [--root <path>]',
       '  node scripts/hub.mjs queue   [--agent <@agent>] [--bucket build|review|commit] [--json] [--root <path>]',
@@ -100,6 +100,7 @@ function parseFlags(argv) {
     root: DEFAULT_ROOT,
     port: undefined,
     open: false,
+    watch: false,
     noOpen: false,
     agent: null,
     reviewer: null,
@@ -140,6 +141,8 @@ function parseFlags(argv) {
       flags.json = true;
     } else if (arg === '--open') {
       flags.open = true;
+    } else if (arg === '--watch') {
+      flags.watch = true;
     } else if (arg === '--no-open') {
       flags.noOpen = true;
     } else if (arg === '--force' || arg === '--confirm-overwrite') {
@@ -263,8 +266,38 @@ function parseFlags(argv) {
   return { positionals, flags };
 }
 
+/** Runs `serve` under node's own watcher: the server restarts on a change and the open pages reload themselves. */
+async function cmdServeWatch(flags, port) {
+  // --watch-path exists only on these two; elsewhere node watches the imported modules, not hub/web.
+  const watched = ['win32', 'darwin'].includes(process.platform)
+    ? [`--watch-path=${resolve(DEFAULT_ROOT, 'hub')}`, `--watch-path=${resolve(DEFAULT_ROOT, 'scripts')}`]
+    : ['--watch'];
+  const child = spawn(
+    process.execPath,
+    ['--watch-preserve-output', ...watched, __filename, 'serve', '--port', String(port), '--root', flags.root],
+    { stdio: 'inherit', shell: false },
+  );
+  child.on('error', (err) => {
+    console.error(`ERROR: ${err.message}`);
+    process.exit(1);
+  });
+  child.on('exit', (code) => process.exit(code ?? 0));
+  process.on('SIGINT', () => {}); // the terminal sends it to the child too; this process ends with it
+  process.on('SIGTERM', () => child.kill());
+
+  if (!flags.open || flags.noOpen) return;
+  // Opened here and once: the child restarts many times.
+  const url = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 40; i += 1) {
+    const up = await fetch(url).then((res) => res.ok, () => false);
+    if (up) return void openBrowser(url);
+    await new Promise((done) => setTimeout(done, 250));
+  }
+}
+
 async function cmdServe(flags) {
   const port = flags.port !== undefined ? flags.port : Number(process.env.PORT || DEFAULT_PORT);
+  if (flags.watch) return cmdServeWatch(flags, port);
   const hub = createServer({ rootDir: flags.root, port, agentToken: loadAgentToken() });
   const info = await hub.start();
 

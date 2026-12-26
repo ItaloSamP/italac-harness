@@ -4,6 +4,7 @@
  */
 
 import { api, ApiError, HubEventStream } from './api.js';
+import { createReloadGuard, draftKey, fieldIsDirty, gateOutcome, hasDirtyDrafts, parseLogLine, runOutcome } from './session.js';
 import { readIssueModel, buildIssueMarkdown, computeDoR, toCreatePayload, ISSUE_TYPES } from './issue-template.js';
 const ISSUE_TYPES_DEFAULTS = Object.fromEntries(Object.entries(ISSUE_TYPES).map(([k, t]) => [k, t.defaults]));
 import {
@@ -145,6 +146,8 @@ const ui = {
   pendingLevelC: null,
   dragContext: null, // { kind: 'task'|'github'|'schedule', id, key }
   lastFocusedEl: null,
+  drafts: {}, // text typed in a card and not saved yet, by draftKey(); a redraw or a reload shows it again
+  modalUnsaved: false, // the open modal was filled from something typed before (its fields look untouched)
 };
 
 const sse = new HubEventStream('/api/events');
@@ -347,7 +350,7 @@ function updateChrome() {
   if (ui.wsDropdownOpen) renderNavDropdown();
 
   // Sidebar badges
-  const nonTerminal = (state.tasks || []).filter((t) => !isTerminalStatus(t.status)).length;
+  const nonTerminal = (state.tasks || []).filter((t) => !t.meta?.archived && !isTerminalStatus(t.status)).length;
   el.navBadgeKanban.textContent = String(nonTerminal);
   el.navBadgeQueue.textContent = String((state.queue?.eligible || []).length);
 
@@ -475,11 +478,26 @@ function renderView() {
   renderOpenDrawers();
 }
 
+/** Puts the cursor back in the field of the card that was in use before its panel was redrawn. */
+function keepDrawerFocus(redraw) {
+  const from = document.activeElement;
+  const attr = el.taskDrawer.contains(from) && ['data-ac-evidence', 'data-task-text', 'data-ac-toggle', 'id'].find((a) => from.hasAttribute(a));
+  const value = attr && from.getAttribute(attr);
+  const caret = attr && from.selectionStart;
+  redraw();
+  if (!attr) return;
+  const field = el.taskDrawer.querySelector(`[${attr}="${CSS.escape(value)}"]`);
+  field?.focus({ preventScroll: true });
+  if (typeof caret === 'number') field?.setSelectionRange?.(caret, caret);
+}
+
 function renderOpenDrawers() {
   if (ui.activeTaskId) {
     const task = (state.tasks || []).find((t) => t.id === ui.activeTaskId);
     if (task) {
-      el.taskDrawer.innerHTML = renderTaskDrawer(task, state, ui);
+      keepDrawerFocus(() => {
+        el.taskDrawer.innerHTML = renderTaskDrawer(task, state, ui);
+      });
       el.taskDrawer.hidden = false;
       el.drawerBackdrop.hidden = false;
     } else {
@@ -582,10 +600,36 @@ function refreshIssuePreview() {
 }
 
 function reopenNewTaskModal(draft) {
-  openModal(renderNewTaskModal(state, { draft }));
+  openModal(renderNewTaskModal(state, { draft }), { unsaved: ui.modalUnsaved || formIsDirty(el.modalRoot) });
 }
 
-function openModal(html) {
+/** Something was typed here that closing or reloading would lose. */
+function formIsDirty(root) {
+  return [...root.querySelectorAll('input, textarea, select')].some((f) => f.id !== 'level-c-checkbox' && fieldIsDirty(f));
+}
+
+function hasUnsavedWork() {
+  // Text of the card survives a reload (ui.drafts), so dirty drafts still block reload even after a drawer redraw.
+  const typed = (f) => fieldIsDirty(f) && (f === document.activeElement || !f.matches('[data-ac-evidence], [data-task-text]'));
+  return (
+    ui.modalUnsaved ||
+    formIsDirty(el.modalRoot) ||
+    hasDirtyDrafts(ui.drafts, state.tasks) ||
+    [...document.querySelectorAll(':is(.drawer:not([hidden]), #main-content form) :is(input, textarea, select)')].some(typed)
+  );
+}
+
+const confirmDiscard = () => window.confirm('Descartar o que você escreveu?');
+
+/** Closing asked by the user (Esc, backdrop, Cancel): never throws away a half-filled form without asking. */
+function dismissModal() {
+  if ((ui.modalUnsaved || formIsDirty(el.modalRoot)) && !confirmDiscard()) return false;
+  closeModal();
+  return true;
+}
+
+function openModal(html, { unsaved = false } = {}) {
+  ui.modalUnsaved = unsaved;
   // Re-rendering an already open modal (prev/next/back) must keep the original focus target.
   if (el.modalBackdrop.hidden) ui.lastFocusedEl = document.activeElement;
   closeContextMenu();
@@ -679,6 +723,7 @@ function openMcpDetail(kind, id, fromEl) {
 function closeModal() {
   el.modalBackdrop.hidden = true;
   el.modalRoot.innerHTML = '';
+  ui.modalUnsaved = false;
   ui.modalNav = null;
   ui.modalKind = null;
   ui.pendingLevelC = null;
@@ -859,6 +904,9 @@ async function handleSelectWorkspace(id, { path = null } = {}) {
     const res = path ? await api.openWorkspace(path) : await api.selectWorkspace(id);
     closeWsDropdown();
     closeDrawers();
+    ui.drafts = {};
+    ui.runs = {};
+    ui.activeConsoleRunId = null;
     if (res?.state && typeof res.state === 'object') {
       Object.assign(state, res.state);
     }
@@ -916,14 +964,11 @@ async function fetchState({ silent = false } = {}) {
     const data = await api.getState();
     Object.assign(state, data);
     ui.stateLoaded = true;
+    ui.stateFailed = false;
     if (ui.activeTaskId) loadTimeline(ui.activeTaskId);
     // Sync activeRuns into ui.runs buffer
     for (const run of state.activeRuns || []) {
-      if (!ui.runs[run.runId]) {
-        ui.runs[run.runId] = { ...run, logs: [] };
-      } else {
-        Object.assign(ui.runs[run.runId], run);
-      }
+      registerRun(run);
       if (!ui.activeConsoleRunId) ui.activeConsoleRunId = run.runId;
     }
     if (!state.watching) {
@@ -934,6 +979,7 @@ async function fetchState({ silent = false } = {}) {
     loadReconcile();
     if (ui.projectScope === 'all') loadAllProjects();
   } catch (err) {
+    ui.stateFailed = true;
     if (!silent) {
       showToast('Falha ao carregar estado do Hub', err.message, { type: 'error', persistent: true });
     }
@@ -1014,8 +1060,12 @@ async function undoReconcile() {
 function scheduleRefresh(delay = 160) {
   if (refreshTimer) clearTimeout(refreshTimer);
   refreshTimer = setTimeout(() => {
-    // Tracking events arrive on their own; a re-render must not erase what is being typed in the card.
-    if (document.activeElement?.matches?.('#task-drawer input, #task-drawer textarea, #task-drawer select, [data-quick-create-form] input')) {
+    // Tracking events arrive on their own; a re-render must not erase what is being typed in the card or quick create.
+    const qcForm = el.main?.querySelector?.('[data-quick-create-form]');
+    if (
+      document.activeElement?.matches?.('#task-drawer input, #task-drawer textarea, #task-drawer select, [data-quick-create-form] input') ||
+      (qcForm && formIsDirty(qcForm))
+    ) {
       scheduleRefresh(2000);
       return;
     }
@@ -1200,7 +1250,7 @@ async function handleMoveTask(taskId, { toLane, toStatus, reason = null, blocked
       blockedNeedsUser,
       confirmLevelC,
       autoRun: toStatus === 'IN_PROGRESS' ? Boolean(state.config?.autoRunOnInProgress) : false,
-      engine,
+      ...(engine ? { engine } : {}),
       expectedMtimeMs: task.mtimeMs,
     });
 
@@ -1209,7 +1259,7 @@ async function handleMoveTask(taskId, { toLane, toStatus, reason = null, blocked
       ui.consoleMode = 'expanded';
       ui.activeConsoleRunId = res.run.runId;
       renderConsole();
-      showToast('Execução iniciada automaticamente', `${res.run.agent || '@developer'} · ${res.run.engine}`, { type: 'success' });
+      announceRun(res.run, 'Execução iniciada automaticamente');
     } else if (res.autoRunError) {
       const errMsg =
         typeof res.autoRunError === 'string'
@@ -1236,6 +1286,11 @@ async function handleMoveTask(taskId, { toLane, toStatus, reason = null, blocked
   }
 }
 
+function announceRun(run, title) {
+  if (run.engine === 'mock') showToast('Simulação iniciada', 'Nenhum agente vai trabalhar: o modo mock apenas simula a execução e não altera arquivos.', { type: 'info' });
+  else showToast(title, `${run.agent || '@developer'} · ${run.engine}`, { type: 'success' });
+}
+
 async function handleRunTaskNow(taskId, explicitAgent = '') {
   const task = (state.tasks || []).find((t) => t.id === taskId);
   if (!task) return;
@@ -1255,7 +1310,7 @@ async function handleRunTaskNow(taskId, explicitAgent = '') {
       ui.consoleMode = 'expanded';
       ui.activeConsoleRunId = res.run.runId;
       renderConsole();
-      showToast('Agente em execução', `${res.run.agent} · ${res.run.engine}`, { type: 'success' });
+      announceRun(res.run, 'Agente em execução');
     }
     await fetchState({ silent: true });
   } catch (err) {
@@ -1286,15 +1341,50 @@ async function handleStopRun(runId) {
   }
 }
 
+async function handleApproveTask(taskId) {
+  const task = (state.tasks || []).find((t) => t.id === taskId);
+  if (!task) return;
+  try {
+    await api.approveTask(taskId, { expectedMtimeMs: task.mtimeMs });
+    showToast('Revisão aprovada', `${task.title} está pronta para commit. Nada foi comitado ainda.`, { type: 'success' });
+    await fetchState({ silent: true });
+  } catch (err) {
+    if (err.code === 'CONFLICT') openModal(renderConflictModal(taskId));
+    else showToast('Não foi possível aprovar', err.message, { type: 'error', persistent: true });
+  }
+}
+
+/** Shows a run in the console; one from before the server restarted is read from its log file. */
+async function focusRun(runId) {
+  if (!ui.runs[runId]?.logsHydrated) {
+    try {
+      const { taskId, lines } = await api.getRunLogs(runId);
+      const last = (state.tasks || []).find((t) => t.id === taskId)?.meta?.lastRun;
+      const known = (state.runs || []).find((r) => r.runId === runId) || (last?.runId === runId ? last : {});
+      registerRun({ ...known, runId, taskId, logsHydrated: true });
+      ui.runs[runId].logs = lines.slice(-600).map(parseLogLine);
+    } catch (err) {
+      if (!ui.runs[runId]?.logs?.length) {
+        showToast('Não foi possível ler o log', err.message, { type: 'error' });
+        return;
+      }
+    }
+  }
+  ui.activeConsoleRunId = runId;
+  if (ui.consoleMode === 'collapsed') ui.consoleMode = 'expanded';
+  renderConsole();
+}
+
 async function handleRunGates(only = null) {
   ui.runningGate = true;
   renderView();
   try {
-    await api.runGates(only);
-    showToast('Gates concluídos', only ? `Gate "${only}" finalizado.` : 'Todos os gates foram executados.', { type: 'success' });
+    const { type, title, message } = gateOutcome(await api.runGates(only), only);
+    showToast(title, message, { type, persistent: type === 'error' });
     await fetchState({ silent: true });
   } catch (err) {
-    showToast('Falha ao executar gate', err.message, { type: 'error', persistent: true });
+    if (err.code === 'NO_GATES') showToast('Nada para rodar', err.message, { type: 'warn' });
+    else showToast('Falha ao executar gate', err.message, { type: 'error', persistent: true });
   } finally {
     ui.runningGate = false;
     renderView();
@@ -1375,8 +1465,13 @@ async function handleGithubImport(key, { boardLane = 'planned', autoRun = false 
 
 function registerRun(run) {
   if (!run?.runId) return;
-  const existing = ui.runs[run.runId] || { logs: [] };
-  ui.runs[run.runId] = { ...existing, ...run, logs: existing.logs || [] };
+  const existing = ui.runs[run.runId] || { logs: [], logsHydrated: false };
+  ui.runs[run.runId] = {
+    ...existing,
+    ...run,
+    logs: existing.logs || [],
+    logsHydrated: Boolean(existing.logsHydrated || run.logsHydrated),
+  };
 }
 
 /* ==========================================================================
@@ -1386,6 +1481,59 @@ function registerRun(run) {
 sse.onStatus((status) => {
   updateSseStatus(status);
 });
+
+const RESUME_KEY = 'harness-hub-resume';
+const onBoot = createReloadGuard({
+  hasUnsaved: hasUnsavedWork,
+  isUp: () => fetch('/', { cache: 'no-store' }).then((res) => res.ok, () => false),
+  reload() {
+    try {
+      sessionStorage.setItem(RESUME_KEY, JSON.stringify({ view: ui.view, taskId: ui.activeTaskId, taskTab: ui.taskTab, drafts: ui.drafts }));
+    } catch {
+      // the page reopens on the first screen
+    }
+    location.reload();
+  },
+  announce: () => showToast('O Hub foi atualizado', 'A página recarrega assim que você salvar ou fechar o que está escrevendo.', { type: 'info', persistent: true }),
+  wait: (fn) => setTimeout(fn, 700),
+});
+let lastBootId = null;
+sse.on('connected', async (data) => {
+  const restarted = Boolean(lastBootId && data?.bootId && data.bootId !== lastBootId);
+  lastBootId = data?.bootId || lastBootId;
+  // A new server starts on its default project; this page, and a form still open in it, belong to another one.
+  const mine = state.workspace?.path;
+  if (restarted && mine) {
+    const active = (await api.getState().catch(() => null))?.workspace?.path;
+    if (active && active !== mine) await api.openWorkspace(mine).catch(() => {});
+  }
+  if (restarted) {
+    if (hasUnsavedWork()) scheduleRefresh();
+  } else if (ui.stateFailed) {
+    scheduleRefresh();
+  }
+  onBoot(data?.bootId);
+});
+
+/** After a reload of its own the page returns to the same screen, card and typed text. */
+function resumeSession() {
+  let saved = null;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(RESUME_KEY));
+    sessionStorage.removeItem(RESUME_KEY);
+  } catch {
+    return;
+  }
+  if (!saved || !VIEW_TITLES[saved.view]) return;
+  ui.drafts = saved.drafts || {};
+  navigate(saved.view);
+  return () => {
+    if (!saved.taskId || ui.activeTaskId) return;
+    openTaskDrawer(saved.taskId);
+    ui.taskTab = saved.taskTab;
+    renderOpenDrawers();
+  };
+}
 
 sse.on('state:changed', () => {
   scheduleRefresh();
@@ -1403,8 +1551,15 @@ sse.on('calendar:updated', () => {
   loadCalendar({ silent: true });
 });
 
-sse.on('workspace:changed', () => {
-  closeDrawers();
+sse.on('workspace:changed', (data) => {
+  // After a restart this page puts its own project back: the open card is still the right one.
+  if (!data?.path || data.path !== state.workspace?.path) {
+    closeDrawers();
+    ui.drafts = {};
+    ui.runs = {};
+    ui.activeConsoleRunId = null;
+    renderConsole();
+  }
   ui.github.loaded = false;
   ui.calendar.loaded = false;
   scheduleRefresh();
@@ -1419,7 +1574,7 @@ sse.on('watcher:error', (payload) => {
 });
 
 sse.on('run:started', (data) => {
-  registerRun({ ...data, status: 'running' });
+  registerRun({ ...data, status: 'running', logsHydrated: true });
   ui.activeConsoleRunId = data.runId;
   if (ui.consoleMode === 'collapsed') ui.consoleMode = 'expanded';
   renderConsole();
@@ -1455,7 +1610,9 @@ sse.on('run:finished', (data) => {
   if (run) {
     run.logs.push({ ts: new Date().toISOString(), stream: ok ? 'stdout' : 'stderr', line: `[EXIT] code=${data.exitCode} durationMs=${data.durationMs || 0}` });
   }
-  showToast(ok ? 'Execução concluída' : 'Execução falhou', `${data.taskId} (exit ${data.exitCode})`, { type: ok ? 'success' : 'error' });
+  const { type, title, message } = runOutcome({ ...data, engine: data.engine || run?.engine });
+  const name = (state.tasks || []).find((t) => t.id === data.taskId)?.title || data.taskId;
+  showToast(title, message ? `${name}: ${message}` : name, { type, persistent: type === 'error' });
   renderConsole();
   scheduleRefresh();
 });
@@ -1673,7 +1830,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (e.target === el.modalBackdrop) {
-    closeModal();
+    dismissModal();
     return;
   }
   if (e.target === el.paletteBackdrop) {
@@ -1724,7 +1881,7 @@ document.addEventListener('click', async (e) => {
         openModal(renderNewTaskModal(state, { lane: actionEl.getAttribute('data-lane') || 'planned' }));
         break;
       case 'close-modal':
-        closeModal();
+        dismissModal();
         break;
       case 'close-drawers':
         closeDrawers();
@@ -1760,7 +1917,7 @@ document.addEventListener('click', async (e) => {
           break;
         }
         ui.ntDraft = model;
-        openModal(renderPublishConfirm(model));
+        openModal(renderPublishConfirm(model), { unsaved: true });
         break;
       }
       case 'nt-back-edit':
@@ -1976,6 +2133,9 @@ document.addEventListener('click', async (e) => {
       case 'run-task-now':
         await handleRunTaskNow(actionEl.getAttribute('data-task-id'), actionEl.getAttribute('data-agent') || '');
         break;
+      case 'approve-task':
+        await handleApproveTask(actionEl.getAttribute('data-task-id'));
+        break;
       case 'commit-task-now':
         await handleCommitTaskNow(actionEl.getAttribute('data-task-id'));
         break;
@@ -1983,9 +2143,7 @@ document.addEventListener('click', async (e) => {
         await handleStopRun(actionEl.getAttribute('data-run-id'));
         break;
       case 'focus-run':
-        ui.activeConsoleRunId = actionEl.getAttribute('data-run-id');
-        if (ui.consoleMode === 'collapsed') ui.consoleMode = 'expanded';
-        renderConsole();
+        await focusRun(actionEl.getAttribute('data-run-id'));
         break;
       case 'toggle-console':
         ui.consoleMode = ui.consoleMode === 'collapsed' ? 'expanded' : 'collapsed';
@@ -2412,6 +2570,7 @@ document.addEventListener('change', async (e) => {
     const taskId = e.target.getAttribute('data-task-id');
     const task = (state.tasks || []).find((t) => t.id === taskId);
     if (!task) return;
+    const text = task.acceptanceCriteria?.[idx]?.text ?? '';
     const evidenceInput = el.taskDrawer.querySelector(`[data-ac-evidence="${idx}"]`);
     const evidence = evidenceInput ? evidenceInput.value.trim() : '';
     const checked = e.target.checked;
@@ -2421,19 +2580,80 @@ document.addEventListener('change', async (e) => {
       if (evidenceInput) evidenceInput.focus();
       return;
     }
-    const updatedAcs = (task.acceptanceCriteria || []).map((a, i) => (i === idx ? { ...a, done: checked, evidence } : a));
+    await saveCriterion(taskId, idx, { done: checked, evidence, text });
+    return;
+  }
+
+  // Evidence corrected on a criterion that is already ticked
+  if (e.target.hasAttribute('data-ac-evidence')) {
+    const taskId = e.target.getAttribute('data-task-id');
+    const idx = Number(e.target.getAttribute('data-ac-evidence'));
+    const ac = (state.tasks || []).find((t) => t.id === taskId)?.acceptanceCriteria?.[idx];
+    const evidence = e.target.value.trim();
+    if (ac?.done && !evidence) {
+      showToast('Evidência obrigatória', 'Um critério concluído precisa manter a evidência.', { type: 'warn' });
+      delete ui.drafts[draftKey(taskId, 'ac', ac.text)];
+      renderOpenDrawers();
+      return;
+    }
+    if (ac?.done && evidence && evidence !== ac.evidence) await saveCriterion(taskId, idx, { done: true, evidence, text: ac.text });
+    return;
+  }
+
+  // Text of the card: problem, proof, files in scope
+  const textField = e.target.getAttribute('data-task-text');
+  if (textField) {
+    const taskId = e.target.getAttribute('data-task-id');
+    const task = (state.tasks || []).find((t) => t.id === taskId);
+    const typed = e.target.value;
+    const value = textField === 'files' ? typed.split('\n').map((l) => l.trim()).filter(Boolean) : typed.trim();
+    if (!value.length) {
+      if (textField !== 'files' || task?.filesPending) return; // nothing typed
+      showToast('O card precisa de ao menos um arquivo', 'A lista anterior continua valendo.', { type: 'warn' });
+      delete ui.drafts[draftKey(taskId, 'files')];
+      renderOpenDrawers();
+      return;
+    }
     try {
-      await api.updateTask(taskId, { expectedMtimeMs: task.mtimeMs, acceptanceCriteria: updatedAcs });
+      await api.updateTask(taskId, { [textField]: value, expectedMtimeMs: task?.mtimeMs });
+      forgetDraft(draftKey(taskId, textField), typed);
+      showToast('Salvo', '', { type: 'success' });
       await fetchState({ silent: true });
     } catch (err) {
-      showToast('Erro ao atualizar critério', err.message, { type: 'error' });
-      renderOpenDrawers();
+      if (err.code === 'CONFLICT') {
+        openModal(renderConflictModal(taskId));
+      } else {
+        showToast('Erro ao salvar', err.message, { type: 'error' });
+      }
     }
   }
 });
 
+/** A saved text stops being a draft, unless more was typed while it was being saved. */
+function forgetDraft(key, saved) {
+  if (ui.drafts[key]?.trim() === saved.trim()) delete ui.drafts[key];
+}
+
+/** Saves one criterion alone, so ticking two at once never conflicts and never touches the other's evidence. */
+async function saveCriterion(taskId, index, { done, evidence, text }) {
+  try {
+    await api.toggleCriterion(taskId, { index, done, evidence, expectedText: text });
+    forgetDraft(draftKey(taskId, 'ac', text), evidence);
+  } catch (err) {
+    showToast('Erro ao atualizar critério', err.message, { type: 'error' });
+  }
+  await fetchState({ silent: true });
+}
+
 // Live search inputs
 document.addEventListener('input', (e) => {
+  const cardText = e.target.getAttribute?.('data-task-text');
+  if (cardText || e.target.hasAttribute?.('data-ac-evidence')) {
+    const taskId = e.target.getAttribute('data-task-id');
+    const ac = cardText ? null : (state.tasks || []).find((t) => t.id === taskId)?.acceptanceCriteria?.[Number(e.target.getAttribute('data-ac-evidence'))];
+    ui.drafts[cardText ? draftKey(taskId, cardText) : draftKey(taskId, 'ac', ac?.text)] = e.target.value;
+    return;
+  }
   if (e.target.id === 'palette-search-input') {
     ui.paletteQuery = e.target.value;
     ui.paletteIndex = 0;
@@ -2768,6 +2988,7 @@ document.addEventListener('submit', async (e) => {
 function executePaletteCommand(cmdId) {
   closePalette();
   if (!cmdId) return;
+  if (cmdId.startsWith('act:new') && !el.modalBackdrop.hidden && !dismissModal()) return;
   if (cmdId.startsWith('nav:')) {
     navigate(cmdId.slice(4));
   } else if (cmdId.startsWith('ws:')) {
@@ -2843,10 +3064,11 @@ document.addEventListener('keydown', (e) => {
     } else if (!el.contextMenu.hidden) {
       closeContextMenu();
     } else if (!el.modalBackdrop.hidden) {
-      closeModal();
+      dismissModal();
     } else if (ui.activeTaskId || ui.githubDrawerOpen || ui.activeAgentName) {
       closeDrawers();
     } else if (ui.quickCreateLane) {
+      if (formIsDirty(el.main.querySelector('[data-quick-create-form]') || el.modalRoot) && !confirmDiscard()) return;
       ui.quickCreateLane = null;
       renderView();
     }
@@ -2857,7 +3079,7 @@ document.addEventListener('keydown', (e) => {
   const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
   // 'N' opens New Task modal outside inputs
-  if (!inInput && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+  if (!inInput && el.modalBackdrop.hidden && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault();
     if (!ui.disconnected) openModal(renderNewTaskModal(state));
     return;
@@ -2945,8 +3167,9 @@ document.addEventListener('keydown', (e) => {
 applyTheme(ui.theme);
 applySidebarState();
 renderConsole();
+const reopenCard = resumeSession();
 sse.connect();
-fetchState();
+fetchState().then(reopenCard);
 // Background preload GitHub Inbox count, Workspaces & Private Calendar badge
 loadWorkspaces({ silent: true });
 loadGithubIssues();

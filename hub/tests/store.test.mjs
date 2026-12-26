@@ -1,12 +1,12 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, utimesSync } from 'node:fs';
+import { mkdirSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createStore, StoreError, validateTaskId } from '../lib/store.mjs';
+import { createStore, StoreError, validateTaskContent, validateTaskId } from '../lib/store.mjs';
 import {
   PLANNING_LANES,
   validateTransition,
@@ -852,6 +852,65 @@ describe('Harness Hub S1 — Store, State Machine & Atomic Locks', () => {
       assert.equal(store.getTask(cancelled.id).meta.archived, true);
       assert.equal(store.getTask(expiredTask.id), null);
       assert.equal(existsSync(join(tmpRoot, expiredTask.filePath)), false);
+    });
+  });
+
+  describe('Scope edit after approval & terminal card validation', () => {
+    it('sends a user-approved READY_TO_COMMIT card back to IN_REVIEW when files scope is edited', () => {
+      const task = store.createTask({
+        title: 'Card aprovado com escopo editado',
+        acceptanceCriteria: ['Retorna 200 com JSON válido'],
+        files: ['hub/lib/original.mjs'],
+        assignee: '@developer',
+        reviewer: '@code-reviewer',
+        tier: 'T2',
+      });
+
+      store.moveTask(task.id, { toStatus: 'IN_PROGRESS', actor: '@developer' });
+      store.toggleAc(task.id, 0, { done: true, evidence: 'test PASS' });
+      store.moveTask(task.id, { toStatus: 'IN_REVIEW', actor: '@developer' });
+      const approved = store.approveTask(task.id);
+      assert.equal(approved.status, 'READY_TO_COMMIT');
+      assert.ok(approved.meta.reviewersApproved.includes('user'));
+
+      const edited = store.updateTask(task.id, { files: ['hub/lib/changed.mjs'] }, { actor: 'user' });
+      assert.equal(edited.status, 'IN_REVIEW');
+      assert.equal(edited.meta.boardLane, 'in_review');
+      assert.equal(edited.meta.reviewersApproved.includes('user'), false);
+      const md = readFileSync(join(tmpRoot, edited.filePath), 'utf8');
+      assert.match(md, /^## Status:\s*IN_REVIEW$/m);
+      assert.throws(
+        () => store.moveTask(task.id, { toStatus: 'COMMITTED', actor: '@committer' }),
+        (err) => err instanceof StoreError && err.code === 'INVALID_TRANSITION',
+      );
+    });
+
+    it('does not require sections or acceptance criteria for CANCELLED and SUPERSEDED cards', () => {
+      const cancelledMd = '# Task: Cancelada sem secoes\n\n## Status: CANCELLED\n';
+      const supersededMd = '# Task: Substituida sem secoes\n\n## Status: SUPERSEDED: task-nova\n';
+
+      const cCheck = validateTaskContent(cancelledMd, 'task-cancelada.md');
+      assert.equal(cCheck.valid, true);
+      assert.deepEqual(cCheck.errors, []);
+
+      const sCheck = validateTaskContent(supersededMd, 'task-substituida.md');
+      assert.equal(sCheck.valid, true);
+      assert.deepEqual(sCheck.errors, []);
+
+      const tasksDir = join(tmpRoot, '.specs', 'tasks');
+      mkdirSync(tasksDir, { recursive: true });
+      writeFileSync(join(tasksDir, 'task-cancelada.md'), cancelledMd, 'utf8');
+      writeFileSync(join(tasksDir, 'task-substituida.md'), supersededMd, 'utf8');
+
+      const cTask = store.getTask('task-cancelada');
+      assert.equal(cTask.status, 'CANCELLED');
+      assert.equal(cTask.valid, true);
+      assert.deepEqual(cTask.validationErrors, []);
+
+      const sTask = store.getTask('task-substituida');
+      assert.equal(sTask.status, 'SUPERSEDED');
+      assert.equal(sTask.valid, true);
+      assert.deepEqual(sTask.validationErrors, []);
     });
   });
 });

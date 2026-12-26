@@ -111,6 +111,20 @@ function summarizePaths(paths) {
   return [...dirs].slice(0, 20);
 }
 
+/** What the hub writes in the draft of a branch. A draft that still says exactly this was not touched by anybody. */
+const cleanWhere = (where) => String(where ?? '').replace(/[\r\n\0]+/g, ' ').trim();
+const draftText = (where) => {
+  const safe = cleanWhere(where);
+  return {
+    title: `Trabalho sem card em ${safe}`,
+    problem: `O Hub viu arquivos alterados em ${safe} que nenhum card aberto declara em Files.`,
+    proof: `git status em ${safe}`,
+    acceptanceCriteria: ['Este trabalho está ligado a um card existente, ou este card descreve o que ele entrega'],
+    approach: 'Ligar os arquivos ao card certo (campo Files) e arquivar este rascunho, ou completar este card.',
+  };
+};
+const placeOf = (wt) => cleanWhere(wt.branch || basename(wt.path));
+
 function isAlive(pid) {
   try {
     process.kill(pid, 0);
@@ -171,8 +185,17 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
       since: now(), // first scan: commits older than this are part of the baseline
       commits: [], // hashes and patch ids already counted, in any worktree
       undoneCommits: [], // hashes and patch ids whose effect somebody undid: never counted again
+      closedDrafts: [], // drafts this hub archived; one that is open again was brought back by the user
       ...(state && typeof state === 'object' ? state : {}),
     };
+    if (!Array.isArray(state.closedDrafts)) state.closedDrafts = [];
+    // Earlier versions kept one draft for each worktree, under its path.
+    const rawDrafts = state.drafts && typeof state.drafts === 'object' && !Array.isArray(state.drafts) ? state.drafts : {};
+    state.drafts = Object.fromEntries(
+      Object.entries(rawDrafts)
+        .filter(([, d]) => d && typeof d === 'object' && !Array.isArray(d))
+        .map(([key, d]) => (d.taskId ? [d.taskId, { worktree: key, paths: d.paths, files: d.files }] : [key, d])),
+    );
   }
 
   function trim() {
@@ -375,34 +398,102 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     state.gates[wt.path] = latest;
   }
 
+  /** Is this the draft of `where`, with nothing written by anybody else? One somebody edited is theirs now. */
+  function isUntouchedDraft(t, where) {
+    const text = draftText(where);
+    const known = state.drafts[t.id];
+    const [ac, ...more] = t.acceptanceCriteria;
+    return isDraft(t) && t.status === 'PLANNING' && !t.lock && t.title === text.title && t.problem === text.problem
+      && t.proof === text.proof && t.approach === text.approach
+      && !t.meta?.assignee && !t.meta?.schedule && !(t.meta?.dependsOn?.length)
+      && (t.meta?.labels || []).length === 1
+      && ac?.text === text.acceptanceCriteria[0] && !ac.done && !ac.evidence && !more.length
+      && (!known || JSON.stringify(t.files) === JSON.stringify(known.files));
+  }
+
   function upsertDraft(paths, wt) {
     const fresh = [...new Set(paths)].filter((p) => !state.ignoredPaths.includes(`${wt.path}|${p}`));
     if (!fresh.length) return;
-    const existing = state.drafts[wt.path] && store.getTask(state.drafts[wt.path].taskId);
-    // A draft somebody edited is theirs now: new work goes to a new one.
-    const untouched = existing && !existing.meta?.archived && existing.status === 'PLANNING' && isDraft(existing)
-      && JSON.stringify(existing.files) === JSON.stringify(state.drafts[wt.path].files);
-    const known = untouched ? state.drafts[wt.path] : null;
-    const all = [...new Set([...(known?.paths || []), ...fresh])].slice(0, 500);
+    const where = placeOf(wt);
+    // Found by what it says, not by the tracking state, which may have been deleted: one draft for each branch.
+    const drafts = store.listTasks().filter((t) => isUntouchedDraft(t, where));
+    const open = drafts.find((t) => !t.meta.archived && !state.closedDrafts.includes(t.id));
+    const closed = open ? null : drafts.find((t) => t.meta.archived && state.closedDrafts.includes(t.id));
+    const before = open ? state.drafts[open.id]?.paths || open.files : [];
+    const all = [...new Set([...before, ...fresh])].slice(0, 500);
     const files = summarizePaths(all);
     const evidence = { files: fresh.slice(0, MAX_FILES_PER_EVENT), total: fresh.length, worktree: wt.path, branch: wt.branch };
-    if (known) {
-      const card = store.updateTask(known.taskId, { files }, { actor: 'hub' });
-      state.drafts[wt.path] = { taskId: known.taskId, paths: all, files: card.files };
-      record({ taskId: known.taskId, source: 'files', type: 'files_changed', verified: true, summary: describeFiles(fresh.length, wt.branch), evidence });
-      return;
+    let card;
+    if (closed) {
+      store.unarchiveTask(closed.id, { actor: 'hub' });
+      state.closedDrafts = state.closedDrafts.filter((id) => id !== closed.id);
     }
-    const where = wt.branch || basename(wt.path);
-    const card = store.createTask({
-      title: `Trabalho sem card em ${where}`, actor: 'hub', source: 'Observado pelo Hub no git', labels: [DRAFT_LABEL],
-      problem: `O Hub viu arquivos alterados em ${where} que nenhum card aberto declara em Files.`,
-      acceptanceCriteria: ['Este trabalho está ligado a um card existente, ou este card descreve o que ele entrega'],
-      outOfScope: ['Decidir sozinho o objetivo do trabalho observado'],
-      approach: 'Ligar os arquivos ao card certo (campo Files) e arquivar este rascunho, ou completar este card.',
-      proof: `git status em ${where}`, testScope: 'Nenhum: é um rascunho criado por observação.', files,
-    });
-    state.drafts[wt.path] = { taskId: card.id, paths: all, files: card.files };
-    record({ taskId: card.id, source: 'files', type: 'draft_created', verified: true, summary: `Rascunho criado: ${describeFiles(fresh.length, wt.branch)} sem card`, evidence });
+    if (open || closed) card = store.updateTask((open || closed).id, { files }, { actor: 'hub' });
+    else {
+      card = store.createTask({
+        ...draftText(where), actor: 'hub', source: 'Observado pelo Hub no git', labels: [DRAFT_LABEL],
+        outOfScope: ['Decidir sozinho o objetivo do trabalho observado'],
+        testScope: 'Nenhum: é um rascunho criado por observação.', files,
+      });
+    }
+    state.drafts[card.id] = { worktree: wt.path, paths: all, files: card.files };
+    if (open) record({ taskId: card.id, source: 'files', type: 'files_changed', verified: true, summary: describeFiles(fresh.length, wt.branch), evidence });
+    else record({ taskId: card.id, source: 'files', type: 'draft_created', verified: true, summary: `Rascunho ${closed ? 'reaberto' : 'criado'}: ${describeFiles(fresh.length, wt.branch)} sem card`, evidence });
+  }
+
+  /** Name of the branch where work ends, and the names of all branches; null when git does not say. */
+  async function readBranches(worktrees) {
+    const out = await runGit(root, ['for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads']).catch(() => null);
+    if (out === null) return null;
+    const names = out.split(/\r?\n/).filter(Boolean);
+    return { names, main: ['main', 'master'].find((b) => names.includes(b)) || worktrees[0]?.branch };
+  }
+
+  /** Did the work of this draft reach the main branch, by a merge or with the same contents (squash)? */
+  async function landed(branch, main, paths) {
+    const refs = [`refs/heads/${branch}`, `refs/heads/${main}`];
+    const ok = (args) => runGit(root, args).then(() => true, () => false);
+    if (await ok(['merge-base', '--is-ancestor', ...refs])) return true;
+    return paths.length > 0 && paths.length <= 100 && ok(['--literal-pathspecs', 'diff', '--quiet', ...refs, '--', ...paths]);
+  }
+
+  /** Archives the drafts whose work is over: nothing left to commit, and the branch merged or gone. */
+  async function closeDrafts(worktrees, branches) {
+    if (!branches) return;
+    const prefix = draftText('').title;
+    for (const t of store.listTasks()) {
+      const where = t.title.slice(prefix.length);
+      if (t.meta.archived || !t.title.startsWith(prefix) || state.closedDrafts.includes(t.id) || !isUntouchedDraft(t, where)) continue;
+      const saved = state.drafts[t.id];
+      const wt = worktrees.find((w) => placeOf(w) === where);
+      const savedWt = saved?.worktree ? worktrees.find((w) => samePath(w.path, saved.worktree)) : null;
+      const wts = [wt, savedWt].filter((w, i, arr) => w && arr.findIndex((x) => x && samePath(x.path, w.path)) === i);
+      const pending = wts.flatMap((w) => Object.keys(state.worktrees[w.path]?.files || {}));
+      if (pending.some((p) => scopeMatch(t.files, p) >= 0)) continue;
+      const draftPaths = saved?.paths || [];
+      if (
+        savedWt?.branch &&
+        savedWt.branch !== where &&
+        savedWt.branch !== branches.main &&
+        branches.main &&
+        branches.names.includes(savedWt.branch) &&
+        !(await landed(savedWt.branch, branches.main, draftPaths))
+      ) {
+        continue;
+      }
+      let why = null;
+      if (!branches.names.includes(where)) why = wt ? null : `${where} não existe mais`;
+      else if (where === branches.main) {
+        // Here the work is delivered as soon as it is committed; the draft stays a day, so the user can still see it.
+        const last = Math.max(Date.parse(t.meta.createdAt) || 0, ...[...events.values()].filter((e) => e.taskId === t.id).map((e) => Date.parse(e.ts) || 0));
+        if (now() - last >= staleAfterMs) why = `nada mais a comitar em ${where}`;
+      } else if (branches.main && await landed(where, branches.main, state.drafts[t.id]?.paths || [])) why = `${where} já está em ${branches.main}`;
+      if (!why) continue;
+      store.archiveTask(t.id, { actor: 'hub' });
+      state.closedDrafts = [...state.closedDrafts, t.id].slice(-500);
+      delete state.drafts[t.id];
+      record({ taskId: t.id, source: 'git', type: 'draft_closed', verified: true, summary: `Rascunho arquivado: ${why}` });
+    }
   }
 
   async function scanWorktree(wt) {
@@ -427,6 +518,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
       const changed = Object.keys(files).filter((p) => before.files[p] !== files[p]);
       for (const p of [...changed, ...commits.flatMap((c) => c.files)]) state.seen[`${wt.path}|${p}`] = now();
       if (commits.length) recordCommits(commits, wt, unowned);
+
       if (changed.length) recordFiles(changed, wt, unowned);
       if (unowned.length) upsertDraft(unowned, wt);
     }
@@ -480,13 +572,17 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     ingestSpool();
     const claims = state.claims; // one that arrives during this scan waits for the next: its files may be read already
     state.claims = [];
+    const branches = worktrees.length ? await readBranches(worktrees) : null;
+    let allRead = true;
     for (const wt of worktrees) {
       try {
         await scanWorktree(wt);
       } catch (err) {
+        allRead = false;
         reason = `Worktree não lido: ${basename(wt.path)} (${err?.code || 'git'})`;
       }
     }
+    if (allRead && !store.boardProblem()) await closeDrafts(worktrees, branches);
     if (store.boardProblem()) state.claims = [...claims, ...state.claims];
     else for (const claim of claims) settleClaim(claim, worktrees);
     state.seen = Object.fromEntries(Object.entries(state.seen).filter(([, at]) => now() - at < SEEN_TTL_MS).slice(-MAX_SEEN));
@@ -653,10 +749,10 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     if (event.undoneAt) throw new StoreError('ALREADY_UNDONE', 'Este evento já foi desfeito.', 409);
     if (event.type === 'draft_created') {
       store.archiveTask(event.taskId, { actor });
-      const draft = Object.entries(state.drafts).find(([, d]) => d.taskId === event.taskId);
+      const draft = state.drafts[event.taskId];
       if (draft) {
-        state.ignoredPaths = [...state.ignoredPaths, ...draft[1].paths.map((p) => `${draft[0]}|${p}`)].slice(-2000);
-        delete state.drafts[draft[0]];
+        state.ignoredPaths = [...state.ignoredPaths, ...draft.paths.map((p) => `${draft.worktree}|${p}`)].slice(-2000);
+        delete state.drafts[event.taskId];
       }
     } else if (event.change || event.patch) {
       const task = store.getTask(event.taskId);

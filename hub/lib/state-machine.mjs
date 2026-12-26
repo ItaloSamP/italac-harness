@@ -59,6 +59,11 @@ export const LANE_TO_STATUS = Object.freeze({
 });
 
 // Allowed direct status transitions (excluding BLOCKED/CANCELLED/SUPERSEDED handled explicitly)
+export const FILES_PENDING_MESSAGE = 'Faltam os arquivos deste card. Preencha "Arquivos em escopo" no card antes de iniciar';
+
+/** Option of a move made by store.approveTask(). A symbol, so no request body can carry it. */
+export const USER_APPROVAL = Symbol('user approval');
+
 const ALLOWED_MATRIX = Object.freeze({
   PLANNING: new Set(['IN_PROGRESS']),
   IN_PROGRESS: new Set(['PLANNING', 'IN_REVIEW']),
@@ -600,7 +605,7 @@ export function validateTransition(task, options = {}, context = {}) {
         ok: false,
         code: 'FILES_PENDING',
         statusCode: 422,
-        message: 'Faltam os arquivos deste card. Detalhe com /blueprint antes de iniciar',
+        message: FILES_PENDING_MESSAGE,
       };
     }
     const overlaps = findFileOverlaps(task, allTasks);
@@ -669,7 +674,7 @@ export function validateTransition(task, options = {}, context = {}) {
     }
 
     const requiredReviewers = getRequiredReviewers(meta);
-    const missingReviewers = requiredReviewers.filter((r) => !approved.includes(r));
+    const missingReviewers = options[USER_APPROVAL] ? [] : requiredReviewers.filter((r) => !approved.includes(r));
     if (missingReviewers.length > 0) {
       return {
         ok: false,

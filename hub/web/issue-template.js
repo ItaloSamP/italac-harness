@@ -19,6 +19,7 @@ export const RISKS = [
 ];
 
 const S = (id, label, hubField, required, kind, placeholder, guidance) => ({ id, label, hubField, required, kind, placeholder, guidance });
+const FILES = S('files', 'Arquivos em escopo', 'files', true, 'list', 'Um por linha: src/pagina.js ou src/api/**', 'Sem arquivos o card não pode começar.');
 
 export const ISSUE_TYPES = {
   feature: {
@@ -28,6 +29,7 @@ export const ISSUE_TYPES = {
       S('problem', 'Problema', 'problem', true, 'text', 'Quem tem o problema, o que acontece hoje, por que importa, qual o impacto e a evidência. 2–5 frases, sem solução.', 'Quem, o quê, por quê, impacto e evidência.'),
       S('acceptance', 'Critérios de aceite', 'acceptance', true, 'checklist', 'Dado …, quando …, então …', 'Um comportamento observável por linha (Dado/Quando/Então).'),
       S('out_of_scope', 'Fora de escopo', 'outOfScope', true, 'list', 'O que alguém poderia assumir que entra e NÃO entra (mín. 1 item concreto)', 'Mínimo 1 item concreto.'),
+      FILES,
       S('approach', 'Abordagem', 'approach', false, 'text', 'Decisão + alternativa descartada + motivo. Vazio = o agente propõe.', 'Decisão, motivo e alternativa descartada.'),
       S('proof', 'Prova (oráculo externo)', 'proof', true, 'text', 'Comando exato e o que significa passar. Ex.: node --test hub/tests/*.test.mjs → 0 fail', 'O que prova o resultado além de nós.'),
       S('risks', 'Riscos e superfícies sensíveis', 'new:risks', true, 'risk', 'Marque as superfícies tocadas e a mitigação, ou "nenhuma".', 'Obrigatório responder; "nenhuma" exige justificativa.'),
@@ -45,6 +47,7 @@ export const ISSUE_TYPES = {
       S('evidence', 'Evidência', 'new:evidence', true, 'code', 'Log, stack trace ou saída do comando (sem segredos/PII).', 'Cole o texto, não "ver conversa".'),
       S('suspected_area', 'Área suspeita', 'new:suspected_area', false, 'text', 'Arquivo/função/commit e por quê.', 'Hipótese, não afirmação.'),
       S('acceptance', 'Critérios de aceite', 'acceptance', true, 'checklist', 'Dado …, quando …, então … (reprodução resolvida, regressão coberta)', 'Inclua reprodução resolvida e teste de regressão.'),
+      FILES,
       S('out_of_scope', 'Fora de escopo', 'outOfScope', false, 'list', 'Refatorações e bugs vizinhos que NÃO entram.', 'Evita fix que cresce.'),
       S('proof', 'Prova (oráculo externo)', 'proof', true, 'text', 'Teste de regressão (arquivo/nome) e comando.', 'O teste que falha antes e passa depois.'),
       S('risks', 'Riscos e superfícies sensíveis', 'new:risks', false, 'risk', 'Marque se a área suspeita toca superfície sensível.', 'Obrigatório se tocar a lista de riscos.'),
@@ -59,6 +62,7 @@ export const ISSUE_TYPES = {
       S('timebox', 'Timebox', 'new:timebox', true, 'text', 'Ex.: 2 h ou 1 sessão', 'Limite duro.'),
       S('method', 'Método e fontes', 'approach', false, 'text', 'Onde olhar primeiro e o que experimentar.', 'Fontes primárias.'),
       S('acceptance', 'Saída esperada (critérios de aceite)', 'acceptance', true, 'checklist', 'Existe .specs/docs/research-slug.md com a resposta e a recomendação', 'Termina em decisão documentada, não em código.'),
+      FILES,
       S('out_of_scope', 'Fora de escopo', 'outOfScope', true, 'list', 'Código de produção; implementar a opção escolhida.', 'Evita spike virar feature.'),
       S('proof', 'Prova (oráculo externo)', 'proof', false, 'text', 'Experimento reprodutível, benchmark ou doc oficial.', 'O que sustenta a conclusão.'),
     ],
@@ -70,6 +74,7 @@ export const ISSUE_TYPES = {
       S('problem', 'Problema', 'problem', true, 'text', 'Lacuna ou erro na doc, quem tropeça e onde (arquivo/trecho).', 'Aponte arquivo e trecho.'),
       S('audience', 'Leitor e objetivo', 'new:audience', true, 'text', 'Quem lê e o que deve conseguir fazer depois.', 'Use um verbo de ação.'),
       S('acceptance', 'Critérios de aceite', 'acceptance', true, 'checklist', 'Um leitor novo executa os passos e chega a …', 'Verificáveis: passos executáveis, comandos que rodam.'),
+      FILES,
       S('sources', 'Fontes de verdade', 'approach', true, 'list', 'Código, rule ou saída de comando de onde o texto deriva.', 'Doc não inventa fato.'),
       S('out_of_scope', 'Fora de escopo', 'outOfScope', true, 'list', 'Outras docs e mudanças de código que NÃO entram.', 'Mínimo 1 item.'),
       S('proof', 'Prova (oráculo externo)', 'proof', true, 'text', 'node scripts/validate-harness.mjs verde; revisão de outro leitor.', 'Um oráculo que não é o autor.'),
@@ -172,13 +177,14 @@ export function computeDoR(model, taskIds = []) {
   const items = [
     { id: 'problem', label: 'Problema com ator, impacto e evidência', ok: primary.length >= 20 },
     { id: 'ac', label: 'Critérios observáveis (Dado/Quando/Então)', ok: acs.length > 0 && acs.every((a) => /(dado|quando)/i.test(a) && /(então|entao)/i.test(a)) },
+    { id: 'files', label: 'Arquivos em escopo, um por linha', ok: lines(text('files')).length > 0 },
     { id: 'oos', label: 'Fora de escopo com ≥ 1 item concreto', ok: !has('out_of_scope') || lines(text('out_of_scope')).length > 0 || (secs.find((s) => s.id === 'out_of_scope')?.required === false) },
     { id: 'proof', label: 'Prova com comando exato', ok: !has('proof') || text('proof').length >= 8 || (secs.find((s) => s.id === 'proof')?.required === false) },
     { id: 'risks', label: 'Riscos marcados ou “nenhuma” justificada', ok: !has('risks') || (risks?.ids?.length > 0 && Boolean(risks.note)) || (riskOptional && !(risks?.ids?.length > 0)) },
     { id: 'deps', label: 'Dependências resolvidas', ok: model.meta.dependsOn.every((id) => taskIds.includes(id)) },
   ];
   // Missing required fields specific to the type (repro, runtime, timebox…) count against the first item set.
-  const missingRequired = secs.filter((s) => s.required && !['risk', 'checklist'].includes(s.kind) && !['problem', 'question', 'out_of_scope', 'proof'].includes(s.id) && !text(s.id));
+  const missingRequired = secs.filter((s) => s.required && !['risk', 'checklist'].includes(s.kind) && !['problem', 'question', 'files', 'out_of_scope', 'proof'].includes(s.id) && !text(s.id));
   return { items, done: items.filter((i) => i.ok).length, total: items.length, missingRequired: missingRequired.map((s) => s.label) };
 }
 
@@ -193,7 +199,7 @@ export function toCreatePayload(model) {
   let problem = '';
   let approach = '';
   for (const sec of secs) {
-    if (['acceptance', 'out_of_scope', 'proof'].includes(sec.id)) continue;
+    if (['acceptance', 'files', 'out_of_scope', 'proof'].includes(sec.id)) continue;
     const body = sec.kind === 'risk' ? riskText(v[sec.id]) : fieldBody(sec);
     if (!body) continue;
     if (sec.hubField === 'problem') problem = problem ? problem + sub(sec.label, body) : body;
@@ -215,11 +221,13 @@ export function toCreatePayload(model) {
     labels: model.meta.labels,
     assignee: model.meta.assignee || null,
     aiEngine: model.meta.aiEngine,
-    problem: problem.replace(/^\n+/, '') || `Resolver: ${model.title}`,
+    // What was left empty goes empty: the server marks it as missing instead of making something up.
+    problem: problem.replace(/^\n+/, '') || undefined,
     acceptanceCriteria: (v.acceptance || []).map(stripBullet).filter(Boolean),
     outOfScope: lines(str('out_of_scope')).map(stripBullet),
+    files: lines(str('files')).map(stripBullet),
     approach: sourceApproach || undefined,
-    proof: str('proof') || 'node scripts/validate-harness.mjs',
+    proof: str('proof') || undefined,
     dependsOn: model.meta.dependsOn,
   };
 }
