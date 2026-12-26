@@ -1,6 +1,6 @@
 # Task: hub manter o projeto escolhido ao atualizar e reiniciar
 
-## Status: COMMITTED
+## Status: SHIPPED
 <!-- PLANNING → IN_PROGRESS → IN_REVIEW → READY_TO_COMMIT → COMMITTED → SHIPPED | BLOCKED(<previous>): <reason> | CANCELLED | SUPERSEDED: <task file> -->
 
 ## Source
@@ -57,3 +57,4 @@ none
 - 2026-12-25 — @developer — IN_PROGRESS → IN_REVIEW
 - 2026-12-25 — @code-reviewer — IN_REVIEW → READY_TO_COMMIT
 - 2026-12-26 — @committer — READY_TO_COMMIT → COMMITTED: gate PASS (harness, selftest, hub 304/304)
+- 2026-12-26 — @committer — COMMITTED → SHIPPED: merged into master @d5b6112, pushed to origin
