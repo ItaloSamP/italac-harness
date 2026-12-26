@@ -274,6 +274,7 @@ export function createServer(options = {}) {
       : dirname(resolve(__dirname, '..')),
     // The harness repo itself (parent of hub/) must stay reachable when the Hub was started on another project.
     pinnedRoots: options.pinnedRoots ?? [resolve(__dirname, '..')],
+    ...(options.workspaceStateFile ? { stateFile: options.workspaceStateFile } : {}),
     sse,
     mockStepDelayMs: options.mockStepDelayMs ?? 200,
     ...(typeof options.isEngineApproved === 'function' ? { isEngineApproved: options.isEngineApproved } : {}),
@@ -1943,6 +1944,8 @@ export function createServer(options = {}) {
         boundPort = typeof addr === 'object' && addr ? addr.port : requestedPort;
 
         attachWatcher(workspaceManager.getActiveContext().store);
+        // Projects reopened from the last run are tracked again, not only the selected one.
+        for (const ctx of workspaceManager.openContexts()) getTracker(ctx);
 
         resolveStart({
           port: boundPort,

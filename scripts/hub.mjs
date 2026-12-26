@@ -17,7 +17,8 @@
 
 import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { dirname, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import '../hub/lib/no-cwd-exec.mjs';
 import { getAdaptersStatus, PLATFORMS, syncAdapters } from '../hub/lib/adapters.mjs';
@@ -298,7 +299,8 @@ async function cmdServeWatch(flags, port) {
 async function cmdServe(flags) {
   const port = flags.port !== undefined ? flags.port : Number(process.env.PORT || DEFAULT_PORT);
   if (flags.watch) return cmdServeWatch(flags, port);
-  const hub = createServer({ rootDir: flags.root, port, agentToken: loadAgentToken() });
+  const workspaceStateFile = join(homedir(), '.harness-hub', 'workspaces.json');
+  const hub = createServer({ rootDir: flags.root, port, agentToken: loadAgentToken(), workspaceStateFile });
   const info = await hub.start();
 
   console.log('Harness Hub Server');

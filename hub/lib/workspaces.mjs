@@ -293,6 +293,7 @@ function detectHasHarness(dirPath) {
  *   onRunUpdate?: (run: object, ctx: object) => void,
  *   mockStepDelayMs?: number,
  *   isEngineApproved?: (engine: string, ctx?: object) => boolean,
+ *   stateFile?: string,
  * }} options
  */
 export function createWorkspaceManager(options = {}) {
@@ -502,10 +503,20 @@ export function createWorkspaceManager(options = {}) {
     const wanted = normalizeForCompare(resolve(dirPath));
     const { workspaces } = discoverWorkspaces();
     const ws = workspaces.find((w) => normalizeForCompare(w.path) === wanted);
-    return ws ? getOrCreateContext(ws) : null;
+    if (!ws) return null;
+    const opened = !contexts.has(ws.id);
+    const context = getOrCreateContext(ws);
+    if (opened) remember(ws.id);
+    return context;
   }
 
   function selectWorkspace(id) {
+    const selected = switchTo(id);
+    remember();
+    return selected;
+  }
+
+  function switchTo(id) {
     const safeId = validateWorkspaceId(id);
 
     // Explicit symlink escape check on direct candidate before falling back to 404
@@ -996,6 +1007,60 @@ export function createWorkspaceManager(options = {}) {
       }
     }
   }
+
+  // Which projects were open and which one was selected, so a restart does not fall back to the first.
+  // One entry per first project: several Hubs may share the file.
+  const REMEMBERED = 5;
+  const recent = [];
+  let restoring = false;
+
+  function readMemory() {
+    try {
+      const data = JSON.parse(readFileSync(options.stateFile, 'utf8'));
+      return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function remember(usedId = activeId) {
+    const used = contexts.get(usedId)?.path;
+    if (used) {
+      if (recent.includes(used)) recent.splice(recent.indexOf(used), 1);
+      recent.push(used);
+    }
+    if (!options.stateFile || restoring) return;
+    const active = contexts.get(activeId)?.path ?? resolvedPrimary;
+    const open = recent.filter((path) => normalizeForCompare(path) !== primaryNorm).slice(-REMEMBERED);
+    try {
+      writeFileAtomic(options.stateFile, JSON.stringify({ ...readMemory(), [primaryNorm]: { active, open } }));
+    } catch {
+      // remembering is a convenience: it never blocks switching projects
+    }
+  }
+
+  function restore() {
+    const data = readMemory()[primaryNorm];
+    if (!data || typeof data !== 'object') return;
+    const reopen = (path) => {
+      try {
+        openPath(path); // same containment checks as opening it by hand
+      } catch {
+        // moved, deleted or no longer allowed
+      }
+    };
+    restoring = true;
+    try {
+      getActiveContext(); // the first project needs no checks: it is how the Hub was started
+      for (const path of (Array.isArray(data.open) ? data.open : []).slice(-REMEMBERED)) reopen(path);
+      activeId = primaryId;
+      reopen(data.active);
+    } finally {
+      restoring = false;
+    }
+  }
+
+  if (options.stateFile) restore();
 
   return {
     get activeId() {
