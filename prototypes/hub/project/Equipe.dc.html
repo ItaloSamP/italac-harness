@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Equipe · Trama</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+/* lista em vez de mostruário: nome, papel e o que faz agora leem numa passada */
+.mst{border-top:1px solid var(--linha2);margin-bottom:40px}
+.am0{display:grid;grid-template-columns:24px 190px minmax(0,1fr) minmax(0,.9fr) 150px;gap:6px 16px;align-items:center;width:100%;min-height:44px;border:0;border-bottom:1px solid var(--linha);background:none;text-align:left;padding:7px 8px;color:inherit;font-size:15px;line-height:1.3}.am0:hover{background:var(--pano)}
+.am0 .mk{width:20px;height:20px}.am0.off .mk::after{background:var(--algodao3)}.am0 b{font-size:16px;overflow-wrap:anywhere}.am0 .md{color:var(--algodao3);font-size:14px}.am0 .vc{color:var(--urucum)}
+.inc li{display:grid;grid-template-columns:52px minmax(0,1fr) 90px auto;gap:16px;align-items:center;padding:10px 0;border-bottom:1px solid var(--linha);line-height:1.35}
+.ag1 li{padding:4px 0;line-height:1.4}.ag1.sq li{padding-left:16px;position:relative}.ag1.sq li::before{content:"";position:absolute;left:0;top:11px;width:6px;height:6px;background:var(--fio)}
+.fer{display:flex;gap:4px;flex-wrap:wrap}.fer li{border:1px solid var(--linha2);padding:2px 8px;font:13px var(--mono)}
+@media (max-width:1000px){.am0{grid-template-columns:24px minmax(0,1fr) auto}.am0>:nth-child(3){grid-column:2/-1}.am0>:nth-child(4){grid-column:2/-1}.am0>:nth-child(5){grid-column:3;grid-row:1}}
+@media (max-width:760px){.inc li{grid-template-columns:50px minmax(0,1fr)}.inc li>:nth-child(n+3){grid-column:2;justify-self:start}}
+</style>
+</helmet>
+<dc-import name="Base" hint-size="0px,0px"></dc-import>
+<sc-if value="{{pronto}}" hint-placeholder-val="{{true}}">
+<div class="tl"><dc-import name="Topo" ativo="Equipe" hint-size="100%,67px"></dc-import>
+<main>
+  <div class="cb2"><h1>Equipe</h1><p>{{resumo}}</p><div class="dir"><sc-for list="{{fs}}" as="f" hint-placeholder-count="3"><button class="ch" aria-pressed="{{f.on}}" onClick="{{f.ir}}">{{f.r}}</button></sc-for></div></div>
+  <div class="mst"><sc-for list="{{ags}}" as="a" hint-placeholder-count="16"><button class="{{a.k}}" onClick="{{a.abre}}"><span class="{{a.mk}}" aria-hidden="true"></span><b>@{{a.ag}}</b><span>{{a.papel}}</span><span class="{{a.ek}}">{{a.est}}</span><span class="md">{{a.md}}</span></button></sc-for></div>
+  <section id="falhas"><div style="display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px"><h2>Falhas de processo</h2><span class="medio">Quando a equipe erra no jeito de trabalhar, a regra é corrigida.</span></div>
+  <ul class="inc"><sc-for list="{{inc}}" as="i" hint-placeholder-count="3"><li><span class="fraco">{{i.d}}</span><span>{{i.t}}<br><span class="p fraco mono">{{i.ch}}</span></span><span class="{{i.k}}">{{i.s}}</span><sc-if value="{{i.ab}}" hint-placeholder-val="{{false}}"><button class="b" onClick="{{i.ir}}">Pedir correção</button></sc-if></li></sc-for></ul></section>
+</main>
+<sc-if value="{{g}}" hint-placeholder-val="{{false}}"><div><div class="gfd" onClick="{{fecha}}"></div><aside class="{{d.gk}}" role="dialog" aria-modal="true" aria-labelledby="eqt"><header><span class="medio">{{d.est}}</span><button class="ic" id="eqx" style="margin-left:auto" onClick="{{fecha}}" aria-label="Fechar"><svg width="18" height="18" stroke="currentColor" stroke-width="2"><path d="M4 4l10 10M14 4L4 14"/></svg></button></header>
+<div><div style="display:flex;gap:14px;align-items:center;margin-bottom:8px"><span class="{{d.mk}}"></span><h2 id="eqt" style="font-size:36px">@{{d.ag}}</h2></div><p style="font-size:17px;margin-bottom:16px">{{d.frase}}</p>
+<details class="ex" open="{{sim}}"><summary><b>Trabalhos</b><span>{{d.nt}}</span></summary><div><ul class="ag1"><sc-for list="{{d.tr}}" as="x" hint-placeholder-count="2"><li><a href="{{x.href}}">{{x.t}}</a> <span class="p medio">{{x.s}}</span></li></sc-for></ul></div></details>
+<details class="ex"><summary><b>Execuções</b><span>{{d.nx}}</span></summary><div><ul class="ag1"><sc-for list="{{d.xs}}" as="x" hint-placeholder-count="2"><li><span>{{x.r}}</span> <button class="lk" onClick="{{x.ver}}">Registro</button></li></sc-for></ul></div></details>
+<details class="ex"><summary><b>Quando chamar</b><span>{{d.usoC}}</span></summary><div><p>{{d.uso}}</p></div></details>
+<details class="ex"><summary><b>Ferramentas</b><span>{{d.pode}}</span></summary><div><ul class="fer"><sc-for list="{{d.fer}}" as="x" hint-placeholder-count="5"><li>{{x}}</li></sc-for></ul><p class="p medio" style="margin-top:8px">{{d.podeT}}</p></div></details>
+<details class="ex"><summary><b>Regras duras</b><span>O que nunca faz</span></summary><div><ul class="ag1 sq"><sc-for list="{{d.regras}}" as="x" hint-placeholder-count="3"><li>{{x}}</li></sc-for></ul></div></details>
+<details class="ex"><summary><b>Método</b><span>Como trabalha</span></summary><div><ol class="ag1" style="list-style:decimal;padding-left:20px"><sc-for list="{{d.metodo}}" as="x" hint-placeholder-count="4"><li>{{x}}</li></sc-for></ol></div></details>
+<details class="ex"><summary><b>Arquivo</b><span>Modelo {{d.modelo}}</span></summary><div><p class="mono">.claude/agents/{{d.ag}}.md</p><p class="p medio">Os textos acima são um resumo de demonstração. No Hub, regras e método vêm inteiros deste arquivo.</p></div></details></div>
+<footer><button class="b b1" onClick="{{d.pede}}">Pedir algo</button><button class="b" onClick="{{d.copia}}">Copiar comando do terminal</button></footer></aside></div></sc-if>
+</div>
+</sc-if>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+// ferramentas e modelo iguais aos arquivos dos agentes; o resto é resumo
+const B='Read Grep Glob Bash',W=B+' Edit Write Skill',P=B+' Edit Write WebSearch WebFetch Skill';
+const F={developer:[W,'da conversa','Fatia de código com critérios escritos, em paralelo ou fora da conversa principal.',['Só mexe no escopo do cartão','Não grava no Git','Não enfraquece um teste para passar'],['Ler o cartão e os arquivos','Decidir o que precisa de teste','Construir','Rodar as checagens do que mudou']],
+designer:[P,'da conversa','Qualquer coisa que alguém vai olhar: tela, fluxo, sistema de desenho.',['Sistema antes das telas','Todo estado existe: vazio, carregando, erro','Confere no navegador, não no código'],['Entender a tarefa da tela','Escolher o motor de desenho','Construir com conteúdo real','Passar o portão de interface']],
+'data-scientist':[P,'da conversa','Análise, estatística, modelos, SQL e medidas de BI.',['Compara sempre com uma linha de base','Não traz linha real de cliente para a conversa','Separa o que viu do que supôs'],['Perguntar o que será decidido','Olhar os dados','Medir a base','Reportar com a incerteza']],
+'tech-lead':[B+' Write WebSearch WebFetch Skill','da conversa','Decisão de arquitetura, contrato, modelo de dados, divisão em fatias.',['Não implementa','Registra a decisão e o que foi recusado'],['Ler o que existe','Comparar opções','Escolher e registrar']],
+'product-manager':['Read Grep Glob Write WebSearch WebFetch Skill','da conversa','Pedido vago: o que construir, para quem e como saber que ficou pronto.',['Não decide arquitetura','Critério tem de ser testável'],['Entender o problema','Escrever critérios','Apontar o que fica de fora']],
+'qa-engineer':[W,'sonnet','Provar o comportamento pela interface real e escrever testes.',['Não corrige o que está testando sem avisar','Evidência guardada, não palavra'],['Ler os critérios','Exercitar pela tela ou API','Guardar a prova']],
+'code-reviewer':[B+' Write Skill','da conversa','Depois de construir e antes de gravar.',['Não edita o código que revisa','Todo achado tem arquivo e linha'],['Ler o diff','Procurar erro e critério sem prova','Devolver por gravidade']],
+researcher:[B+' WebSearch WebFetch Write','sonnet','Quando a resposta está fora do repositório.',['Cita a fonte primária','Não inventa o que não achou'],['Achar a fonte','Conferir a versão','Responder curto']],
+explorer:[B,'haiku','Busca ampla que lê muito e devolve pouco.',['Só lê','Não dá opinião de projeto'],['Varrer','Apontar caminhos']],
+'ai-engineer':[P,'da conversa','Recurso que chama um modelo: prompts, ferramentas, avaliações, custo.',['Mudança de prompt tem avaliação','Saída de modelo é dado não confiável'],['Definir a avaliação','Mudar','Comparar com a anterior']],
+'security-auditor':[B+' Write Skill','da conversa','Login, permissão, arquivo, segredo, entrada de usuário.',['Não corrige, aponta','Nada de segredo no relatório'],['Mapear a superfície','Testar','Reportar por gravidade']],
+debugger:[P,'da conversa','Algo quebrou e a causa não é conhecida.',['Reproduz antes de mexer','Corrige a causa, não o sintoma'],['Reproduzir','Formar hipóteses','Provar a causa','Corrigir com teste']],
+guardian:[W,'da conversa','Vigia enquanto outros constroem e conserta o que é mecânico.',['Só mexe no escopo próprio','Duas tentativas e chama o @debugger'],['Rodar checagens rápidas','Consertar','Avisar']],
+'tech-writer':[W,'sonnet','README, guias e a memória do projeto.',['Não inventa comportamento','Atualiza, não duplica'],['Conferir no código','Escrever','Ligar no índice']],
+devops:[P,'da conversa','Build, pipeline, ambiente, contêiner, publicação.',['Publicar sempre pede sua permissão','Nada de segredo em arquivo'],['Reproduzir o ambiente','Ajustar','Provar com execução']],
+committer:['Read Grep Glob Bash Edit Skill','sonnet','O trabalho passou nas checagens e pode ser gravado.',['É o único que grava no Git','Não grava com checagem vermelha','Enviar para fora sempre pergunta'],['Rodar a checagem do projeto','Separar os arquivos','Gravar']]};
+class Component extends DCLogic{
+state={f:'',g:''};
+componentDidMount(){this.k=(e)=>{if(!this.state.g||document.querySelector('.jan .gav,.jan .dlg,.tpd'))return;if(e.key==='Escape')this.fecha();window.trama.prende(e,'.eqg');};document.addEventListener('keydown',this.k);const a=new URLSearchParams(location.search).get('ag');if(a)this.setState({g:a});}
+componentWillUnmount(){document.removeEventListener('keydown',this.k);window.trama&&window.trama.larga(this);}
+fecha(){this.setState({g:''});this.volta&&this.volta.focus();}
+renderVals(){const t=window.trama;if(!t){(window.tramaEspera=window.tramaEspera||[]).push(this);return {};}t.usar(this);
+const s=this.state,V=t.vivos(),C=t.cards(),X=t.execs(),est=(ag)=>{const v=V.filter(x=>x.ag===ag),p=C.some(c=>c.ag===ag&&c.parado&&c.s==='andamento'),c=v[0]&&v[0].card&&t.card(v[0].card);return {v:v[0],p,r:v.length?'Trabalhando: '+(c?c.t:'sem cartão, em '+v[0].proj):p?'Sem sinal':'Livre'};};
+const T=Object.keys(t.PAPEL).map(ag=>({ag,...est(ag)})).sort((a,b)=>(b.v?2:b.p?1:0)-(a.v?2:a.p?1:0)),L=T.filter(a=>!s.f||(s.f==='t'?a.v:!a.v)),g=s.g&&t.PAPEL[s.g]?s.g:'';const ge=g&&est(g),tr=C.filter(c=>c.ag===g&&!['feito','arq','canc'].includes(c.s)),xs=X.filter(x=>x.ag===g),okk=xs.filter(x=>x.fim==='ok').length,cap=(x)=>x.replace(/^./,y=>y.toUpperCase());
+const fer=g?F[g][0].split(' '):[],edita=fer.includes('Edit'),escreve=fer.includes('Write');
+return {pronto:true,sim:true,resumo:T.length+' especialistas, '+T.filter(a=>a.v).length+' trabalhando.',fs:[['','Todos'],['t','Trabalhando'],['l','Livres']].map(f=>({r:f[1],on:s.f===f[0]?'true':'false',ir:()=>this.setState({f:f[0]})})),
+ags:L.map(a=>({ag:a.ag,k:'am0 m-'+a.ag+(a.v?' e-'+a.v.e:' off'),mk:'mk m-'+a.ag,papel:cap(t.PAPEL[a.ag]),est:a.r,ek:a.p?'vc':a.v?'':'fraco',md:F[a.ag][1]==='da conversa'?'modelo da conversa':'modelo '+F[a.ag][1],abre:()=>{this.volta=document.activeElement;this.setState({g:a.ag});setTimeout(()=>{const e=document.getElementById('eqx');e&&e.focus();},50);}})),
+inc:t.INCID.slice().sort((a,b)=>a[4]-b[4]).map(i=>({d:i[0],t:i[2],ch:i[1]+' · camada '+i[3],s:i[4]?'corrigida':'aberta',k:i[4]?'medio':'vc',ab:!i[4],ir:()=>t.delega({trab:true,quem:'tech-writer',pedido:'Corrigir a regra que permitiu: '+i[2],prova:'A regra nova impede o mesmo erro num teste'})})),
+g:!!g,fecha:()=>this.fecha(),d:g?{ag:g,gk:'gav eqg m-'+g+(ge.v?' e-'+ge.v.e:''),mk:'mk g m-'+g,est:ge.r,frase:cap(t.PAPEL[g])+'.',nt:tr.length?tr.length+(tr.length===1?' aberto':' abertos'):'Nenhum aberto',tr:tr.slice(0,8).map(c=>({t:c.t,s:c.proj,href:t.url('Cartao',{id:c.id})})),nx:xs.length?okk+' de '+xs.length+' deram certo':'Nenhuma ainda',xs:xs.map(x=>({r:x.dia+', '+x.h+': '+t.card(x.card).t,ver:()=>t.janela('exec',{id:x.id})})),
+usoC:F[g][2].split(/[.:,]/)[0],uso:F[g][2],fer,pode:g==='committer'?'Grava no Git':edita?'Lê e muda arquivos':escreve?'Lê e escreve relatório':'Só lê',podeT:g==='committer'?'É o único que grava no Git. Enviar para o GitHub sempre passa por você.':edita?'Muda arquivos dentro da pasta do projeto. Não grava no Git nem envia nada para fora.':escreve?'Não muda o código. Escreve o relatório do que achou.':'Não muda nenhum arquivo do projeto.',regras:F[g][3],metodo:F[g][4],modelo:F[g][1],
+pede:()=>{this.setState({g:''});t.delega({quem:g,pedido:'',trab:true});},copia:()=>{navigator.clipboard&&navigator.clipboard.writeText('claude --agent '+g).catch(()=>{});t.muda({},'Comando copiado.');}}:{}};}
+}
+</script>
+</body>
+</html>

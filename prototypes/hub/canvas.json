@@ -1,0 +1,214 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-25T16:00:00Z"
+ },
+ "title": "Trama, o hub do harness",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Hoje.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1250,
+   "title": "Hoje",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Quadro.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1780,
+   "title": "Quadro e backlog",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Execucoes.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Execuções",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Agenda.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1370,
+   "title": "Agenda",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "GitHub.dc.html": {
+   "x": 0,
+   "y": 1960,
+   "w": 1440,
+   "h": 900,
+   "title": "GitHub",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Cartao.dc.html": {
+   "x": 1520,
+   "y": 1960,
+   "w": 1440,
+   "h": 1230,
+   "title": "Cartão, página inteira",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Equipe.dc.html": {
+   "x": 3040,
+   "y": 1960,
+   "w": 1440,
+   "h": 900,
+   "title": "Equipe",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Projetos.dc.html": {
+   "x": 4560,
+   "y": 1960,
+   "w": 1440,
+   "h": 900,
+   "title": "Projetos",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Ajustes.dc.html": {
+   "x": 6080,
+   "y": 1960,
+   "w": 1440,
+   "h": 900,
+   "title": "Ajustes",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Dividir.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "title": "Dividir entre IAs",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Sessoes.dc.html": {
+   "x": 7600,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Sessões com as IAs",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Estudo.dc.html": {
+   "x": 7600,
+   "y": 1960,
+   "w": 1440,
+   "h": 1100,
+   "title": "Estudo",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Experimentos.dc.html": {
+   "x": 9120,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "title": "Experimentos",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Ficha.dc.html": {
+   "x": 3640,
+   "y": 3400,
+   "w": 640,
+   "h": 900,
+   "title": "Peça: ficha do cartão",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Console.dc.html": {
+   "x": 2680,
+   "y": 3400,
+   "w": 860,
+   "h": 560,
+   "title": "Peça: console e autorização",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Topo.dc.html": {
+   "x": 0,
+   "y": 3400,
+   "w": 1440,
+   "h": 67,
+   "title": "Peça: moldura, busca e delegar"
+  },
+  "Janelas.dc.html": {
+   "x": 1520,
+   "y": 3400,
+   "w": 560,
+   "h": 60,
+   "title": "Peça: gavetas e confirmações"
+  },
+  "Base.dc.html": {
+   "x": 2240,
+   "y": 3400,
+   "w": 360,
+   "h": 60,
+   "title": "Peça: tokens, pontos e dados"
+  }
+ },
+ "order": [
+  "Hoje.dc.html",
+  "Quadro.dc.html",
+  "Execucoes.dc.html",
+  "Agenda.dc.html",
+  "GitHub.dc.html",
+  "Cartao.dc.html",
+  "Equipe.dc.html",
+  "Projetos.dc.html",
+  "Ajustes.dc.html",
+  "Dividir.dc.html",
+  "Sessoes.dc.html",
+  "Estudo.dc.html",
+  "Experimentos.dc.html",
+  "Ficha.dc.html",
+  "Console.dc.html",
+  "Topo.dc.html",
+  "Janelas.dc.html",
+  "Base.dc.html"
+ ],
+ "notes": {
+  "t1": {
+   "x": 0,
+   "y": -260,
+   "text": "Trama: o que você abre todo dia",
+   "kind": "title1",
+   "maxW": 5960
+  },
+  "t2": {
+   "x": 0,
+   "y": 1840,
+   "text": "Conexões, detalhe e ajustes",
+   "kind": "title1",
+   "maxW": 5960
+  },
+  "t3": {
+   "x": 0,
+   "y": 3280,
+   "text": "Peças",
+   "kind": "title1",
+   "maxW": 2960
+  }
+ },
+ "designSystems": []
+}

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Estudo · Trama</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+/* Uma pergunta por tela: o que estudo hoje e por quê. O jogo é a trama das horas, que só cresce com sessão concluída */
+.es0 .hj{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 30px;align-items:center;background:var(--pano);border-left:4px solid var(--acafrao);padding:18px 22px;margin-bottom:34px}
+.es0 .hj h2{font-size:34px}.es0 .hj ul{display:flex;gap:4px 18px;flex-wrap:wrap;margin-top:6px;color:var(--algodao2);font-size:15px}.es0 .hj li::before{content:"";display:inline-block;width:7px;height:7px;background:var(--acafrao);margin-right:7px}
+.es0 .rel{font:700 46px/1 var(--disp);font-variant-numeric:tabular-nums}
+.es0 .duas{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(300px,1fr);gap:36px 48px;align-items:start}
+.es0 h2{margin-bottom:10px}
+.mt{border-top:1px solid var(--linha);padding:14px 0 16px;display:flex;flex-direction:column;gap:8px}
+.mt .l1{display:flex;gap:6px 16px;flex-wrap:wrap;align-items:baseline}.mt h3{font:700 26px/1 var(--disp)}.mt .l1>span{color:var(--algodao2);font-size:15px}.mt .l1 b{margin-left:auto;font:700 22px/1 var(--disp)}
+.hrs{display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:2px;max-width:520px}.hrs i{height:14px;background:var(--linha)}.hrs i.f{background:var(--acafrao)}.hrs i:nth-child(5n){margin-right:5px}
+.mt ul.mat{display:flex;flex-direction:column}.mt ul.mat li{display:flex;gap:10px;justify-content:space-between;align-items:center;min-height:40px;border-bottom:1px solid var(--linha);font-size:15px;overflow-wrap:anywhere}
+.pg{background:var(--pano);padding:18px 20px}.pg .q{font-size:20px;line-height:1.4;font-weight:600;margin:8px 0 12px}.pg .r{border-left:3px solid var(--acafrao);padding-left:12px;margin-bottom:14px;line-height:1.5}
+.fila{display:flex;gap:3px;margin-bottom:6px}.fila i{flex:1;height:8px;background:var(--linha)}.fila i.ok{background:var(--acafrao)}.fila i.er{background:none;border:1px solid var(--urucum)}.fila i.on{background:var(--algodao)}
+.lq li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--linha);line-height:1.35;font-size:15px}
+@media (max-width:1100px){.es0 .duas{grid-template-columns:1fr}.es0 .rev{order:-1}}
+@media (max-width:760px){.es0 .hj{grid-template-columns:1fr}.hrs i{height:10px}.hrs i:nth-child(5n){margin-right:2px}}
+</style>
+</helmet>
+<dc-import name="Base" hint-size="0px,0px"></dc-import>
+<sc-if value="{{pronto}}" hint-placeholder-val="{{true}}">
+<div class="tl es0">
+<dc-import name="Topo" ativo="Estudo" hint-size="100%,67px"></dc-import>
+<main>
+  <div class="cb2"><h1>Estudo</h1><p>{{resumo}}</p><div class="dir"><span class="p fraco">Fica só neste computador, fora do Git</span></div></div>
+  <sc-if value="{{carregando}}" hint-placeholder-val="{{false}}"><div role="status" aria-busy="true"><span class="so">Lendo suas matérias</span><div class="osso" style="height:120px;margin-bottom:30px"></div><div class="osso" style="height:320px"></div></div></sc-if>
+  <sc-if value="{{vazio}}" hint-placeholder-val="{{false}}"><div class="vazio" style="padding:40px 26px;display:flex;flex-direction:column;gap:12px;align-items:flex-start"><h2>Nenhuma matéria ainda</h2><p style="max-width:60ch">Cadastre a matéria e a data da prova. Daí saem a sessão de hoje, as horas e as revisões. Funciona sem IA.</p><form class="fxs" onSubmit="{{novaMat}}"><label class="so" for="nm0">Nome da matéria</label><input id="nm0" name="n" class="in" style="width:260px" placeholder="Ex.: Banco de Dados"><button class="b b1" type="submit">Criar matéria</button></form></div></sc-if>
+  <sc-if value="{{cheio}}" hint-placeholder-val="{{true}}"><div>
+  <section class="hj" aria-labelledby="hjt"><div><span class="amb e-estudo">Hoje, {{h.quando}}</span><h2 id="hjt">{{h.t}}</h2><ul aria-label="Por que isto, hoje"><sc-for list="{{h.porque}}" as="p" hint-placeholder-count="3"><li>{{p}}</li></sc-for></ul></div>
+    <div class="fxs">
+      <sc-if value="{{semSessao}}" hint-placeholder-val="{{true}}"><button class="b b1" onClick="{{comeca}}">Começar a sessão</button><button class="b" onClick="{{material}}">Ver o material</button></sc-if>
+      <sc-if value="{{emSessao}}" hint-placeholder-val="{{false}}"><span class="rel" role="timer">{{rel}}</span><label class="cp" for="min" style="flex-direction:row;align-items:center;gap:8px">Minutos<input id="min" type="{{tn}}" min="5" max="600" step="5" class="in" style="width:96px" value="{{min}}" onInput="{{sMin}}"></label><button class="b b1" onClick="{{conclui}}">Concluir e somar</button><button class="b b0" onClick="{{larga}}">Descartar</button></sc-if>
+      <label style="display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer"><input type="checkbox" checked="{{foco}}" onChange="{{sFoco}}" style="width:20px;height:20px;accent-color:var(--acafrao)">Silenciar os avisos da equipe durante a sessão</label>
+    </div></section>
+  <div class="duas">
+    <section aria-labelledby="mtt"><h2 id="mtt">Matérias</h2>
+      <sc-for list="{{mats}}" as="m" hint-placeholder-count="3"><article class="mt"><div class="l1"><h3>{{m.n}}</h3><span>{{m.prox}}</span><b>{{m.h}}</b></div>
+        <div class="hrs" role="img" aria-label="{{m.al}}"><sc-for list="{{m.cel}}" as="x" hint-placeholder-count="20"><i class="{{x}}"></i></sc-for></div>
+        <span class="p fraco">{{m.marco}}</span>
+        <details class="ex"><summary><b>Material</b><span>{{m.nm}}</span></summary><div><ul class="mat"><sc-for list="{{m.L}}" as="x" hint-placeholder-count="2"><li><span class="{{x.k}}">{{x.r}}</span><button class="lk p" onClick="{{x.abre}}" aria-label="{{x.al}}">Abrir</button></li></sc-for></ul><form class="fxs" style="margin-top:10px" onSubmit="{{m.mais}}"><label class="so" for="{{m.id}}">Link ou caminho do material</label><input id="{{m.id}}" name="v" class="in" style="flex:1 1 200px;width:auto" placeholder="Link ou caminho no computador"><button class="b" type="submit">Guardar</button></form></div></details>
+      </article></sc-for>
+      <details class="ex"><summary><b>Do trabalho</b><span>{{entV}}</span></summary><div><p class="p medio" style="margin-bottom:6px">Cartões que a IA fez e você pediu para entender. Entender é sessão como as outras.</p><ul class="lq"><sc-for list="{{entender}}" as="x" hint-placeholder-count="2"><li><span><a href="{{x.href}}">{{x.t}}</a><br><span class="p medio">{{x.s}}</span></span><button class="b" onClick="{{x.ir}}">{{x.bt}}</button></li></sc-for></ul></div></details>
+      <form class="fxs" style="margin-top:14px" onSubmit="{{novaMat}}"><label class="so" for="nm1">Nova matéria</label><input id="nm1" name="n" class="in" style="width:240px" placeholder="Nova matéria"><button class="b" type="submit">Acrescentar</button></form>
+    </section>
+    <section class="rev" aria-labelledby="rvt"><h2 id="rvt">Revisão de hoje</h2>
+      <div class="fila" aria-hidden="true"><sc-for list="{{marcas}}" as="x" hint-placeholder-count="5"><i class="{{x}}"></i></sc-for></div>
+      <p class="p medio" style="margin-bottom:10px">{{revN}}</p>
+      <sc-if value="{{temP}}" hint-placeholder-val="{{true}}"><div class="pg"><span class="p fraco">{{p.m}}, {{p.hist}}</span><p class="q">{{p.q}}</p>
+        <sc-if value="{{fechada}}" hint-placeholder-val="{{true}}"><button class="b b1" onClick="{{mostra}}">Mostrar a resposta</button></sc-if>
+        <sc-if value="{{aberta}}" hint-placeholder-val="{{false}}"><div><p class="r">{{p.a}}</p><div class="fxs"><button class="b b1" id="acertei" onClick="{{acertei}}">Acertei</button><button class="b" onClick="{{errei}}">Errei</button></div><p class="p fraco" style="margin-top:8px">Errada volta amanhã. Certa demora cada vez mais.</p></div></sc-if></div></sc-if>
+      <sc-if value="{{semP}}" hint-placeholder-val="{{false}}"><p class="vazio">Revisão de hoje feita. A próxima pergunta volta {{prox}}.</p></sc-if>
+      <details class="ex" style="margin-top:20px"><summary><b>Perguntas</b><span>{{todasV}}</span></summary><div>
+        <ul class="lq"><sc-for list="{{todas}}" as="x" hint-placeholder-count="3"><li><span>{{x.q}}<br><span class="p medio">{{x.s}}</span></span><button class="lk p" onClick="{{x.tira}}" aria-label="{{x.al}}">Apagar</button></li></sc-for></ul>
+        <form onSubmit="{{novaP}}" style="display:flex;flex-direction:column;gap:8px;margin-top:12px"><label class="cp" for="nq">Escrever uma pergunta<input id="nq" name="q" class="in"></label><label class="cp" for="na">Resposta<textarea id="na" name="a" class="in" rows="2"></textarea></label><label class="cp" for="nmq">Matéria<select id="nmq" name="m" class="in"><sc-for list="{{matN}}" as="x" hint-placeholder-count="3"><option value="{{x}}">{{x}}</option></sc-for></select></label><button class="b" type="submit" style="align-self:flex-start">Guardar pergunta</button></form></div></details>
+      <details class="ex"><summary><b>Propostas</b><span>{{propV}}</span></summary><div>
+        <sc-if value="{{semIA}}" hint-placeholder-val="{{false}}"><p class="medio">Nenhuma IA instalada. Escreva as perguntas à mão: a revisão funciona igual.</p></sc-if>
+        <sc-if value="{{temIA}}" hint-placeholder-val="{{true}}"><button class="b" onClick="{{pedir}}">Pedir 3 perguntas ao @researcher</button></sc-if>
+        <ul class="lq"><sc-for list="{{props}}" as="x" hint-placeholder-count="0"><li><span>{{x.q}}<br><span class="p medio">{{x.a}}</span></span><span class="fxs"><button class="b" onClick="{{x.sim}}" aria-label="{{x.als}}">Aceitar</button><button class="b b0" onClick="{{x.nao}}" aria-label="{{x.aln}}">Recusar</button></span></li></sc-for></ul></div></details>
+    </section>
+  </div></div></sc-if>
+</main>
+</div>
+</sc-if>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1100}}'>
+// d = dias a partir de hoje (quinta, 10/12) em que a pergunta vence; 0 ou menos = para hoje
+const MATS=[{n:'Estatística II',proj:'Estatística II',prova:'Prova em 4 dias, segunda às 8h',min:690,sem:150,mat:['estudo/regressao/resumo.md','bibliografia/cap4.pdf','https://openintro.org/book/os']},
+{n:'Compiladores',proj:'Compiladores',prova:'Lista 3 vence amanhã, 23h59',min:540,sem:120,mat:['estudo/sintatica/anotacoes.md','bibliografia/dragao-cap4.pdf']},
+{n:'Engenharia de Software',proj:'',prova:'Trabalho em grupo em 12 dias',min:195,sem:0,mat:['https://martinfowler.com/articles/practical-test-pyramid.html']}];
+const PERG=[{id:'p1',m:'Estatística II',q:'Quando a razão de chances exagera o risco?',a:'Quando o evento é comum. Com 50% de chance base, dobrar a razão não dobra o risco.',d:0,ok:0,er:2},
+{id:'p2',m:'Estatística II',q:'O que o coeficiente de uma regressão logística mede?',a:'A mudança no logaritmo da chance para uma unidade a mais da variável, com as outras fixas.',d:0,ok:2,er:0},
+{id:'p3',m:'Compiladores',q:'Por que recursão à esquerda trava um analisador descendente?',a:'Ele chama a mesma regra sem consumir entrada e nunca termina.',d:0,ok:1,er:1},
+{id:'p4',m:'Compiladores',q:'O que o conjunto FIRST de um símbolo contém?',a:'Os terminais que podem começar alguma sequência derivada dele.',d:0,ok:1,er:0},
+{id:'p5',m:'Engenharia de Software',q:'Por que muitos testes de ponta a ponta custam caro?',a:'São lentos, quebram por motivos fora do código testado e apontam mal onde está o erro.',d:2,ok:1,er:0}];
+const PROP=[['Estatística II','Para que serve a curva ROC?','Mostra o que se ganha e o que se perde ao mudar o ponto de corte da classificação.'],['Estatística II','O que é vazamento de dados?','Informação do futuro ou da resposta entrando no treino, o que deixa o resultado bom demais.'],['Estatística II','Quando não usar acurácia?','Quando uma classe é muito mais comum que a outra.']];
+class Component extends DCLogic{
+state={aberta:false,tick:0,min:'90'};
+componentWillUnmount(){clearInterval(this.iv);window.trama&&window.trama.larga(this);}
+renderVals(){const t=window.trama;if(!t){(window.tramaEspera=window.tramaEspera||[]).push(this);return {};}t.usar(this);
+const E=t.estado,e=t.S.estudo||{},mats=MATS.concat(e.mats||[]),P=(e.perg||PERG),feitas=e.feitas||[],poe=(q,a,d)=>t.muda({estudo:{...e,...q}},a,d),s=this.state;
+const extra=(n)=>(e.min||{})[n]||0,hm=(m)=>Math.floor(m/60)+' h'+(m%60?' '+String(m%60).padStart(2,'0'):''),mm=(id)=>id.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\W+/g,'-').toLowerCase();
+const fila=P.filter(p=>p.d<=0&&!feitas.some(f=>f[0]===p.id)).sort((a,b)=>(b.er-b.ok)-(a.er-a.ok)),cur=fila[0],tot=feitas.length+fila.length;
+const em=e.sessao,sec=em?Math.floor((Date.now()-em)/1000):0;if(em&&!this.iv)this.iv=setInterval(()=>this.setState({tick:Date.now()}),1000);if(!em&&this.iv){clearInterval(this.iv);this.iv=0;}
+const resp=(certo)=>()=>{const volta=certo?[1,3,7,14][Math.min(cur.ok,3)]:1;this.setState({aberta:false});poe({perg:P.map(p=>p.id===cur.id?{...p,d:volta,ok:p.ok+(certo?1:0),er:p.er+(certo?0:1)}:p),feitas:feitas.concat([[cur.id,certo]])},(certo?'Certo. Volta ':'Errada. Volta ')+(volta===1?'amanhã.':'em '+volta+' dias.'));};
+const ent=t.tudo(()=>t.cards(true)).filter(c=>c.s==='feito'||c.s==='pronto'||c.entender);
+const erradas=P.filter(p=>p.m==='Estatística II'&&p.d<=0&&p.er>p.ok).length,vazio=E==='vazio';
+return {pronto:true,carregando:E==='carregando',vazio,cheio:!vazio&&E!=='carregando',
+resumo:E==='carregando'?'':vazio?'Nada para estudar hoje.':'Hoje: 90 minutos de regressão logística'+(fila.length?' e '+fila.length+(fila.length===1?' pergunta':' perguntas')+' para rever.':'.'),
+h:{quando:'19h30, 90 minutos',t:'Regressão logística',porque:['Prova de Estatística II em 4 dias',erradas?erradas+(erradas===1?' pergunta que você errou espera revisão':' perguntas erradas esperam revisão'):'Revisão em dia nesta matéria','Marcada por você na agenda','@researcher prepara resumo e 10 exercícios']},
+semSessao:!em,tn:'number',emSessao:!!em,rel:String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0'),min:s.min,sMin:(x)=>this.setState({min:x.target.value}),
+comeca:()=>poe({sessao:Date.now()},e.foco!==false?'Sessão começou. A equipe fica em silêncio; o que precisar de você espera.':'Sessão começou.'),larga:()=>poe({sessao:0},'Sessão descartada. Nada foi somado.',()=>poe({sessao:em},'Desfeito.')),
+conclui:()=>{const n=Math.max(5,Math.min(600,Math.round(+s.min)||0));poe({sessao:0,min:{...e.min,'Estatística II':extra('Estatística II')+n}},'Somados '+hm(n)+' em Estatística II.',()=>poe({sessao:em,min:e.min},'Desfeito.'));},
+material:()=>t.janela('prova',{id:'resumo-regressao',p:{tipo:'arquivo',t:'estudo/regressao/resumo.md',L:['# Regressão logística','','1. Chance, razão de chances e log-chance','2. Como ler um coeficiente','3. Curva ROC e ponto de corte','','Exercícios: 10, do mais fácil ao mais difícil. Gabarito em arquivo separado.']}}),
+foco:e.foco!==false,sFoco:(x)=>poe({foco:x.target.checked}),
+mats:mats.map(m=>{const min=m.min+extra(m.n),h=min/60,cheias=Math.floor(h%20),k=mm(m.n);return {n:m.n,id:'mat-'+k,prox:m.prova,h:hm(min),al:hm(min)+' estudadas em '+m.n,cel:Array.from({length:20},(_,i)=>i<cheias?'f':''),marco:(extra(m.n)+m.sem?hm(extra(m.n)+m.sem)+' nesta semana. ':'Nada nesta semana. ')+'Faltam '+hm(Math.max(5,(Math.floor(h/5)+1)*300-min))+' para fechar mais uma faixa de 5 horas.',nm:((q)=>q===1?'1 item':q+' itens')(m.mat.length+((e.mat||{})[m.n]||[]).length),L:m.mat.concat((e.mat||{})[m.n]||[]).map(r=>({r,k:/^http/.test(r)?'':'mono',al:'Abrir '+r,abre:()=>t.muda({},/^http/.test(r)?'Abre no navegador: '+r:'Abre no seu editor: '+r)})),mais:(x)=>{x.preventDefault();const v=x.target.elements.v.value.trim();if(!v)return;x.target.reset();poe({mat:{...e.mat,[m.n]:((e.mat||{})[m.n]||[]).concat([v])}},'Material guardado em '+m.n+'.');}};}),
+entV:ent.length+(ent.length===1?' cartão':' cartões'),entender:ent.slice(0,6).map(c=>({t:c.t,href:t.url('Cartao',{id:c.id}),s:c.proj+', feito por @'+c.ag+(c.entender?'. Na sua fila de estudo':''),bt:c.entender?'Tirar':'Quero entender',ir:()=>t.move(c.id,{entender:!c.entender},c.entender?'Saiu da fila de estudo.':'Entrou na fila de estudo: '+c.t)})),
+novaMat:(x)=>{x.preventDefault();const v=x.target.elements.n.value.trim();if(!v){x.target.elements.n.focus();return;}x.target.reset();poe({mats:(e.mats||[]).concat([{n:v,proj:'',prova:'Sem data de prova',min:0,sem:0,mat:[]}])},'Matéria criada: '+v+'.');},
+marcas:Array.from({length:tot},(_,i)=>i<feitas.length?(feitas[i][1]?'ok':'er'):i===feitas.length?'on':''),revN:fila.length?fila.length+' para hoje'+(feitas.length?', '+feitas.length+(feitas.length===1?' feita':' feitas'):'')+'. As que você mais errou vêm primeiro.':feitas.length?feitas.filter(f=>f[1]).length+' certas de '+feitas.length+'.':'Nada vence hoje.',
+temP:!!cur,semP:!cur,p:cur?{m:cur.m,q:cur.q,a:cur.a,hist:cur.ok+cur.er?'acertou '+cur.ok+', errou '+cur.er:'nova'}:{},fechada:!s.aberta,aberta:s.aberta,mostra:()=>{this.setState({aberta:true});setTimeout(()=>{const x=document.getElementById('acertei');x&&x.focus();},40);},acertei:cur&&resp(true),errei:cur&&resp(false),
+prox:P.length?(()=>{const d=Math.min(...P.map(p=>Math.max(1,p.d)));return d===1?'amanhã':'em '+d+' dias';})():'quando você escrever uma',
+todasV:P.length+' guardadas',todas:P.map(p=>({q:p.q,s:p.m+', '+(p.d<=0?'para hoje':p.d===1?'volta amanhã':'volta em '+p.d+' dias'),al:'Apagar a pergunta '+p.q,tira:()=>poe({perg:P.filter(x=>x.id!==p.id)},'Pergunta apagada.',()=>poe({perg:P},'Desfeito.'))})),
+matN:mats.map(m=>m.n),novaP:(x)=>{x.preventDefault();const f=x.target.elements,q=f.q.value.trim(),a=f.a.value.trim();if(!q||!a){(q?f.a:f.q).focus();return;}const m=f.m.value;x.target.reset();poe({perg:P.concat([{id:'p'+Date.now(),m,q,a,d:0,ok:0,er:0}])},'Pergunta guardada. Entra na revisão de hoje.');},
+semIA:t.q('ia')==='nenhuma',temIA:t.q('ia')!=='nenhuma',propV:(e.props||[]).length?(e.props||[]).length+' esperando você aceitar':'A IA propõe, você decide',
+pedir:()=>poe({props:PROP.filter(q=>!P.some(p=>p.q===q[1]))},'@researcher propôs perguntas a partir do seu resumo. Nada entra sem você aceitar.'),
+props:(e.props||[]).map(q=>({q:q[1],a:q[2],als:'Aceitar: '+q[1],aln:'Recusar: '+q[1],sim:()=>poe({perg:P.concat([{id:'p'+Date.now(),m:q[0],q:q[1],a:q[2],d:0,ok:0,er:0}]),props:e.props.filter(x=>x[1]!==q[1])},'Pergunta aceita.'),nao:()=>poe({props:e.props.filter(x=>x[1]!==q[1])},'Proposta recusada.')}))};}
+}
+</script>
+</body>
+</html>

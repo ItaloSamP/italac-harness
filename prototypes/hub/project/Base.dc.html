@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Peça: base da Trama</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400;500;600;700&family=Sofia+Sans+Extra+Condensed:wght@600;700;800&family=Spline+Sans+Mono:wght@400;500&display=swap">
+<style>
+/* ---- Tokens. Cor = ambiente. Desenho do ponto = agente. Densidade = prova. Urucum = precisa de você. ---- */
+:root{--tear:#17110E;--pano:#211915;--pano2:#2D221C;--linha:#43352C;--linha2:#7C6656;--algodao:#F6EDDF;--algodao2:#CFBFAC;--algodao3:#AE9B87;
+--anil:#8FA8FF;--acafrao:#F4B93A;--cochonilha:#F58AB0;--urucum:#FF7A4D;--urucum-pano:#3A1C10;--sobre:#17110E;
+--fio:var(--algodao);--disp:'Sofia Sans Extra Condensed','Arial Narrow',sans-serif;--txt:'Sofia Sans','Segoe UI',system-ui,sans-serif;--mono:'Spline Sans Mono','Cascadia Mono',Consolas,monospace;
+--r:3px;--sai:cubic-bezier(.16,1,.3,1);color-scheme:dark}
+:root[data-tema=claro]{--tear:#DEDCD3;--pano:#F4F3EE;--pano2:#E9E7DF;--linha:#C5C1B4;--linha2:#817A6B;--algodao:#1D1512;--algodao2:#4B3F37;--algodao3:#625549;
+--anil:#2F47B8;--acafrao:#855600;--cochonilha:#A92258;--urucum:#AE3608;--urucum-pano:#F8DDD0;--sobre:#FFFFFF;color-scheme:light}
+.e-trabalho{--fio:var(--anil)}.e-estudo{--fio:var(--acafrao)}.e-pessoal{--fio:var(--cochonilha)}.e-tudo{--fio:var(--algodao)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--tear);color:var(--algodao);font:16px/1.5 var(--txt)}
+a{color:inherit}button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
+h1,h2,h3,p,ol,ul{margin:0}ol,ul{padding:0;list-style:none}
+h1,h2,.d{font-family:var(--disp);font-weight:800;letter-spacing:-.005em;line-height:.98}
+h1{font-size:clamp(42px,4.4vw,64px)}h2{font-size:30px;font-weight:700}
+.mono{font:14px/1.5 var(--mono)}.fraco{color:var(--algodao3)}.medio{color:var(--algodao2)}.p{font-size:14px}
+:focus-visible{outline:3px solid var(--algodao);outline-offset:2px}
+.so{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.tl{min-height:100vh;padding-left:12px;padding-bottom:64px}
+.tl>main,main.mn{padding:30px clamp(16px,3vw,44px) 60px;max-width:1640px;margin:0 auto}
+/* botões */
+.b{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border-radius:var(--r);border:1px solid var(--linha2);background:none;font-weight:600;font-size:15px;text-decoration:none;white-space:nowrap;transition:background .15s,border-color .15s,transform .15s}
+.b:hover{background:var(--pano2);border-color:var(--algodao2)}.b:active{transform:translateY(1px)}
+.b1{background:var(--algodao);color:var(--tear);border-color:var(--algodao)}.b1:hover{background:var(--algodao2);border-color:var(--algodao2);color:var(--tear)}
+.bv{background:var(--urucum);border-color:var(--urucum);color:var(--sobre)}.bv:hover{background:var(--urucum);filter:brightness(1.1)}
+.b0{border-color:transparent;padding:0 10px;color:var(--algodao2)}.b[disabled]{opacity:.45;cursor:not-allowed}
+.lk{background:none;border:0;padding:0;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;font-weight:600}
+.lk:hover{text-decoration-thickness:2px}
+/* marca do agente: um ponto de tecelagem por especialista */
+.mk{display:inline-block;flex:none;width:24px;height:24px;background:var(--pano2);position:relative;border-radius:2px;overflow:hidden}
+.mk::after{content:"";position:absolute;inset:0;background:var(--fio);-webkit-mask:var(--m) 0 0/100% 100%;mask:var(--m) 0 0/100% 100%}
+.mk.g{width:40px;height:40px}.mk.xg{width:64px;height:64px}.mk.off::after{background:var(--algodao3)}
+/* o pano: uma faixa por critério */
+.pn{display:flex;gap:2px;height:32px;position:relative}
+/* leitura em tamanho pequeno é por cor cheia e contorno; o tecido grande só no momento de fechar o cartão */
+.pt{flex:1;min-width:5px;position:relative;background:var(--linha)}
+.pt.ok{background:var(--fio)}
+.pt.voce{background:color-mix(in srgb,var(--fio) 18%,var(--tear));box-shadow:inset 0 0 0 2px var(--fio)}
+.pt.voce::after{content:"";position:absolute;inset:0;background:var(--fio);-webkit-mask:var(--cruz) center/12px 12px no-repeat;mask:var(--cruz) center/12px 12px no-repeat}
+.pt.dito{background:none;outline:1px dashed var(--fio);outline-offset:-1px}
+.pt.vai{overflow:hidden}
+.pt.vai::before{content:"";position:absolute;left:0;top:0;bottom:0;width:50%;background:color-mix(in srgb,var(--fio) 55%,var(--tear));animation:tece 1.2s var(--sai) 1}
+.pt.solto::before{content:"";position:absolute;left:-2px;right:12%;top:50%;height:60%;border-top:2px solid var(--fio);border-radius:50%;transform:rotate(9deg)}
+@keyframes tece{0%{clip-path:inset(0 100% 0 0)}100%{clip-path:inset(0 0 0 0)}}
+.tecido0{position:relative;background:color-mix(in srgb,var(--fio) 30%,var(--tear))}.tecido0::after{content:"";position:absolute;inset:0;background:var(--fio);-webkit-mask:var(--m) 0 0/16px 16px;mask:var(--m) 0 0/16px 16px}
+/* preferências da pessoa: máquina lenta para tudo; lista compacta */
+:root[data-mov=parado] *,:root[data-mov=parado] *::before,:root[data-mov=parado] *::after{animation:none!important;transition:none!important}
+/* marcadores de fato: visto pelo Hub, dito pelo agente, mudança na pasta */
+.vi{display:block;width:16px;height:16px;margin-top:3px;background:var(--fio);flex:none}.vi.dito{background:none;border:1px dashed var(--fio)}.vi.pasta{background:repeating-linear-gradient(0deg,var(--fio) 0 2px,var(--tear) 2px 4px)}.vi.erro{background:var(--urucum)}
+/* gaveta */
+.gfd{position:fixed;inset:0;z-index:60;background:rgba(10,6,4,.5)}
+.gav{position:fixed;top:0;right:0;bottom:0;z-index:61;width:min(560px,100%);background:var(--pano);border-left:3px solid var(--fio);display:flex;flex-direction:column;animation:entra .28s var(--sai)}
+.gav.lg2{width:min(760px,100%)}
+@keyframes entra{from{transform:translateX(60px);opacity:0}}
+.gav>header{display:flex;gap:6px;align-items:center;padding:12px 14px 12px 24px;border-bottom:1px solid var(--linha);flex:none}
+.gav>div{padding:22px 24px 30px;overflow:auto;flex:1;overscroll-behavior:contain}.gav>footer{padding:14px 24px;border-top:1px solid var(--linha);display:flex;gap:8px;flex-wrap:wrap;flex:none}
+/* resumo que abre: a linha já diz o valor, abrir é escolha */
+details.ex{border-top:1px solid var(--linha)}details.ex:last-child{border-bottom:1px solid var(--linha)}
+details.ex>summary{list-style:none;cursor:pointer;display:flex;gap:12px;align-items:center;min-height:50px;padding:6px 0}details.ex>summary::-webkit-details-marker{display:none}
+details.ex>summary>b{min-width:104px;font-weight:600}details.ex>summary>span{flex:1;min-width:0;color:var(--algodao2);font-size:15px;line-height:1.3}
+details.ex>summary::after{content:"";width:9px;height:9px;border-right:2px solid var(--algodao2);border-bottom:2px solid var(--algodao2);transform:rotate(45deg);margin:0 6px 4px;flex:none}details.ex[open]>summary::after{transform:rotate(225deg);margin-bottom:-4px}
+details.ex>summary:hover{background:var(--pano2)}details.ex>div{padding:4px 0 20px}
+/* chave liga e desliga */
+.sw{display:inline-flex;gap:12px;align-items:center;min-height:44px;background:none;border:0;padding:0;font-weight:600;text-align:left}
+.sw i{width:44px;height:24px;flex:none;border:1px solid var(--linha2);background:var(--tear);position:relative;border-radius:12px}
+.sw i::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--algodao3);transition:transform .18s var(--sai)}
+.sw[aria-checked=true] i::after{transform:translateX(20px)!important}
+.sw[aria-checked=true] i{background:var(--fio);border-color:var(--fio)}.sw[aria-checked=true] i::after{transform:translateX(22px);background:var(--tear)}
+.sg2{display:inline-flex;border:1px solid var(--linha2);border-radius:var(--r)}.sg2 button{min-height:38px;padding:0 14px;background:none;border:0;font-weight:600;font-size:15px;color:var(--algodao2)}.sg2 button:hover{background:var(--pano2)}.sg2 button[aria-pressed=true]{background:var(--algodao);color:var(--tear)}
+.ch{min-height:36px;padding:0 12px;border:1px solid var(--linha);border-radius:var(--r);background:none;font-size:15px;color:var(--algodao2);font-weight:600;white-space:nowrap}.ch:hover{border-color:var(--algodao2)}.ch[aria-pressed=true]{background:var(--algodao);color:var(--tear);border-color:var(--algodao)}
+.fxs{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pop{position:relative}.pop>div{position:absolute;right:0;top:calc(100% + 6px);z-index:25;background:var(--pano2);border:1px solid var(--linha2);box-shadow:0 14px 30px rgba(0,0,0,.35);padding:18px;width:340px;max-width:calc(100vw - 32px);display:flex;flex-direction:column;gap:14px}
+.log{background:var(--tear);border:1px solid var(--linha);padding:14px 16px;font:14px/1.6 var(--mono);overflow:auto;max-height:46vh;overflow-wrap:anywhere}.log li.er{color:var(--urucum)}
+.cb2{display:flex;align-items:flex-end;gap:12px 26px;flex-wrap:wrap;margin-bottom:22px}.cb2>p{font-size:18px;color:var(--algodao2)}.cb2>.dir{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+/* o que espera a pessoa, igual em Hoje e no Quadro */
+.ep{background:var(--pano);border-left:3px solid var(--urucum);padding:10px 14px 12px;display:flex;flex-direction:column;gap:4px;min-width:0}.ep .tag{font-size:14px;line-height:1.25}.ep .mk{width:20px;height:20px}
+.ep h3{font:600 17px/1.3 var(--txt);letter-spacing:0}.ep h3 a{text-decoration:none}.ep h3 a:hover{text-decoration:underline;text-decoration-thickness:2px}.ep .d0{font-size:15px;line-height:1.35;color:var(--algodao2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.ep .fxs{margin-top:auto;padding-top:5px}.ep .b{min-height:36px;font-size:14px;padding:0 12px}
+/* lançadeira: só anda quando chegou sinal do agente */
+/* corre duas vezes quando há sinal novo e descansa; volta a correr só sob o mouse */
+.lc{position:absolute;top:50%;width:14px;height:6px;margin-top:-3px;left:calc(100% - 14px);background:var(--algodao);clip-path:polygon(0 50%,26% 0,74% 0,100% 50%,74% 100%,26% 100%);animation:lanca 1.4s cubic-bezier(.5,0,.5,1) 2;z-index:2}
+*:hover>.lc{animation-iteration-count:infinite;animation-direction:alternate}
+@keyframes lanca{from{left:0}to{left:calc(100% - 14px)}}
+.vivo{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--fio);animation:pisca 1.6s steps(2) 3;flex:none}
+@keyframes pisca{50%{opacity:.35}}
+.tag{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--algodao2)}
+.amb{display:inline-flex;align-items:center;gap:7px;font-size:14px;color:var(--fio);font-weight:600}
+.amb::before{content:"";width:8px;height:8px;background:var(--fio)}
+.vc{color:var(--urucum);font-weight:700}
+.nota{background:var(--pano2);border-left:3px solid var(--urucum);padding:12px 14px}
+.vazio{border:1px dashed var(--linha2);padding:26px 20px;color:var(--algodao2)}
+.osso{background:repeating-linear-gradient(90deg,var(--linha) 0 1px,transparent 1px 6px);position:relative;overflow:hidden}
+.osso::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,var(--linha),transparent);animation:passa 1.6s linear infinite}
+@keyframes passa{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+label.cp{display:flex;flex-direction:column;gap:5px;font-weight:600;font-size:15px}
+.in{min-height:44px;padding:9px 12px;border:1px solid var(--linha2);border-radius:var(--r);background:var(--tear);font-weight:400;width:100%}
+.in:hover{border-color:var(--algodao2)}select.in{appearance:auto}
+.fundo{position:fixed;inset:0;z-index:70;background:rgba(10,6,4,.66);display:flex;justify-content:center;align-items:flex-start;padding:8vh 16px 16px;overflow:auto}
+.dlg{width:min(620px,100%);background:var(--pano);border:1px solid var(--linha2);animation:sobe .24s var(--sai);position:relative}
+.dlg::before{content:"";display:block;height:3px;background:var(--fio)}
+.dlg>div{padding:22px 24px 24px;display:flex;flex-direction:column;gap:16px}
+@keyframes sobe{from{transform:translateY(14px);opacity:0}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.lc{left:60%}}
+@media (max-width:760px){.ep .b{min-height:44px}.gav{border-left:0;border-top:8px solid var(--fio)}.gav>header{padding-left:16px}.gav>div{padding:18px 16px 24px}.gav>footer{padding:12px 16px}.gav>footer .b{flex:1 1 auto}.ch,.sg2 button{min-height:44px}.cb2>.dir{margin-left:0;width:100%}.pop>div{left:0;right:auto}.tl{padding-left:0;padding-bottom:140px}.tl>main,main.mn{padding:20px 16px 30px}.b{min-height:44px}h1{font-size:42px}h2{font-size:28px}}
+</style>
+</helmet>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":360,"height":60}}'>
+// Base da demonstração: dados de exemplo, regras de leitura e ações. Instala window.trama uma vez por página.
+if(typeof window!=='undefined'&&!window.trama)(function(){
+// 16 pontos de tecelagem, um por especialista (8 x 8, 1 = fio de cor por cima)
+const F={
+developer:(x,y)=>(x+y)%4<2, designer:(x,y)=>{const d=Math.abs(x-3.5)+Math.abs(y-3.5);return d<2||(d>3&&d<5)||d>6;},
+'data-scientist':(x,y)=>7-y<=(x>>1)*2+(y%2?0:1)&&x%2===0||y===7, 'tech-lead':(x,y)=>(y+(x<4?x:7-x))%4<2,
+'product-manager':(x,y)=>((x>>1)+(y>>1))%2===0,'qa-engineer':(x,y)=>(x+y)%2===0,
+'code-reviewer':(x,y)=>x<4&&y<4||((x<4)!==(y<4)&&(x+y)%4<2),researcher:(x,y)=>x%4===1||y%4===1,
+explorer:(x,y)=>(y*3)%8===x||(y*3+4)%8===x,'ai-engineer':(x,y)=>{const u=x%4,v=y%4;return u<=v;},
+'security-auditor':(x,y)=>x===0||y===0||(x>2&&x<6&&y>2&&y<6),debugger:(x,y)=>x===y||x===7-y||(x>2&&x<5&&y>2&&y<5),
+guardian:(x,y)=>{const u=x%8,v=y%8;return (u<2||u>5)&&(v<2||v>5)||(u>2&&u<5)||(v>2&&v<5);},'tech-writer':(x,y)=>y%2===0&&!(y===6&&x>4)&&!(y===2&&x>5),
+devops:(x,y)=>y%4<2,committer:(x,y)=>!(x>1&&x<6&&y>1&&y<6)||(x>2&&x<5&&y>2&&y<5)};
+const uri=(f)=>{let r='';for(let y=0;y<8;y++)for(let x=0;x<8;x++)if(f(x,y))r+='M'+x+' '+y+'h1v1h-1z';return 'url("data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" shape-rendering="crispEdges"><path d="'+r+'"/></svg>')+'")';};
+const st=document.createElement('style');st.textContent=Object.keys(F).map(k=>'.m-'+k+'{--m:'+uri(F[k])+'}').join('')+'.m-voce{--m:'+uri(()=>true)+'}';st.textContent+=':root{--cruz:'+uri((x,y)=>(x===y||x===6-y)&&x>0&&x<6&&y>0&&y<6)+'}';document.head.appendChild(st);
+const PAPEL={developer:'constrói e testa',designer:'desenha telas','data-scientist':'analisa dados e modelos','tech-lead':'decide a arquitetura','product-manager':'define o que e por quê','qa-engineer':'prova que funciona','code-reviewer':'revisa sem dó',researcher:'pesquisa em fonte primária',explorer:'mapeia o código','ai-engineer':'cuida de prompts e modelos','security-auditor':'procura brechas',debugger:'acha a causa do erro',guardian:'vigia enquanto constroem','tech-writer':'escreve a documentação',devops:'cuida de build e ambiente',committer:'grava no Git'};
+const AMB=[['tudo','Tudo'],['trabalho','Trabalho'],['estudo','Estudo'],['pessoal','Pessoal']];
+const P=2,D=1,N=0;
+const CARDS=[
+{id:'telas-entrada',t:'Telas do fluxo de entrada',proj:'Portal de envios',e:'pessoal',ag:'designer',rev:'code-reviewer',s:'andamento',pr:'Alta',ia:'Claude',sinal:'há 20 s',desde:'13h10',fato:'2 arquivos mudaram na pasta',
+ porque:'Quem envia um arquivo hoje não sabe se ele chegou, se parou ou por quê. As telas de entrada precisam responder isso sem abrir o log.',
+ c:[['Envio, retidos e revisão desenhados com todos os estados',P,'12 telas abertas no navegador, sem erro de console'],['Cada tela conferida em 1440 e 390 de largura',P,'24 capturas em .specs/logs/telas'],['Textos em português, sem termo técnico solto',D,'@designer marcou como feito e não deixou prova'],['Quem nunca viu consegue recusar um arquivo',N,''],['Contraste e teclado passam na checagem',N,'']],
+ f:['prototypes/entrada/Envio.html','prototypes/entrada/Retidos.html','context/DESIGN.md'],
+ tam:'Grande',tipo:'Construir',gh:null,h:[['15h39','2 arquivos mudaram na pasta','pasta'],['15h12','Critério com prova: telas conferidas em 1440 e 390','visto'],['14h55','@designer marcou os textos como revisados, sem prova','dito'],['13h10','@designer começou','visto']]},
+{id:'previsao-demanda',t:'Modelo de previsão de demanda por loja',proj:'Painel de vendas',e:'trabalho',ag:'data-scientist',rev:'code-reviewer',s:'andamento',pr:'Alta',ia:'Claude',sinal:'há 1 min',desde:'14h20',tam:'Grande',tipo:'Construir',gh:{n:41},fato:'03_modelo.ipynb mudou na pasta',
+ porque:'A compra de cada loja é decidida no olho. Um modelo simples já precisa ganhar da média das últimas quatro semanas.',
+ c:[['Base de comparação medida: média de 4 semanas',P,'erro médio de 18,2% em 8 semanas de teste'],['Modelo ganha da base em semanas que não viu',D,'O agente informou 13,1%; falta reproduzir'],['Sem vazamento de datas futuras',N,''],['Resumo de uma página para a reunião',N,'']],f:['notebooks/03_modelo.ipynb','src/features.py'],
+ h:[['15h38','03_modelo.ipynb mudou na pasta','pasta'],['15h30','@data-scientist marcou que ganhou da base, sem prova','dito'],['14h20','@data-scientist começou','visto']]},
+{id:'resumo-regressao',t:'Regressão logística: resumo e 10 exercícios',proj:'Estatística II',e:'estudo',ag:'researcher',rev:'',s:'andamento',pr:'Normal',ia:'Claude',sinal:'há 45 s',desde:'15h05',tam:'Pequeno',tipo:'Estudo',fato:'Começou às 15h05',para:'hoje, 19h30',
+ porque:'Você marcou estudo para hoje às 19h30. O material precisa caber em 90 minutos e usar a notação do professor.',
+ c:[['Resumo em até 3 páginas, com a notação da disciplina',N,''],['10 exercícios em ordem de dificuldade',N,''],['Gabarito separado, para não ver antes da hora',N,'']],f:['estudo/regressao/resumo.md'],
+ h:[['15h05','@researcher começou','visto'],['12h40','Criado a partir do bloco de estudo da sua agenda','visto']]},
+{id:'limpeza-repo',t:'Limpeza do repositório, arquivo por arquivo',proj:'Portal de envios',e:'pessoal',ag:'developer',rev:'code-reviewer',s:'andamento',parado:true,pr:'Alta',ia:'Claude',sinal:'há 5 h',desde:'8h10',tam:'Grande',tipo:'Manutenção',fato:'Último sinal às 10h05: 14 arquivos mudaram na pasta',
+ porque:'Metade dos arquivos não é usada por ninguém e atrapalha toda busca.',
+ c:[['Lista do que sai, com o motivo de cada um',P,'63 arquivos em .specs/docs/limpeza.md'],['Nada que é usado foi apagado',N,''],['Testes passam depois da limpeza',N,'']],f:['apps/','docs/'],
+ h:[['10h05','14 arquivos mudaram na pasta','pasta'],['8h10','@developer começou','visto']]},
+{id:'espec-tecnica',t:'Especificação técnica da versão 2',proj:'Portal de envios',e:'pessoal',ag:'tech-lead',rev:'code-reviewer',s:'revisao',pr:'Alta',ia:'Claude',sinal:'há 2 h',falta:'2 critérios ainda sem prova',porque:'Sem um contrato único, cada tela inventa o seu.',
+ c:[['Rotas e respostas escritas',P,'docs/api.md'],['Modelo de dados fechado',P,'docs/dados.md'],['Decisões registradas',P,'4 registros'],['Revisão independente',N,''],['Riscos aceitos por você',N,'']],f:['.specs/docs/spec-v2.md'],h:[['13h25','@code-reviewer pediu 2 ajustes','dito'],['13h00','@code-reviewer começou','visto']]},
+{id:'medidas-margem',gh:{n:38},t:'Medidas de margem no painel',proj:'Painel de vendas',e:'trabalho',ag:'data-scientist',rev:'code-reviewer',s:'revisao',pr:'Normal',ia:'Claude',sinal:'há 4 h',falta:'Revisão feita. Pode aprovar.',aprova:true,porque:'Duas áreas calculam margem de jeitos diferentes.',
+ c:[['Fórmula única combinada com o financeiro',P,'ata de 8 de dezembro'],['Total bate com o fechamento de novembro',P,'diferença de R$ 0,00'],['Medida documentada',P,'dicionário atualizado']],f:['modelo/medidas.dax'],h:[['11h20','@code-reviewer terminou sem ressalvas','visto'],['10h30','@code-reviewer começou','visto']]},
+{id:'publicar-docs',t:'Publicar a documentação no GitHub',proj:'Portal de envios',e:'pessoal',ag:'committer',rev:'',s:'espera',pr:'Normal',ia:'Claude',sinal:'há 3 h',pergunta:'Posso enviar 3 commits para o GitHub?',detalhe:'Sai do seu computador e fica público. A equipe nunca faz isso sozinha.',op:['Enviar os 3 commits…','Agora não'],porque:'A documentação nova só existe aqui.',
+ c:[['Guia de instalação testado do zero',P,'instalado em pasta vazia'],['Sem segredo nos arquivos',P,'varredura limpa'],['Publicado',N,'']],f:['README.md','docs/instalar.md'],tam:'Pequeno',tipo:'Documentação',envio:{repo:'github.com/voce/portal-envios',pub:true,ramo:'main',L:[['a41c9e2','docs: guia de instalação do zero'],['7be0d13','docs: página inicial da documentação'],['c92f5a8','docs: corrige os links quebrados']]},h:[['12h31','@committer parou e pediu sua decisão','visto'],['11h30','3 commits gravados neste computador','visto']]},
+{id:'card-duplicado',t:'Importação por endereço de internet',proj:'Portal de envios',e:'pessoal',ag:'product-manager',rev:'',s:'espera',pr:'Baixa',ia:'Claude',sinal:'há 6 h',pergunta:'Este cartão repete outro. Qual fica?',detalhe:'Tem o mesmo título de um cartão criado ontem, com 5 critérios. Este só tem o título.',op:['Manter o completo','São trabalhos diferentes'],porque:'',c:[],f:[],h:[['9h40','O Hub achou o título repetido','visto']]},
+{id:'tipos-sem-aviso',tipo:'Correção',t:'Checagem de tipos sem avisos',proj:'Portal de envios',e:'pessoal',ag:'developer',rev:'code-reviewer',s:'pronto',pr:'Normal',ia:'Claude',sinal:'há 1 h',porque:'41 avisos escondiam os erros de verdade.',c:[['Zero avisos',P,'tsc terminou com 0'],['Nenhum aviso silenciado',P,'busca por ts-ignore: 0'],['Testes passam',P,'212 de 212']],f:['apps/web/tsconfig.json'],h:[['14h31','Todas as provas conferidas','visto']]},
+{id:'eda-clima',t:'Análise exploratória dos dados de clima',proj:'Estatística II',e:'estudo',ag:'data-scientist',rev:'',s:'feito',quando:'hoje, 11h30',pr:'Normal',ia:'Claude',porque:'',c:[['Faltantes tratados',P,''],['5 gráficos comentados',P,''],['Hipóteses anotadas',P,'']],f:[],h:[]},
+{id:'instalador',t:'Instalador funciona em pasta vazia',proj:'Portal de envios',e:'pessoal',ag:'devops',rev:'',s:'feito',quando:'ontem',pr:'Normal',ia:'Claude',porque:'',c:[['Windows',P,''],['Linux',P,'']],f:[],h:[]},
+{id:'dicionario',t:'Dicionário de dados do painel',proj:'Painel de vendas',e:'trabalho',ag:'tech-writer',rev:'',s:'feito',quando:'ontem',pr:'Normal',ia:'Claude',porque:'',c:[['48 campos descritos',P,''],['Revisado',P,'']],f:[],h:[]},
+{id:'links-envio',gh:{n:15},tam:'Grande',tipo:'Construir',t:'Links de envio sem conta',proj:'Portal de envios',e:'pessoal',ag:'developer',rev:'code-reviewer',s:'fila',pr:'Alta',ia:'Claude',porque:'Quem manda arquivo uma vez por mês não vai criar conta.',c:[['Link expira',N,''],['Link pode ser cancelado',N,''],['Tamanho máximo respeitado',N,''],['Aparece na lista de quem criou',N,'']],f:['apps/api/links'],h:[]},
+{id:'carga-lojas',t:'Carga diária das vendas por loja',proj:'Painel de vendas',e:'trabalho',ag:'developer',rev:'code-reviewer',s:'fila',pr:'Alta',ia:'Claude',sinal:'há 1 h',falhou:'O arquivo de lojas mudou de nome e a carga não achou "lojas_2026.csv".',exec:'x1',tam:'Médio',tipo:'Correção',porque:'O painel só atualiza quando alguém lembra de rodar a carga.',c:[['Carga roda sozinha às 6h',N,''],['Falha avisa em até 5 minutos',N,'']],f:['etl/carga_lojas.py'],h:[['14h41','A execução terminou com erro','visto'],['14h38','@developer começou','visto']]},
+{id:'lista-3',agenda:{d:4,hr:7,rep:'nunca',destino:'pasta'},t:'Lista 3 de Compiladores: análise sintática',proj:'Compiladores',e:'estudo',ag:'ai-engineer',rev:'',s:'fila',pr:'Alta',ia:'Claude',para:'amanhã',porque:'Entrega amanhã até 23h59. A equipe explica e confere; quem resolve é você.',c:[['Dicas por questão, sem a resposta',N,''],['Conferência do que você escrever',N,'']],f:[],h:[]},
+{id:'sazonalidade',agenda:{d:5,hr:7,rep:'nunca',destino:'pasta'},t:'Feriados e sazonalidade no modelo',proj:'Painel de vendas',e:'trabalho',ag:'data-scientist',rev:'code-reviewer',s:'fila',pr:'Normal',ia:'Claude',espera:'Modelo de previsão de demanda por loja',porque:'',c:[['Calendário de feriados por estado',N,''],['Ganho medido',N,'']],f:[],h:[]},
+{id:'avisos-app',t:'Avisos dentro do aplicativo',proj:'Portal de envios',e:'pessoal',ag:'developer',rev:'code-reviewer',s:'fila',pr:'Normal',ia:'Claude',espera:'Telas do fluxo de entrada',porque:'',c:[['Aviso chega em 1 minuto',N,''],['Pode ser silenciado',N,'']],f:[],h:[]},
+{id:'busca',t:'Busca por nome de arquivo',proj:'Portal de envios',e:'pessoal',ag:'developer',rev:'code-reviewer',s:'fila',pr:'Normal',ia:'Claude',espera:'Telas do fluxo de entrada',porque:'',c:[['Acha por parte do nome',N,''],['Responde em 300 ms',N,'']],f:[],h:[]},
+{id:'testes-limpeza',t:'Testes de fumaça depois da limpeza',proj:'Portal de envios',e:'pessoal',ag:'qa-engineer',rev:'',s:'fila',pr:'Normal',ia:'Claude',espera:'Limpeza do repositório, arquivo por arquivo',porque:'',c:[['Principais telas abrem',N,'']],f:[],h:[]},
+{id:'comparar-modelos',t:'Comparar três modelos de previsão',proj:'Painel de vendas',e:'trabalho',ag:'data-scientist',rev:'code-reviewer',s:'fila',pr:'Normal',ia:'Claude',tam:'Grande',porque:'O modelo atual erra mais nas lojas novas. Quero saber se outro erra menos, com o mesmo teste para todos.',c:[['Os três medidos no mesmo mês',N,''],['Tabela com o erro de cada modelo por loja',N,''],['Feriados com fonte',N,'']],f:['modelos/','painel/comparacao/'],h:[]},
+{id:'relatorio-semanal',t:'Relatório semanal de vendas',proj:'Painel de vendas',e:'trabalho',ag:'data-scientist',rev:'',s:'fila',pr:'Normal',ia:'Claude',tipo:'Rotina',agenda:{d:4,hr:8,rep:'semana',destino:'pasta'},porque:'Toda sexta alguém monta isto na mão.',c:[['Um PDF de 2 páginas com as 5 medidas',N,'']],f:['relatorios/'],h:[]},
+{id:'chave-clima',t:'Trocar a chave de acesso do serviço de clima',proj:'Estatística II',e:'estudo',ag:'devops',rev:'security-auditor',s:'fila',pr:'Alta',ia:'Claude',tipo:'Segurança',seg:true,porque:'',c:[['Chave antiga desligada',N,''],['Nada de chave em arquivo',N,'']],f:[],h:[]},
+{id:'ideia-streamlit',t:'Ver se o painel fica melhor em Streamlit',proj:'Painel de vendas',e:'trabalho',ag:'data-scientist',rev:'',s:'fila',pr:'Baixa',ia:'Claude',tipo:'Experimento',tam:'Experimento',porque:'Só para olhar e jogar fora se não valer.',c:[],f:[],h:[]},
+{id:'api-pagamento',t:'Cobrança por equipe',proj:'Portal de envios',e:'pessoal',ag:'developer',rev:'',s:'bloq',motivo:'Espero a conta do serviço de cobrança.',pr:'Normal',ia:'Claude',porque:'',c:[['Cobra no dia certo',N,'']],f:[],h:[]},
+{id:'tema-antigo',t:'Importar temas da versão 1',proj:'Portal de envios',e:'pessoal',ag:'designer',rev:'',s:'canc',pr:'Baixa',ia:'Claude',porque:'',c:[],f:[],h:[['ontem','Você cancelou: a versão 1 saiu do ar','visto']]},
+{id:'eda-antiga',t:'Primeira olhada nos dados do IBGE',proj:'Estatística II',e:'estudo',ag:'data-scientist',rev:'',s:'arq',quando:'há 20 dias',pr:'Normal',ia:'Claude',porque:'',c:[['Resumo dos campos',P,'']],f:[],h:[]}
+];
+// Ficha completa de alguns cartões: frente, etiquetas, pedido, prova esperada, escopo fora e o que mudou por fora
+const EXTRA={
+'telas-entrada':{frente:'Fluxo de entrada',tags:['telas','acessibilidade'],esperada:'Uma pessoa que nunca viu recusa um arquivo sem ajuda',nao:'Não muda a regra de envio no servidor',abordagem:'Protótipo das três telas, depois ligar nos dados'},
+'previsao-demanda':{frente:'Previsão',tags:['modelo'],esperada:'Erro menor que o da média de 4 semanas',nao:'Não publica nada no painel ainda'},
+'limpeza-repo':{frente:'Base do projeto'},'espec-tecnica':{frente:'Versão 2'},'links-envio':{frente:'Fluxo de entrada',tags:['envio']},'medidas-margem':{frente:'Painel'},'publicar-docs':{frente:'Versão 2'},'tipos-sem-aviso':{frente:'Base do projeto'},
+'carga-lojas':{frente:'Painel',tags:['carga'],esperada:'Painel com as vendas de ontem às 6h10'},'comparar-modelos':{frente:'Previsão'},'sazonalidade':{frente:'Previsão'},'relatorio-semanal':{frente:'Painel'},'avisos-app':{frente:'Fluxo de entrada',conflito:'Um critério novo apareceu no arquivo às 15h02, escrito por fora. Aqui ainda está a versão antiga.',conflitoDiff:['  - [ ] Aviso chega em 1 minuto','  - [ ] Pode ser silenciado','+ - [ ] Aviso chega mesmo com o aplicativo fechado']},'busca':{frente:'Fluxo de entrada'},'testes-limpeza':{frente:'Base do projeto'}};
+CARDS.forEach(c=>Object.assign(c,EXTRA[c.id]||{}));
+// quadro no volume de uso real: cartões gerados, só quando a pessoa pede o quadro cheio
+const FR={'Portal de envios':['Fluxo de entrada','Versão 2','Base do projeto','Segurança'],'Painel de vendas':['Painel','Previsão','Cargas'],'Estatística II':['Listas','Prova'],'Compiladores':['Listas','Trabalho final']};
+const VERB=['Revisar','Criar','Corrigir','Medir','Documentar','Testar','Resumir','Ligar','Separar','Conferir'],OBJ={'Portal de envios':['a tela de envio','o limite de tamanho','a fila de retidos','o registro de erros','a página de ajuda','o convite por link','a exportação em CSV','a contagem de arquivos'],'Painel de vendas':['o filtro de período','a carga de produtos','a medida de ticket médio','o mapa por região','a tabela de metas','o alerta de queda','a exportação para Excel','o cache das consultas'],'Estatística II':['o capítulo de testes de hipótese','a lista de regressão','as notas de aula','o resumo de probabilidade'],'Compiladores':['o analisador léxico','a tabela LL(1)','a árvore sintática','os casos de teste']};
+const volume=()=>{const P=[['Portal de envios','pessoal'],['Painel de vendas','trabalho'],['Estatística II','estudo'],['Compiladores','estudo']],S0=['fila','fila','fila','fila','fila','pronto','feito','feito','revisao','fila'],AG=['developer','data-scientist','designer','qa-engineer','tech-writer','ai-engineer','debugger'];
+return Array.from({length:44},(_,i)=>{const [p,e]=P[i%7>5?3:i%3===0?0:i%3===1?1:i%2?2:0],o=OBJ[p][i%OBJ[p].length],s=S0[i%S0.length],tipo=i%9===4?'Correção':i%11===7?'Documentação':'Construir',pr=i%13===3?'Urgente':i%5===1?'Alta':i%7===2?'Baixa':'Normal';
+return {id:'v'+i,t:VERB[i%VERB.length]+' '+o+(i>19?' (parte '+(1+i%3)+')':''),proj:p,e,ag:AG[i%AG.length],rev:'code-reviewer',s,pr,ia:'Claude',tipo,tam:i%6===0?'Grande':i%4===0?'Pequeno':'Médio',frente:FR[p][i%FR[p].length],tags:[],porque:'Cartão de exemplo para ver o quadro cheio.',quando:s==='feito'?'há '+(1+i%9)+' dias':'',falta:s==='revisao'?'1 critério sem prova':'',c:i%8===6?[]:[['Funciona no caso comum',s==='fila'?0:2,s==='fila'?'':'testes passaram'],['Funciona com entrada vazia',s==='fila'?0:s==='revisao'?1:2,'']],f:[],h:[]};});};
+// Prova de cada critério: o que a pessoa abre antes de aprovar
+const PROVAS={'telas-entrada':{0:{tipo:'tela',t:'As telas de entrada no navegador',nota:'12 telas abertas, sem erro de console'},1:{tipo:'tela',t:'Conferência em 1440 e 390',nota:'24 capturas em .specs/logs/telas'}},
+'previsao-demanda':{0:{tipo:'tabela',t:'Erro por semana, base de comparação',cab:['Semana','Real','Média de 4 semanas','Erro'],L:[['45','1.204','1.010','16,1%'],['46','1.388','1.102','20,6%'],['47','1.295','1.097','15,3%'],['48','1.512','1.180','22,0%']],barras:[['Base: média de 4 semanas',18.2],['Modelo (informado pelo agente)',13.1]]},1:{tipo:'saida',t:'O que o agente informou, ainda não reproduzido',cmd:'python -m src.avaliar --janela 8',L:['semanas de teste: 8','erro base: 18,2%','erro modelo: 13,1%']}},
+'medidas-margem':{0:{tipo:'diff',t:'modelo/medidas.dax',L:['- Margem = SUM(Vendas[Receita]) - SUM(Vendas[Custo])','+ Margem = SUMX(Vendas, Vendas[Receita] - Vendas[Custo] - Vendas[Devolucao])','+ Margem % = DIVIDE([Margem], SUM(Vendas[Receita]))']},1:{tipo:'tabela',t:'Conferência com o fechamento de novembro',cab:['Fonte','Margem'],L:[['Painel','R$ 412.880,00'],['Fechamento','R$ 412.880,00'],['Diferença','R$ 0,00']]}},
+'tipos-sem-aviso':{0:{tipo:'saida',t:'Checagem de tipos',cmd:'npm run typecheck',L:['tsc -p apps/web','0 erros, 0 avisos','terminou com 0']},2:{tipo:'saida',t:'Testes',cmd:'npm test',L:['212 passaram, 0 falharam','terminou com 0']}}};
+const GATE_OUT={'painel-vendasTestes':'$ pytest -q\n.......F..........\nFAILED tests/test_carga.py::test_le_arquivo_de_lojas\nFileNotFoundError: dados/entrada/lojas_2026.csv\n1 falhou, 17 passaram em 8,7 s'};
+const VISTO={'telas-entrada':{arq:[['prototypes/entrada/Envio.html',0],['prototypes/entrada/Retidos.html',0]],cmd:[['node telas.cjs 1440','terminou com 0'],['node telas.cjs 390','terminou com 0']]},'previsao-demanda':{arq:[['notebooks/03_modelo.ipynb',0],['dados/saida/erro.csv',1]],cmd:[['jupyter nbconvert --execute 03_modelo.ipynb','terminou com 0']]},'limpeza-repo':{arq:[['apps/antigo/envio.ts',0],['docs/notas.md',0]],cmd:[]},'medidas-margem':{arq:[['modelo/medidas.dax',0]],cmd:[['python checks/dados.py','terminou com 0']]},'carga-lojas':{arq:[],cmd:[['python etl/carga_lojas.py','falhou']]},'tipos-sem-aviso':{arq:[['apps/web/tsconfig.json',0]],cmd:[['npm run typecheck','terminou com 0'],['npm test','terminou com 0']]}};
+// consumo só quando o motor informa; o resto é "não informado", nunca zero
+const TOK={x2:182,x4:96,x3:410,x1:38};
+const USO={x2:'Claude Opus, 182 mil tokens',x4:'Claude Sonnet, 96 mil tokens',x3:'Claude Sonnet, 410 mil tokens',x1:'Claude Sonnet, 38 mil tokens',x6:'Claude Sonnet, tokens não informados'};
+// d: 0 = segunda 7/12 ... 6 = domingo 13/12. Hoje = 3 (quinta, 10/12)
+const EV=[
+{id:'e1',d:0,a:8,b:10,t:'Aula de Estatística II',e:'estudo',k:'aula',r:true},{id:'e2',d:0,a:14,b:16,t:'Painel: revisão com o time',e:'trabalho',k:'plano'},
+{id:'e3',d:1,a:10,b:12,t:'Aula de Compiladores',e:'estudo',k:'aula',r:true},{id:'e4',d:1,a:19,b:20.5,t:'Estudo: análise léxica',e:'estudo',k:'estudo',feito:true},
+{id:'e5',d:2,a:9,b:12,t:'Painel: medidas de margem',e:'trabalho',k:'plano'},{id:'e6',d:2,a:18,b:19,t:'Treino',e:'pessoal',k:'plano',r:true},
+{id:'e7',d:3,a:8,b:10,t:'Aula de Estatística II',e:'estudo',k:'aula',r:true},{id:'e8',d:3,a:11,b:12,t:'Reunião do painel',e:'trabalho',k:'plano'},{id:'e9',d:3,a:18,b:19,t:'Treino',e:'pessoal',k:'plano'},{id:'e10',d:3,a:19.5,b:21,t:'Estudo: regressão logística',e:'estudo',k:'estudo',card:'resumo-regressao'},
+{id:'e11',d:4,a:10,b:12,t:'Aula de Compiladores',e:'estudo',k:'aula',r:true},{id:'e12',d:4,a:14,b:16,t:'Estudo: lista 3',e:'estudo',k:'estudo',card:'lista-3'},{id:'e13',d:4,t:'Entrega da lista 3',e:'estudo',k:'prazo',hora:'23h59'},
+{id:'e14',d:5,a:9,b:12,t:'Portal de envios: ver telas com calma',e:'pessoal',k:'plano'},{id:'e15',d:5,a:16,b:18,t:'Estudo: probabilidade',e:'estudo',k:'estudo'},
+{id:'e16',d:7,t:'Prova de Estatística II',e:'estudo',k:'prazo',hora:'8h'},{id:'e17',d:8,t:'Apresentar previsão de demanda',e:'trabalho',k:'prazo',hora:'15h'}];
+// O que a equipe fez hoje, por hora (na vida real: agent_start e agent_finish da linha do tempo)
+const TURNOS=[['developer',8.17,10.08,'pessoal','limpeza-repo','solto','Portal de envios','Parou de dar sinal'],['data-scientist',9.2,11.5,'estudo','eda-clima','','Estatística II','Terminou, 5 arquivos'],['data-scientist',14.33,15.67,'trabalho','previsao-demanda','vivo','Painel de vendas','Rodando'],['code-reviewer',10.5,11.33,'trabalho','medidas-margem','','Painel de vendas','Terminou sem ressalvas'],['code-reviewer',13,13.42,'pessoal','espec-tecnica','','Portal de envios','Terminou e pediu 2 ajustes'],['designer',13.17,15.67,'pessoal','telas-entrada','vivo','Portal de envios','Rodando'],['researcher',15.08,15.67,'estudo','resumo-regressao','vivo','Estatística II','Rodando'],['explorer',15.42,15.67,'pessoal',null,'vivo','Portal de envios','Rodando']];
+// Agentes rodando agora em qualquer projeto. org: quem abriu (o Hub guarda o registro e sabe parar; terminal, não). arq: mudou na pasta desde o início, sem certeza de quem.
+// passos: só com um gancho novo por ferramenta. Fato: [hora, texto, visto|dito|pasta]
+const VIVOS=[
+{ag:'designer',e:'pessoal',proj:'Portal de envios',sess:'harness',org:'terminal',desde:13.17,card:'telas-entrada',narq:12,ult:'15h39',arq:['prototypes/entrada/Envio.html','prototypes/entrada/Retidos.html'],passos:[['15h39','Alterou Envio.html e Retidos.html','visto'],['15h12','Rodou a checagem de telas','visto'],['14h55','Disse que revisou os textos','dito'],['14h02','Leu context/DESIGN.md','visto']]},
+{ag:'data-scientist',e:'trabalho',proj:'Painel de vendas',sess:'Painel de vendas',org:'hub',exec:'v1',desde:14.33,card:'previsao-demanda',narq:7,ult:'15h38',arq:['notebooks/03_modelo.ipynb','dados/saida/erro.csv'],passos:[['15h38','Rodou o notebook 03','visto'],['15h30','Disse que o erro caiu para 13,1%','dito'],['14h51','Leu src/features.py','visto']]},
+{ag:'researcher',e:'estudo',proj:'Estatística II',sess:'Estatística II',org:'hub',exec:'v2',desde:15.08,card:'resumo-regressao',narq:0,ult:'',arq:[],passos:[['15h39','Leu 2 capítulos da bibliografia','visto']]},
+{ag:'explorer',e:'pessoal',proj:'Portal de envios',sess:'harness',org:'terminal',desde:15.42,card:null,narq:12,ult:'15h39',le:true,arq:[],passos:[['15h36','Procurou onde o limite de tamanho é lido','visto']]}];
+const MAIS=[['qa-engineer','pessoal','Portal de envios',14.9,3],['tech-writer','trabalho','Painel de vendas',15.2,2],['ai-engineer','estudo','Compiladores',15.3,0],['security-auditor','pessoal','Portal de envios',15.35,0],['devops','trabalho','Painel de vendas',15.5,1],['guardian','pessoal','Portal de envios',15.55,4],['code-reviewer','trabalho','Painel de vendas',15.6,0],['tech-lead','pessoal','Portal de envios',15.62,1]].map((x,i)=>({ag:x[0],e:x[1],proj:x[2],sess:x[2],org:i%2?'terminal':'hub',exec:i%2?'':'v1',desde:x[3],card:null,narq:x[4],ult:x[4]?'15h3'+i:'',arq:[],passos:[]}));
+// Execuções que o Hub guarda: hoje ficam só na memória do servidor
+const LG=(L)=>L.map(x=>({t:x,k:/^erro|não encontrado|falhou/i.test(x)?'er':''}));
+const EXECS=[
+{id:'v1',card:'previsao-demanda',ag:'data-scientist',e:'trabalho',proj:'Painel de vendas',dia:'hoje',h:'14h20',ini:14.33,fim:'vivo',log:LG(['14:20 claude iniciou em painel-vendas','14:21 lendo notebooks/02_base.ipynb','14:51 gravou dados/saida/erro.csv','15:30 erro médio: 13,1% (base: 18,2%)','15:38 gravou notebooks/03_modelo.ipynb'])},
+{id:'v2',card:'resumo-regressao',ag:'researcher',e:'estudo',proj:'Estatística II',dia:'hoje',h:'15h05',ini:15.08,fim:'vivo',log:LG(['15:05 claude iniciou em estatistica-2','15:06 lendo bibliografia/cap4.pdf','15:21 lendo bibliografia/cap5.pdf'])},
+{id:'x1',card:'carga-lojas',ag:'developer',e:'trabalho',proj:'Painel de vendas',dia:'hoje',h:'14h38',min:3,fim:'erro',motivo:'Não achou lojas_2026.csv',log:LG(['14:38 claude iniciou em painel-vendas','14:39 lendo etl/carga_lojas.py','14:41 python etl/carga_lojas.py','erro: dados/entrada/lojas_2026.csv não encontrado','14:41 terminou com código 1'])},
+{id:'x2',card:'espec-tecnica',ag:'code-reviewer',e:'pessoal',proj:'Portal de envios',dia:'hoje',h:'13h00',min:25,fim:'ok',motivo:'Pediu 2 ajustes a @tech-lead',log:LG(['13:00 claude iniciou em portal-envios','13:25 STATUS: DONE_WITH_CONCERNS'])},
+{id:'x4',card:'medidas-margem',ag:'code-reviewer',e:'trabalho',proj:'Painel de vendas',dia:'hoje',h:'10h30',min:50,fim:'ok',motivo:'Sem ressalvas',log:LG(['10:30 claude iniciou em painel-vendas','11:20 STATUS: DONE'])},
+{id:'x3',card:'eda-clima',ag:'data-scientist',e:'estudo',proj:'Estatística II',dia:'hoje',h:'9h12',min:138,fim:'ok',motivo:'5 arquivos entregues',log:LG(['09:12 claude iniciou em estatistica-2','11:30 STATUS: DONE'])},
+{id:'x5',card:'carga-lojas',ag:'developer',e:'trabalho',proj:'Painel de vendas',dia:'ontem',h:'17h02',min:12,fim:'erro',motivo:'Não achou lojas_2026.csv',log:LG(['17:02 claude iniciou em painel-vendas','erro: dados/entrada/lojas_2026.csv não encontrado'])},
+{id:'x6',card:'instalador',ag:'devops',e:'pessoal',proj:'Portal de envios',dia:'ontem',h:'15h40',min:31,fim:'ok',motivo:'2 critérios com prova',log:LG(['15:40 claude iniciou em portal-envios','16:11 STATUS: DONE'])},
+{id:'x7',card:'dicionario',ag:'tech-writer',e:'trabalho',proj:'Painel de vendas',dia:'ontem',h:'11h15',min:44,fim:'ok',motivo:'48 campos descritos',log:LG(['11:15 claude iniciou em painel-vendas','11:59 STATUS: DONE'])},
+{id:'x8',card:'telas-entrada',ag:'designer',e:'pessoal',proj:'Portal de envios',dia:'8/12',h:'20h10',min:9,fim:'parou',motivo:'Você parou',log:LG(['20:10 claude iniciou em portal-envios','20:19 parado por você'])}];
+// Entregas por dia nos últimos 14 dias [trabalho, estudo, pessoal]
+const SERIE=[[1,0,2],[2,1,1],[0,0,3],[0,1,0],[2,0,1],[3,1,2],[1,0,1],[2,2,0],[1,0,4],[0,0,2],[0,1,1],[2,1,3],[1,1,1],[1,1,0]];
+const PROJS=[
+{id:'portal-envios',n:'Portal de envios',e:'pessoal',pasta:'projetos/portal-envios',ramo:'main',repo:'voce/portal-envios',pub:true,copia:'2 arquivos atrasados',gates:[['Tipos','npm run typecheck','ok','14h31','18 s'],['Testes','npm test','ok','14h31','1 min 12'],['Construção','npm run build','','nunca','']],rec:3},
+{id:'painel-vendas',n:'Painel de vendas',e:'trabalho',pasta:'projetos/painel-vendas',ramo:'main',repo:'voce/painel-vendas',pub:false,copia:'igual',gates:[['Testes','pytest -q','erro','14h40','9 s'],['Dados','python checks/dados.py','ok','ontem','4 s']],rec:0},
+{id:'estatistica-2',n:'Estatística II',e:'estudo',pasta:'projetos/estatistica-2',ramo:'main',repo:'',pub:false,copia:'igual',gates:[],rec:0},
+{id:'compiladores',n:'Compiladores',e:'estudo',pasta:'projetos/compiladores',ramo:'main',repo:'voce/compiladores',pub:false,copia:'sem a equipe',gates:[['Testes','make test','ok','8/12','6 s']],rec:0}];
+const ISSUES=[
+{n:15,resp:'',proj:'Portal de envios',k:'issue',t:'Links de envio sem conta',de:'voce',q:'há 5 dias',tags:['melhoria'],corpo:'Quem recebe o link envia sem criar conta.',crit:[],jaE:'links-envio'},
+{n:14,resp:'',proj:'Portal de envios',k:'issue',t:'Arquivo de 0 byte trava a fila',de:'marina-dev',q:'há 40 min',tags:['bug'],corpo:'Mandei um arquivo vazio e a fila parou até reiniciar.',crit:['Arquivo vazio é recusado com mensagem','A fila continua andando']},
+{n:13,resp:'voce',proj:'Portal de envios',k:'issue',t:'Mostrar o tamanho máximo antes de escolher o arquivo',de:'voce',q:'ontem',tags:['melhoria'],corpo:'Hoje só descubro o limite depois do erro.',crit:['O limite aparece ao lado do botão']},
+{n:43,resp:'',proj:'Painel de vendas',k:'issue',t:'Filtro de loja não limpa',de:'time-comercial',q:'há 2 h',tags:['bug'],corpo:'Depois de escolher uma loja, voltar para todas não funciona.',crit:['Voltar para todas as lojas mostra o total']},
+{n:42,proj:'Painel de vendas',k:'pr',t:'Atualiza a biblioteca de gráficos',de:'voce',q:'há 3 h',tags:['dependência'],corpo:'Pede a sua revisão antes de juntar.',crit:[]}];
+const IAS=[{n:'Claude',c:'claude',ok:true,v:'pronto',par:'é a fonte'},{n:'Codex',c:'codex',ok:false,v:'com defeito',par:'igual'},{n:'Gemini',c:'agy',ok:true,v:'pronto',par:'igual'},{n:'Cursor',c:'agent',ok:false,v:'não instalado',par:'3 arquivos atrasados'}];
+const MCPS=[['duckdb','DuckDB','Consulta arquivos CSV e Parquet na hora',true,''],['context7','Context7','Documentação de bibliotecas na versão certa',true,''],['mslearn','Microsoft Learn','Documentação oficial da Microsoft',false,''],['pbi','Power BI Modeling','Lê e ajusta o modelo do painel',false,''],['sql','SQL só leitura','Consulta o banco sem poder alterar',false,'SQL_READONLY_URL'],['playwright','Playwright','Abre e testa telas no navegador',true,'']];
+const INCID=[['8/12','agente-sem-prova','Um agente disse "pronto" e a prova não abria','agente',true],['5/12','gate-pulado','A checagem de tipos não rodou antes de gravar','regra',true],['10/12','pedido-vago','O pedido foi sem dizer quais arquivos mexer','pedido',false]];
+const RECON=[{id:'r1',t:'Instalador funciona em pasta vazia',de:'Em revisão',pa:'Gravado',pq:'2 commits citam este cartão',alta:true},{id:'r2',t:'Checagem de tipos sem avisos',de:'Pronto',pa:'Gravado',pq:'O commit 31fe0a mexeu nos mesmos arquivos',alta:true},{id:'r3',t:'Avisos dentro do aplicativo',de:'A seguir',pa:'Em andamento',pq:'1 arquivo parecido mudou',alta:false}];
+const FINDOS=[
+{ag:'code-reviewer',e:'pessoal',proj:'Portal de envios',h:'13h25',dur:'25 min',t:'Pediu 2 ajustes na especificação técnica',pede:'tech-lead',card:'espec-tecnica',arq:1},
+{ag:'committer',e:'pessoal',proj:'Portal de envios',h:'12h31',dur:'1 h 01',t:'Gravou 3 commits e parou para perguntar',pede:'você',card:'publicar-docs',arq:3},
+{ag:'data-scientist',e:'estudo',proj:'Estatística II',h:'11h30',dur:'2 h 18',t:'Terminou a análise dos dados de clima',pede:'',card:'eda-clima',arq:5},
+{ag:'code-reviewer',e:'trabalho',proj:'Painel de vendas',h:'11h20',dur:'50 min',t:'Terminou sem ressalvas',pede:'',card:'medidas-margem',arq:1}];
+// Divisão entre IAs. O Claude divide, revisa e junta. Cada parte roda numa cópia separada da pasta
+const MODS={Claude:[['Opus','low medium high'],['Sonnet','low medium high'],['Haiku','']],Gemini:[['Neon','low medium high xhigh'],['Carbon','low medium high'],['Helium','low medium high xhigh'],['Hydrogen','low medium high xhigh']],Codex:[['Padrão do Codex','']],Cursor:[['Padrão do Cursor','']]};
+const ESF={low:'baixo',medium:'médio',high:'alto',xhigh:'muito alto'};
+const COTA={Gemini:{h5:82,sem:64,volta:'18h10'}};
+const SESS=[
+{id:'lojas',ia:'Claude',mod:'Opus',proj:'Painel de vendas',e:'trabalho',t:'Erro alto nas lojas novas',card:'comparar-modelos',msgs:[['eu','O modelo erra muito nas lojas novas. Outro erraria menos?'],['fz','leu notebooks/02_base.ipynb'],['fz','leu dados/saida/erro.csv'],['cl','Nas lojas com menos de 6 meses o erro é 2,1 vezes maior. O modelo depende de histórico que elas não têm.'],['cl','Vale comparar com um sazonal e um de árvores, no mesmo mês. Dá para fazer os dois ao mesmo tempo.'],['eu','Pode ser. Quero ver o erro por loja no final.']]},
+{id:'prova',ia:'Gemini',mod:'Carbon',proj:'Estatística II',e:'estudo',t:'Dúvidas de regressão para a prova',msgs:[['eu','Quando a razão de chances engana?'],['cl','Quando o evento é comum. Aí ela exagera o risco: com 50% de chance base, dobrar a razão não dobra o risco.']]}];
+const DIVS={'comparar-modelos':[
+{i:1,t:'Base comum, cortada por data',ag:'data-scientist',ia:'Claude',mod:'Sonnet',esf:'medium',pode:'editar',arq:['dados/base/'],dep:[],prova:'Nenhuma data de teste aparece no treino',rot:['revisao','aprov'],mud:[['dados/base/cortes.py',64,0],['dados/base/README.md',18,0]],nota:'Os cortes estão certos. Conferi três lojas à mão.',log:['lendo notebooks/02_base.ipynb','gravou dados/base/cortes.py','checagem Dados passou']},
+{i:2,t:'Feriados por estado, com a fonte',ag:'researcher',ia:'Gemini',mod:'Carbon',esf:'medium',pode:'ler',arq:[],dep:[],prova:'27 estados, cada um com o endereço da fonte',rot:['revisao','aprov'],mud:[],nota:'Fontes oficiais. Dois estados tinham data antiga; corrigi no resumo.',log:['lendo dados/base/README.md','entregou relatório: feriados por estado']},
+{i:3,t:'Modelo sazonal',ag:'data-scientist',ia:'Gemini',mod:'Neon',esf:'high',pode:'editar',arq:['modelos/sazonal/'],dep:[1],prova:'Erro médio medido em novembro',rot:['falhou','revisao','aprov'],mud:[['modelos/sazonal/treina.py',121,0],['modelos/sazonal/erro.csv',31,0]],nota:'Erro médio de 14,9%. Pior que o atual, mas o teste é justo.',motivo:'O teste parou: falta a loja 112 nos dados de março.',log:['lendo dados/base/cortes.py','gravou modelos/sazonal/treina.py','erro: loja 112 sem dados em março','terminou com código 1']},
+{i:4,t:'Modelo de árvores',ag:'data-scientist',ia:'Gemini',mod:'Neon',esf:'xhigh',pode:'editar',arq:['modelos/arvores/'],dep:[1],prova:'Erro médio medido em novembro',rot:['cota','revisao','devolv','revisao','aprov'],mud:[['modelos/arvores/treina.py',148,0],['modelos/arvores/erro.csv',31,0]],nota:'Erro médio de 12,6%. É o melhor dos três.',fora:'dados/base/cortes.py',log:['lendo dados/base/cortes.py','gravou modelos/arvores/treina.py','limite de uso atingido']},
+{i:5,t:'Página que compara os três',ag:'designer',ia:'Claude',mod:'Opus',esf:'high',pode:'editar',arq:['painel/comparacao/'],dep:[2,3,4],prova:'Tabela com o erro de cada modelo por loja',rot:['revisao','aprov'],mud:[['painel/comparacao/pagina.py',96,0],['painel/comparacao/tabela.csv',12,0]],nota:'A tabela bate com os arquivos de erro dos modelos.',log:['lendo modelos/*/erro.csv','gravou painel/comparacao/pagina.py']}]};
+const CH='trama.demo.1';let S={};try{S=JSON.parse(localStorage.getItem(CH)||'{}');}catch(e){}
+S={amb:'tudo',tema:'escuro',mov:{},evs:[],evm:{},novos:[],div:{},parados:[],execs:[],gh:{},envs:[],casa:null,pf:'',antes:{},cheio:false,estudo:{},calmo:false,denso:false,trava:{},avisa:false,mcp:{},gate:{},cfg:{auto:false,max:4,ia:'Claude',arquiva:7},...S};
+const vivos=new Set();const guarda=()=>{try{localStorage.setItem(CH,JSON.stringify(S));}catch(e){}const D=document.documentElement.dataset;D.tema=S.tema;D.mov=S.calmo?'parado':'';D.denso=S.denso?'sim':'';};
+let n=0;const pinta=()=>{n++;guarda();vivos.forEach(c=>{try{c.setState({_n:n});}catch(e){}});};
+if(new URLSearchParams(location.search).get('limpo')!=null){S={amb:'tudo',tema:'escuro',mov:{},evs:[],evm:{},novos:[],div:{},parados:[],execs:[],gh:{},envs:[],casa:null,pf:'',antes:{},cheio:false,estudo:{},calmo:false,denso:false,trava:{},avisa:false,mcp:{},gate:{},cfg:{auto:false,max:4,ia:'Claude',arquiva:7}};}
+const q=(k)=>new URLSearchParams(location.search).get(k)||'';
+if(q('tema'))S.tema=q('tema');if(q('amb'))S.amb=q('amb');if(q('volume'))S.cheio=q('volume')!=='0';
+const t=window.trama={PAPEL,AMB,AGORA:15.67,HOJE:3,S,q,pinta,desfazer:null,aviso:'',
+estado:q('estado'),
+usar(c){vivos.add(c);},larga(c){vivos.delete(c);},
+muda(p,aviso,desfaz){Object.assign(S,p);if(aviso){t.aviso=aviso;t.desfazer=desfaz||null;clearTimeout(t._t);t._t=setTimeout(()=>{t.aviso='';pinta();},7000);}pinta();},
+nomeAmb:(e)=>(AMB.find(a=>a[0]===e)||['',''])[1],
+// cartões do quadro, mais as issues dos projetos em que "trazer do GitHub" está ligado
+todos(){return S.novos.concat(t.daqui(),CARDS,S.cheio?volume():[]);},
+cards(todos){if(t.estado==='vazio'||t.estado==='carregando')return [];const L=t.todos().map(c=>({...c,...(S.mov[c.id]||{})}));return todos?L:L.filter(c=>(S.amb==='tudo'||c.e===S.amb)&&(!S.pf||c.proj===S.pf));},
+// roda uma leitura sem o corte de ambiente e de projeto
+tudo(fn){const a=S.amb,p=S.pf;S.amb='tudo';S.pf='';try{return fn();}finally{S.amb=a;S.pf=p;}},
+frentes(){return [...new Set(t.todos().map(c=>(S.mov[c.id]||{}).frente??c.frente).filter(Boolean))].sort();},
+checagens(c){const p=t.proj(c.proj);return (p.gates||[]).map(g=>{const ok=(S.gate||{})[p.id+g[0]],r=ok?'ok':g[2];return {t:g[0],cmd:g[1],r,q:ok?'às 15h40':g[3]==='nunca'?'':(g[3].includes('h')?'às ':'em ')+g[3],saida:r==='erro'?GATE_OUT[p.id+g[0]]||'A checagem terminou com erro.':'',roda:()=>t.muda({gate:{...S.gate,[p.id+g[0]]:true}},g[0]+' passou em '+p.n+'.')};});},
+etapas(c){const R=['Pedido','Critérios','Execução','Checagens','Revisão','Gravado'],i={fila:!c.c.length?1:2,andamento:2,revisao:4,espera:4,pronto:5,feito:6,bloq:2,canc:2,arq:5}[c.s]??2;return R.map((r,n)=>({r,k:n<i?'feito':n===i?'agora':'',cur:n===i?'step':'false'}));},
+falta(c){const k=t.conta(c),sem=k.n-k.ok-k.voce,cr=(n)=>n===1?'1 critério com prova':n+' critérios com prova',R=(falta,age)=>({falta,age});
+if(c.s==='espera')return R('sua resposta','você');if(c.s==='bloq')return R('desbloquear','você');if(['canc','arq','feito'].includes(c.s))return R('nada','ninguém');
+if(c.s==='fila'&&c.ia==='Claude'&&t.travada(c.proj))return R('autorizar o Claude em '+c.proj,'você');
+if(c.s==='fila')return c.falhou?R('tentar de novo','você'):c.espera?R('terminar "'+c.espera+'"','quem está naquele cartão'):!c.c.length?R('dizer quando está pronto','@product-manager propõe, você aprova'):R('começar','você');
+if(c.s==='andamento')return c.parado?R('um sinal do agente','você decide se espera'):R(sem>0?cr(sem):'mandar para revisão','@'+c.ag);
+if(c.s==='revisao')return sem>0?R(cr(sem),c.rev?'@'+c.rev:'você'):R('a sua aprovação','você');return R('gravar no Git','@committer, quando você mandar');},
+ligacoes(c){const T=t.cards(true),M=(x)=>({t:x.t,href:t.url('Cartao',{id:x.id}),s:{fila:'a seguir',andamento:'em andamento',revisao:'em revisão',espera:'espera você',pronto:'pronto',feito:'gravado',bloq:'bloqueado',canc:'cancelado',arq:'arquivado'}[x.s]});return {espera:c.espera?T.filter(x=>x.t===c.espera).map(M):[],libera:T.filter(x=>x.espera===c.t||x.mae===c.id).map(M)};},
+prontidao(c){return [['Problema dito',!!c.porque],['Critérios de pronto',!!c.c.length],['Prova esperada',!!c.esperada],['Arquivos em escopo',!!(c.f||[]).length],['Fora do escopo',!!c.nao],['Tipo e tamanho',!!(c.tipo&&c.tam)],['Quem confere',!!c.rev]];},
+passos(c,v){const i=v&&v.narq?2:1;return ['Amplificar o pedido','Dividir em passos','Executar','Checar'].map((r,n)=>({r,k:n<i?'feito':n===i?'agora':''}));},
+visto(c){const v=VISTO[c.id];if(v)return v;const p=c.h.filter(h=>h[2]==='pasta').length;return {arq:p?c.f.map(f=>[f,0]):[],cmd:[]};},
+diff(a){return ['@@ '+a+' @@','  # trecho de demonstração','- linhas = ler("dados/entrada/lojas.csv")','+ linhas = ler(caminho_das_lojas())','+ if not linhas:','+     raise ValueError("arquivo de lojas vazio")','  return linhas'];},
+prova(c,i){const x=c.c[i],p=(PROVAS[c.id]||{})[i];return p||{tipo:'saida',t:x[0],cmd:'',L:[x[2]||'Sem texto de prova.']};},
+uso(x){return x.fim==='vivo'?'Claude, consumo ao terminar':USO[x.id]||'Claude, tokens não informados';},
+volta(id){const a=(S.antes||{})[id];if(!a)return;const n={...S.antes};delete n[id];t.muda({mov:{...S.mov,[id]:a},antes:n},'Desfeito.');},
+daqui(){return ISSUES.filter(x=>x.k==='issue'&&!x.jaE&&(t.gh(x.proj).traz||(S.ghc||[]).includes(x.n))).map(x=>{const p=PROJS.find(y=>y.n===x.proj);return {id:'gh-'+x.n,t:x.t,proj:x.proj,e:p.e,ag:'developer',rev:'code-reviewer',s:'fila',pr:x.tags.includes('bug')?'Alta':'Normal',ia:'Claude',tipo:x.tags.includes('bug')?'Correção':'Construir',gh:{n:x.n},veio:x.de+', '+x.q,porque:x.corpo,c:x.crit.map(k=>[k,0,'']),f:[],h:[['hoje','Chegou do GitHub, nº '+x.n,'visto']]};});},
+esperam(todos){return t.cards(todos).filter(c=>c.s==='espera'||(c.s==='andamento'&&c.parado)||(c.s==='fila'&&c.falhou)||t.divPede(c));},
+card(id){const c=t.todos().find(x=>x.id===id);return c&&{...c,...(S.mov[id]||{})};},
+move(id,p,aviso,semVolta){const antes=S.mov[id];if(aviso)S.antes={...S.antes,[id]:antes||{}};const c0=t.card(id),fecha=p.s==='pronto'&&c0&&c0.s!=='pronto';t.muda({mov:{...S.mov,[id]:{...antes,...p}}},fecha?'Trama fechada. '+aviso:aviso,semVolta?null:()=>t.muda({mov:{...S.mov,[id]:antes}},'Desfeito.'));},
+// prende o Tab numa gaveta da própria tela
+prende(e,sel){if(e.key!=='Tab')return;const R=document.querySelector(sel);if(!R)return;const F=[...R.querySelectorAll('a,button,input,select,textarea,summary')].filter(x=>!x.disabled&&x.getClientRects().length),a=document.activeElement;if(!R.contains(a)){e.preventDefault();F[0].focus();}else if(e.shiftKey&&a===F[0]){e.preventDefault();F.at(-1).focus();}else if(!e.shiftKey&&a===F.at(-1)){e.preventDefault();F[0].focus();}},
+MODS,ESF,COTA,
+cota:(ia)=>ia==='Codex'||ia==='Cursor'?'Não informado':COTA[ia]?COTA[ia].h5+'% livres nas 5 horas, '+COTA[ia].sem+'% na semana':'O Hub ainda não lê a cota do '+ia,
+div(id){return (S.div||{})[id]||null;},
+divide(id,abre){if(!t.div(id)){const c=t.card(id),L=(DIVS[id]||[{i:1,t:'Levantar o que já existe',ag:'explorer',ia:'Gemini',mod:'Carbon',esf:'medium',pode:'ler',arq:[],dep:[],prova:'Lista de arquivos e riscos',log:['lendo a pasta do projeto']},{i:2,t:c.t,ag:c.depois||c.ag,ia:'Gemini',mod:'Neon',esf:'high',pode:'editar',arq:c.f.length?c.f:['trabalho/'],dep:[1],prova:c.c[0]?c.c[0][0]:'As checagens do projeto passam',log:['lendo o levantamento da parte 1']},{i:3,t:'Conferir do começo ao fim',ag:'qa-engineer',ia:'Claude',mod:'Opus',esf:'high',pode:'ler',arq:[],dep:[2],prova:'Cada critério com a prova ao lado',log:['lendo o resultado da parte 2']}]).map(x=>t.seg(c)&&x.ia!=='Claude'?{...x,ia:'Claude',mod:'Sonnet',esf:'medium'}:x);
+S.div={...S.div,[id]:{fase:'plano',subs:L.map(x=>({mud:[],nota:'Atende ao pedido.',rot:['revisao','aprov'],...x,st:'espera'}))}};}if(abre!==false)t.ir(t.url('Dividir',{id}));},
+divPoe(id,p,aviso){t.muda({div:{...S.div,[id]:{...t.div(id),...p}}},aviso);},
+parte(id,i,p,aviso){t.divPoe(id,{subs:t.div(id).subs.map(x=>x.i===i?{...x,...p}:x)},aviso);},
+solta(subs){let ap=subs.filter(x=>x.st==='roda'&&x.ia!=='Claude').length;return subs.map(x=>x.st==='espera'&&(x.ia==='Claude'||ap<2)&&x.dep.every(d=>{const y=subs.find(z=>z.i===d);return !y||y.st==='aprov'||y.st==='fora';})?(x.ia!=='Claude'&&ap++,{...x,st:'roda',ini:t.AGORA-.02}):x);},
+// quem recebe os dados e se já foi autorizado. Cartão de segurança fica sempre com o Claude
+QUEM:{Claude:'Anthropic',Gemini:'Google',Codex:'OpenAI',Cursor:'Cursor e a empresa do modelo'},
+autoriza(d){window.dispatchEvent(new CustomEvent('trama:autoriza',{detail:d}));},
+// Claude só executa em projeto autorizado. Na demonstração, Compiladores começa travado
+travada(p){return !!({Compiladores:true,...S.trava}[p]);},
+autorizaClaude(p,feito){t.autoriza({ia:'Claude',onde:'em '+p,sim:'Autorizar neste projeto',comando:'node scripts/hub.mjs claim',ok:()=>{t.muda({trava:{...S.trava,[p]:false}},'Claude autorizado em '+p+'.',()=>t.muda({trava:{...S.trava,[p]:true}},'Desfeito.'));feito&&feito();}});},
+console(k){const L=(S.cons||[]).filter(x=>x.k!==k);t.muda({cons:L.map(x=>({...x,min:L.length>1?true:x.min})).concat([{k}]).slice(-4)});setTimeout(()=>{const e=document.getElementById('cm-'+k.replace(/[^\w]/g,'-'));e&&e.focus();},60);},
+sessoes(){if(t.estado==='vazio')return [];return (S.sess||[]).concat(SESS.map(x=>({...x,...((S.sessM||{})[x.id]||{})}))).filter(x=>S.amb==='tudo'||x.e===S.amb);},
+sessPoe(id,p){if((S.sess||[]).some(x=>x.id===id))t.muda({sess:S.sess.map(x=>x.id===id?{...x,...p}:x)});else t.muda({sessM:{...S.sessM,[id]:{...((S.sessM||{})[id]),...p}}});},
+abreSessao(o,feito){const faz=()=>{const id='s'+Date.now(),p=t.proj(o.proj);t.muda({sess:[{id,ia:o.ia,mod:o.mod,proj:o.proj,e:p.e||'pessoal',t:o.v.slice(0,60),msgs:[['eu',o.v],['hb','Demonstração: a resposta do '+o.ia+' aparece aqui.']]},...(S.sess||[])]});feito(id);};const ch='sessao:'+o.proj;if(o.ia==='Claude'||(S.aut||{})[ch])return faz();t.autoriza({ia:o.ia,chave:ch,edita:false,onde:'para conversar sobre '+o.proj,sim:'Autorizar esta sessão',ok:faz});},
+sessCard(id){const x=t.sessoes().find(y=>y.id===id);if(x.card)return x.card;const c='novo-'+Date.now();t.muda({novos:[{id:c,t:x.t,proj:x.proj,e:x.e,ag:'developer',rev:'code-reviewer',s:'fila',pr:'Normal',ia:'Claude',porque:x.msgs.find(m=>m[0]==='eu')[1],c:[],f:[],h:[['15h40','Saiu de uma sessão com o '+x.ia,'visto']]},...S.novos]});t.sessPoe(id,{card:c});return c;},
+// uma conversa: sessão (s:id) ou parte de uma divisão (d:cartão:parte)
+conversa(k){const [q,id,i]=k.split(':'),R=(m)=>m.map(y=>({k:y[0],t:y[1]}));
+// registro fixado no pé, sem cobrir o trabalho
+if(q==='x'){const x=t.tudo(()=>t.exec(k.slice(2)));if(!x)return null;const c=t.card(x.card);return {t:c.t,ia:'Claude',e:x.e,st:'@'+x.ag+', registro '+(x.fim==='vivo'?'ao vivo':'encerrado')+'. O Hub só copia.',fala:x.log.map(l=>({k:l.k?'no':'fz',t:l.t})),escreve:false,roda:x.fim==='vivo',manda:()=>{},ac:[['b','Abrir inteiro',()=>t.janela('exec',{id:x.id})]]};}
+if(q==='s'){const a=S.amb;S.amb='tudo';const x=t.sessoes().find(y=>y.id===id);S.amb=a;if(!x)return null;const term=!!x.term;return {t:x.t,ia:x.ia,e:x.e,st:term?'Com você no terminal. O Hub não vê o que acontece lá.':x.mod+', só lê. Envia para '+t.QUEM[x.ia]+'.',fala:R(x.msgs),escreve:!term,roda:false,manda:(v)=>t.sessPoe(id,{msgs:x.msgs.concat([['eu',v],['hb','Demonstração: a resposta do '+x.ia+' aparece aqui.']])}),ac:term?[['b b1','Voltar para o Hub',()=>t.sessPoe(id,{term:false})]]:[['b','Abrir inteira',()=>t.ir(t.url('Sessoes',{id}))],['b','Abrir no terminal',()=>{t.sessPoe(id,{term:true});t.muda({},'Abriu no Windows Terminal, na mesma conversa. Aqui fica em pausa.');}]]};}
+const d=t.div(id),c=t.card(id),x=d&&d.subs.find(y=>y.i===+i);if(!x)return null;const roda=x.st==='roda',vc=x.st==='voce',nada=d.fase==='plano'||x.st==='espera',L=nada?[]:roda?x.log.slice(0,2):x.log;
+return {t:x.i+'. '+x.t,ia:x.ia,e:c.e,roda,escreve:!nada&&!vc&&d.fase!=='junto',st:vc?'Com você no terminal. Nada automático roda até você recolher.':nada?'Ainda não começou.':(roda?'Rodando. ':'')+x.mod+(x.esf?', '+ESF[x.esf]:'')+'. '+(x.pode==='ler'?'Só lê':'Edita só na cópia')+', sem comandos. Envia para '+t.QUEM[x.ia]+'.',
+fala:R(L.map(l=>[/^erro|código 1|limite/.test(l)?'no':'fz',l]).concat(!nada&&x.i===1?[['no','Recusado: rodar python. IA não roda comando aqui; o Hub roda as checagens.']]:[],x.fala||[])),
+manda:(v)=>t.parte(id,x.i,{fala:(x.fala||[]).concat([['eu',v],['hb',roda?'Na fila. Vai quando este turno acabar.':'Demonstração: começaria um novo turno.']])}),
+ac:nada?[]:vc?[['b b1','Recolher resultado',()=>t.parte(id,x.i,{st:'revisao'},'O Hub confere a mudança e o Claude revisa.')]]:(roda?[['b','Parar',()=>t.janela('parar',{id:'d-'+id+'-'+x.i})]]:[]).concat(['falhou','cota','roda'].includes(x.st)?[['b','Abrir no terminal',()=>t.parte(id,x.i,{st:'voce'},'Abriu no Windows Terminal, na cópia desta parte. O Hub parou a execução dele.')]]:[],[['b','Ver divisão',()=>t.ir(t.url('Dividir',{id,parte:x.i}))]])};},
+// só na demonstração: um passo do trabalho das IAs
+avanca(id){const d=t.div(id);if(!d||d.fase!=='rodando')return;let L=d.subs.map(x=>{if(!['roda','revisao'].includes(x.st))return x;const [a,...r]=x.rot;return a==='devolv'?{...x,st:'roda',volta:'Claude devolveu: mexeu em '+x.fora+', que não é desta parte.',rot:r}:{...x,st:a||'aprov',rot:r};});L=t.solta(L);t.divPoe(id,{subs:L,fase:L.every(x=>x.st==='aprov'||x.st==='fora')?'juntar':'rodando'});},
+divPede(c){const d=t.div(c.id);if(!d||!['fila','andamento'].includes(c.s))return '';const n=d.subs.filter(x=>['falhou','cota'].includes(x.st)).length;return d.fase==='plano'?'Começo a divisão em '+d.subs.length+' partes?':d.fase==='juntar'?'Partes prontas. Mando para revisão?':n?(n===1?'1 parte parou':n+' partes pararam'):'';},
+janela(j,d){window.dispatchEvent(new CustomEvent('trama:janela',{detail:{j,...d}}));},
+delega(d){window.dispatchEvent(new CustomEvent('trama:delegar',{detail:d||{}}));},
+// ações que valem em qualquer tela. As sem volta abrem confirmação antes
+comeca(id){const c=t.card(id),sem=!c.c.length;if(c.ia==='Claude'&&t.travada(c.proj))return t.autorizaClaude(c.proj,()=>t.comeca(id));t.move(id,{s:'andamento',ag:sem?'product-manager':c.ag,depois:sem?c.ag:'',sinal:'agora',desde:t.hora(t.AGORA),ini:t.AGORA-.02,fato:sem?'Começou a propor os critérios':'Começou agora',parado:false,falhou:'',espera:undefined},'@'+(sem?'product-manager':c.ag)+' começou: '+c.t);},
+devolve(id){t.move(id,{s:'fila',parado:false,espera:undefined},'Voltou para "A seguir": '+t.card(id).t);},
+revisa(id){const c=t.card(id),k=t.conta(c);if(k.ok+k.voce<k.n)return t.janela('revisar',{id});t.move(id,{s:'revisao',falta:'Esperando @'+(c.rev||'code-reviewer')+' começar'},'Em revisão: '+c.t);},
+responde(c,i){if(c.envio&&i===0)return t.janela('enviar',{id:c.id});if(i===0)return t.move(c.id,{s:c.id==='card-duplicado'?'sumiu':'andamento',ini:t.AGORA-.02,fato:'Retomou com a sua resposta',sinal:'agora'},'Respondido: '+c.op[0]);t.move(c.id,{s:'fila'},'Respondido: '+c.op[1]);},
+// o que espera a pessoa: a mesma lista em Hoje, no Quadro e no selo
+decide(){const C=t.cards(),b=(c)=>({id:c.id,c,mk:'mk m-'+c.ag+' e-'+c.e,href:t.url('Cartao',{id:c.id})});return C.filter(c=>c.s==='espera').map(c=>({...b(c),de:'@'+c.ag+' parou '+c.sinal+' · '+c.proj,q:c.pergunta,d:c.detalhe,a:c.op[0],b:c.op[1],sim:()=>t.responde(c,0),nao:()=>t.responde(c,1)}))
+.concat(C.filter(c=>c.s==='fila'&&c.falhou).map(c=>({...b(c),de:'@'+c.ag+' falhou '+c.sinal+' · '+c.proj,q:c.t+' parou com erro',d:c.falhou,a:'Tentar de novo',b:'Ver o registro',sim:()=>t.comeca(c.id),nao:()=>t.janela('exec',{id:c.exec})})))
+.concat(C.filter(c=>c.s==='andamento'&&c.parado).map(c=>({...b(c),de:'@'+c.ag+' sem sinal '+c.sinal+' · '+c.proj,q:'Devolvo para a fila?',d:c.t+'. O que ele mudou continua na pasta.',a:'Devolver para a fila',b:'Esperar mais',sim:()=>t.devolve(c.id),nao:()=>t.move(c.id,{parado:false,ini:8.17,fato:'Esperando sinal'},'Certo. Aviso de novo em 2 horas.')})))
+.concat(C.filter(c=>t.divPede(c)).map(c=>{const f=t.div(c.id).fase;return {...b(c),de:'Claude coordena · '+c.proj,q:t.divPede(c),d:c.t+(f==='plano'?'. Nada roda antes de você aprovar.':f==='juntar'?'. O Claude aprovou todas.':'. As outras continuam.'),a:f==='plano'?'Ver a divisão':f==='juntar'?'Ver e juntar':'Ver o que houve',b:'Abrir cartão',sim:()=>t.divide(c.id),nao:()=>t.janela('cartao',{id:c.id})};}));},
+eventos(){const L=EV.concat(S.evs).map(e=>({...e,...(S.evm[e.id]||{})})).filter(e=>!e.fora);return S.amb==='tudo'?L:L.filter(e=>e.e===S.amb);},
+turnos(){if(t.estado==='vazio'||t.estado==='carregando')return [];return TURNOS.filter(x=>(S.amb==='tudo'||x[3]===S.amb)&&(!S.pf||x[6]===S.pf));},
+vivos(todos){if(t.estado==='vazio'||t.estado==='carregando')return [];const n=+q('agentes')||0,L=VIVOS.concat(n>4?MAIS.slice(0,n-4):[]).map(x=>({...x,id:x.ag+'-'+x.desde})).filter(x=>{if(S.parados.includes(x.id))return false;if(!x.card)return true;const c=t.card(x.card);return c.s==='andamento'&&c.ag===x.ag&&!c.parado;});
+t.cards(true).forEach(c=>{const d=t.div(c.id);if(d&&c.s==='andamento'){d.subs.filter(x=>x.st==='roda').forEach(x=>L.push({id:'d-'+c.id+'-'+x.i,ag:x.ag,e:c.e,proj:c.proj,sess:c.proj,org:'hub',exec:'n:'+c.id+':'+x.i,desde:x.ini||t.AGORA-.02,card:c.id,parte:x.i,pt:x.t,ia:x.ia,le:x.pode==='ler',narq:0,ult:'',arq:[],passos:[]}));return;}if(c.s==='andamento'&&!c.parado&&!L.some(x=>x.card===c.id))L.push({id:'c-'+c.id,ag:c.ag,e:c.e,proj:c.proj,sess:c.proj,org:'hub',exec:'n:'+c.id,desde:c.ini||t.AGORA-.02,card:c.id,narq:0,ult:'',arq:[],passos:[]});});return todos?L:L.filter(x=>(S.amb==='tudo'||x.e===S.amb)&&(!S.pf||x.proj===S.pf));},
+calados(){return t.cards().filter(c=>c.s==='andamento'&&c.parado).map(c=>({id:'s-'+c.id,ag:c.ag,e:c.e,proj:c.proj,org:'terminal',desde:8.17,card:c.id,narq:14,ult:'10h05',sinal:c.sinal}));},
+para(v){if(v.parte)return t.parte(v.card,v.parte,{st:'falhou',motivo:'Você parou esta parte.'},'Parte '+v.parte+' parou. As outras continuam.');const p={parados:S.parados.concat([v.id])};if(v.card)p.mov={...S.mov,[v.card]:{...S.mov[v.card],s:'fila',parado:false}};t.muda(p,(v.org==='hub'?'@'+v.ag+' parou.':'@'+v.ag+' saiu da lista.')+(v.card?' O cartão voltou para "A seguir".':''));},
+findos(){return t.estado==='vazio'?[]:FINDOS.filter(x=>S.amb==='tudo'||x.e===S.amb);},
+execs(){if(t.estado==='vazio'||t.estado==='carregando')return [];const V=t.vivos(true).filter(v=>v.org==='hub');const nv=V.filter(v=>v.exec.startsWith('n:')).map(v=>{const c=t.card(v.card);return {id:v.exec,card:c.id,ag:v.ag,e:v.e,proj:v.proj,dia:'hoje',h:t.hora(v.desde),ini:v.desde,fim:'vivo',log:[{t:'15:40 '+(v.ia||c.ia||'Claude').toLowerCase()+' iniciou'+(v.parte?' na parte '+v.parte:''),k:''}]};});
+return nv.concat(EXECS.map(x=>x.fim==='vivo'&&!V.some(v=>v.exec===x.id)?{...x,fim:'parou',min:Math.round((t.AGORA-x.ini)*60),motivo:'Você parou'}:x)).filter(x=>S.amb==='tudo'||x.e===S.amb);},
+exec(id){const a=S.amb;S.amb='tudo';const x=t.execs().find(y=>y.id===id);S.amb=a;return x;},
+dur(m){return m<60?m+' min':Math.floor(m/60)+' h '+String(m%60).padStart(2,'0');},
+semCartao(){return t.vivos().filter(x=>!x.card).length;},
+projs(todos){return PROJS.concat(S.envs).filter(p=>todos||S.amb==='tudo'||p.e===S.amb);},proj(n){return t.projs(true).find(p=>p.n===n)||{n:'Sem projeto',e:'',pasta:'projetos/avulsos',repo:'',gates:[],copia:''};},
+// GitHub: tudo desligado até a pessoa ligar. Na demonstração, só o Painel de vendas está ligado
+gh(n){return {traz:n==='Painel de vendas',leva:n==='Painel de vendas',...(S.gh[n]||{})};},ghMuda(n,p){t.muda({gh:{...S.gh,[n]:{...t.gh(n),...p}}});},
+seg:(c)=>!!c.seg||/segredo|senha|chave de acesso|vulnerab|brecha|token|credencia|invas/i.test(c.t+' '+c.porque),
+agendados(sem){const L=[];t.cards().filter(c=>c.agenda&&c.s==='fila').forEach(c=>{const a=c.agenda;for(let d=sem*7;d<sem*7+7;d++)if(d===a.d||(d>a.d&&(a.rep==='dia'||(a.rep==='semana'&&(d-a.d)%7===0)||(a.rep==='uteis'&&d%7<5))))L.push({c,d,hr:a.hr});});return L;},
+quandoAg(a){return !a?'':t.dia(a.d)+', '+t.hora(a.hr)+({semana:', toda semana',dia:', todo dia',uteis:', de segunda a sexta'}[a.rep]||'');},
+dia(d){return d===t.HOJE?'hoje':d===t.HOJE+1?'amanhã':['segunda','terça','quarta','quinta','sexta','sábado','domingo'][d%7]+', '+(7+d);},
+ISSUES,IAS,MCPS,INCID,RECON,SERIE,TOK,
+conta(c){const L=c.c;return {ok:L.filter(x=>x[1]===2&&x[3]!=='voce').length,voce:L.filter(x=>x[1]===2&&x[3]==='voce').length,dito:L.filter(x=>x[1]===1).length,n:L.length};},
+frase(c){const k=t.conta(c);return !k.n?'Sem critério de pronto':k.ok+' de '+k.n+' provados'+(k.voce?', '+k.voce+' por você':'')+(k.dito?', '+k.dito+' sem prova':'');},
+// faixas do pano: provado, confirmado por você, dito sem prova, em andamento, solto (sem sinal), falta
+pano(c){let deu=false;const anda=c.s==='andamento';const p=c.c.map(x=>{let k=x[1]===2&&x[3]==='voce'?'voce':['','dito','ok'][x[1]];if(!k&&anda&&!deu){deu=true;k=c.parado?'solto':'vai';}return {k:'pt '+k,l:k==='vai'};});return p.length?p:[{k:'pt',l:false}];},
+hora:(h)=>{const m=Math.round((h%1)*60);return Math.floor(h)+'h'+(m?String(m).padStart(2,'0'):'');},
+url:(tela,p)=>tela+'.dc.html'+(p?'?'+new URLSearchParams(p):''),ir:(u)=>{location.href=u;},
+abre(c){const w=window.trama;if(!w){(window.tramaEspera=window.tramaEspera||[]).push(c);return null;}w.usar(c);return w;}};
+guarda();(window.tramaEspera||[]).forEach(c=>{try{t.usar(c);c.setState({_n:1});}catch(e){}});window.tramaEspera=[];
+})();
+class Component extends DCLogic{renderVals(){return {};}}
+</script>
+</body>
+</html>

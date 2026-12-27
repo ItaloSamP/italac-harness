@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Experimentos · Trama</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+/* lista à esquerda, tabela de rodadas à direita: comparar é o trabalho desta tela */
+.xp{display:grid;grid-template-columns:240px minmax(0,1fr);gap:36px;align-items:start}
+.xp nav button{display:block;width:100%;text-align:left;border:0;border-left:3px solid transparent;background:none;padding:10px 12px;margin-bottom:4px;line-height:1.3;color:inherit;min-height:44px}.xp nav button:hover{background:var(--pano)}.xp nav button[aria-pressed=true]{background:var(--pano);border-left-color:var(--fio)}
+.xp h2{margin-bottom:6px}.xp section>section{margin-top:28px}
+.xt{width:100%;border-collapse:collapse;margin-top:14px}.xt th{text-align:left;font-size:14px;font-weight:600;color:var(--algodao3);padding:8px 12px 8px 0;border-bottom:2px solid var(--linha2)}.xt td{padding:10px 12px 10px 0;border-bottom:1px solid var(--linha);vertical-align:top;line-height:1.35;font-size:15px;overflow-wrap:anywhere}
+.xt .n{font:700 22px/1.1 var(--disp);white-space:nowrap}.xt input{width:20px;height:20px;accent-color:var(--fio)}.xt .mc{display:grid;place-items:center;width:44px;height:44px;margin:-10px 0 0 -12px}
+.xt tr.es td{background:var(--pano)}.pior{color:var(--urucum);font-weight:700}
+.cmpx{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:12px}.cmpx>div{background:var(--pano);border-top:3px solid var(--fio);padding:14px 16px;min-width:0}.cmpx pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 var(--mono,ui-monospace,monospace)}
+.cmpx mark{background:color-mix(in srgb,var(--fio) 28%,transparent);color:inherit;display:block}
+@media (max-width:900px){.xp{grid-template-columns:minmax(0,1fr);gap:20px}.cmpx{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:760px){.xt thead{display:none}.xt tr{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:2px 10px;padding:12px 0;border-bottom:1px solid var(--linha)}.xt td{border:0;padding:0}.xt td:nth-child(1){grid-row:span 3}.xt td:nth-child(3){grid-column:3;grid-row:1;text-align:right}.xt td:nth-child(n+4){grid-column:2/-1}.xt .mc{margin:0}}
+</style>
+</helmet>
+<dc-import name="Base" hint-size="0px,0px"></dc-import>
+<sc-if value="{{pronto}}" hint-placeholder-val="{{true}}">
+<div class="tl">
+<dc-import name="Topo" ativo="Experimentos" hint-size="100%,67px"></dc-import>
+<main>
+  <div class="cb2"><h1>Experimentos</h1><p>{{resumo}}</p><div class="dir"><div class="sg2" role="group" aria-label="Tipo de experimento"><button aria-pressed="{{vD}}" onClick="{{aD}}">Dados e modelos</button><button aria-pressed="{{vP}}" onClick="{{aP}}">Prompts</button></div><button class="b b1" onClick="{{novo}}">Novo experimento</button></div></div>
+  <sc-if value="{{carregando}}" hint-placeholder-val="{{false}}"><div role="status" aria-busy="true"><span class="so">Lendo os experimentos</span><div class="osso" style="height:280px"></div></div></sc-if>
+  <sc-if value="{{vazio}}" hint-placeholder-val="{{false}}"><div class="vazio"><h2>Nenhum experimento ainda</h2><p>Um experimento aparece quando a equipe mede o mesmo trabalho mais de uma vez, contra uma base: dois modelos, ou duas versões de um prompt.</p></div></sc-if>
+  <sc-if value="{{cheio}}" hint-placeholder-val="{{true}}"><div class="xp">
+    <nav aria-label="Experimentos"><sc-for list="{{L}}" as="x" hint-placeholder-count="2"><button class="{{x.k}}" aria-pressed="{{x.on}}" onClick="{{x.ir}}"><b>{{x.t}}</b><br><span class="p medio">{{x.s}}</span></button></sc-for><sc-if value="{{nenhum}}" hint-placeholder-val="{{false}}"><p class="medio">Nenhum neste ambiente.</p></sc-if></nav>
+    <sc-if value="{{temE}}" hint-placeholder-val="{{true}}"><section aria-label="Rodadas">
+      <h2>{{e.t}}</h2>
+      <p class="medio">{{e.medida}} Base: {{e.base}}</p>
+      <sc-if value="{{e.cardH}}" hint-placeholder-val="{{false}}"><p class="p" style="margin-top:4px"><a href="{{e.cardH}}">Cartão: {{e.cardT}}</a></p></sc-if>
+      <table class="xt"><thead><tr><th><span class="so">Comparar</span></th><th>Rodada</th><th>{{e.col}}</th><th>Contra a base</th><th>Com o quê</th><th>Consumo</th></tr></thead><tbody><sc-for list="{{runs}}" as="r" hint-placeholder-count="4"><tr class="{{r.k}}">
+        <td><label class="mc"><input type="checkbox" checked="{{r.sel}}" onChange="{{r.marca}}" aria-label="{{r.al}}" disabled="{{r.nao}}"></label></td>
+        <td><b>{{r.n}}</b><br><span class="p medio">{{r.q}}</span><sc-if value="{{r.escolhida}}" hint-placeholder-val="{{false}}"><br><span class="p">Escolhida por você</span></sc-if></td>
+        <td class="n">{{r.v}}</td>
+        <td><span class="{{r.dk}}">{{r.d}}</span></td>
+        <td class="p medio">{{r.com}}</td>
+        <td class="p fraco">{{r.uso}}</td></tr></sc-for></tbody></table>
+      <p class="p medio" style="margin-top:10px">{{dica}}</p>
+      <sc-if value="{{cmp}}" hint-placeholder-val="{{false}}"><section aria-labelledby="ct"><h2 id="ct">{{cmp.t}}</h2><p>{{cmp.res}}</p>
+        <div class="cmpx"><sc-for list="{{cmp.lados}}" as="c" hint-placeholder-count="2"><div><h3>{{c.n}}</h3><p class="p medio">{{c.sub}}</p><sc-if value="{{c.pre}}" hint-placeholder-val="{{false}}"><pre><sc-for list="{{c.linhas}}" as="l" hint-placeholder-count="3"><sc-if value="{{l.m}}" hint-placeholder-val="{{false}}"><mark>{{l.t}}</mark></sc-if><sc-if value="{{l.s}}" hint-placeholder-val="{{true}}"><span style="display:block">{{l.t}}</span></sc-if></sc-for></pre></sc-if><p class="p" style="margin-top:8px">{{c.err}}</p><div class="fxs" style="margin-top:10px"><button class="b" onClick="{{c.fica}}">{{c.ficaT}}</button></div></div></sc-for></div>
+      </section></sc-if>
+    </section></sc-if>
+  </div></sc-if>
+</main>
+</div>
+</sc-if>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+// dados de exemplo; quem mede é a equipe, a pessoa compara e escolhe
+const X=[
+{id:'demanda',k:'dados',e:'trabalho',card:'previsao-demanda',t:'Previsão de demanda por loja',medida:'Erro médio em 8 semanas que o modelo não viu; menor é melhor.',base:'repetir a mesma semana do ano anterior, 18,4%.',col:'Erro médio',b:18.4,menor:true,u:'%',dica:'vendas semanais, versão de 4 dez.',
+r:[['r4','Árvores com feriados','hoje, 14h20',11.2,'42 lojas, 8 semanas; lojas novas 19,8%','sem IA na rodada; 3 min','Erra mais nas 5 lojas com menos de um ano.'],['r3','Árvores simples','hoje, 11h05',13.1,'42 lojas, 8 semanas','sem IA na rodada; 2 min','Perde a semana do Natal.'],['r2','Sazonal com tendência','ontem',17.9,'42 lojas, 8 semanas','sem IA na rodada; 40 s','Quase igual à base.'],['r1','Rede neural pequena','ontem',null,'não terminou','','Faltou memória ao montar as janelas.']]},
+{id:'chamados',k:'prompts',e:'pessoal',t:'Classificar arquivos retidos',medida:'Acertos em 40 casos separados à mão; maior é melhor.',base:'regra por extensão do arquivo, 24 de 40.',col:'Acertos',b:24,menor:false,u:' de 40',dica:'mesmos 40 casos em todas as versões.',
+r:[['v3','Versão 3','hoje, 9h40',36,'Claude Sonnet, 40 casos','não informado','Erra 4: confunde planilha vazia com arquivo quebrado.','Classifique o arquivo retido.\nResponda só com: vazio, quebrado, grande ou outro.\nSe não der para saber, responda outro.\nUm arquivo só com cabeçalho é vazio.'],['v2','Versão 2','ontem',31,'Claude Sonnet, 40 casos','não informado','Erra 9, quase sempre em planilhas sem linhas.','Classifique o arquivo retido.\nResponda só com: vazio, quebrado, grande ou outro.\nSe não der para saber, responda outro.'],['v1','Versão 1','ontem',22,'Gemini, 40 casos','1% da semana','Fica abaixo da base: inventa categorias.','Diga qual é o problema deste arquivo.']]},
+{id:'resumo',k:'prompts',e:'estudo',t:'Resumo de aula em perguntas de revisão',medida:'Perguntas que você aceitou, em 20 geradas; maior é melhor.',base:'copiar os títulos dos slides, 6 de 20.',col:'Aceitas',b:6,menor:false,u:' de 20',dica:'mesma aula de Estatística II nas duas versões.',
+r:[['v2','Versão 2','8 dez',15,'Claude Haiku, aula 9','não informado','Cinco recusadas por perguntar só a definição.','Faça 20 perguntas desta aula.\nPeça aplicação, não definição.\nUma ideia por pergunta.'],['v1','Versão 1','3 dez',9,'Claude Haiku, aula 9','não informado','Onze recusadas: longas demais.','Faça 20 perguntas desta aula.']]}];
+const nf=(v)=>String(v).replace('.',',');
+class Component extends DCLogic{
+state={k:'',id:'',sel:null};
+componentDidMount(){const q=new URLSearchParams(location.search);this.setState({k:q.get('tipo')||'',id:q.get('id')||''});}
+componentWillUnmount(){window.trama&&window.trama.larga(this);}
+renderVals(){const t=window.trama;if(!t){(window.tramaEspera=window.tramaEspera||[]).push(this);return {};}t.usar(this);
+const s=this.state,S=t.S,vazio=t.estado==='vazio',car=t.estado==='carregando',alvo=X.find(x=>x.id===s.id),k=s.k||(alvo?alvo.k:'dados');
+const L=X.filter(x=>x.k===k&&(S.amb==='tudo'||x.e===S.amb)),E=L.find(x=>x.id===s.id)||L[0];
+const sel=E?(s.sel&&s.sel.e===E.id?s.sel.r:[]):[],esc=(S.esc||{})[E&&E.id];
+const dif=(x,v)=>{const d=Math.round((v-x.b)*10)/10,bom=x.menor?d<0:d>0;return d===0?['Igual à base','medio']:[nf(Math.abs(d))+(x.u==='%'?' pontos':'')+(bom?' melhor':' pior'),bom?'':'pior'];};
+const runs=E?E.r.map(r=>{const falhou=r[3]==null,on=sel.includes(r[0]),d=falhou?['Falhou: '+r[6],'pior']:dif(E,r[3]);return {k:on?'es':'',n:r[1],q:r[2],v:falhou?'sem número':nf(r[3])+E.u,d:d[0],dk:d[1],com:r[4],uso:r[5]||'não informado',sel:on,nao:falhou,al:'Comparar '+r[1],escolhida:esc===r[0],marca:()=>this.setState({sel:{e:E.id,r:on?sel.filter(y=>y!==r[0]):sel.concat([r[0]]).slice(-2)}})};}):[];
+let cmp=false;
+if(E&&sel.length===2){const [a,b]=sel.map(i=>E.r.find(r=>r[0]===i)).sort((x,y)=>E.r.indexOf(y)-E.r.indexOf(x)),d=Math.round((b[3]-a[3])*10)/10,bom=E.menor?d<0:d>0,la=(a[7]||'').split('\n'),lb=(b[7]||'').split('\n');
+cmp={t:a[1]+' e '+b[1],res:d===0?'Empate na medida.':b[1]+' é '+nf(Math.abs(d))+(E.u==='%'?' pontos':' casos')+(bom?' melhor':' pior')+' que '+a[1]+'. Medido em '+E.dica,
+lados:[[a,lb],[b,la]].map(([r,outro])=>({n:r[1],sub:nf(r[3])+E.u+' · '+r[4],pre:!!r[7],linhas:(r[7]||'').split('\n').map(l=>({t:l,m:!outro.includes(l),s:outro.includes(l)})),err:r[6],ficaT:esc===r[0]?'Escolhida':'Ficar com esta',fica:()=>{const antes=S.esc||{};t.muda({esc:{...antes,[E.id]:r[0]}},'Escolhida: '+r[1],()=>t.muda({esc:antes},'Desfeito.'));}}))};}
+const pede=()=>window.dispatchEvent(new CustomEvent('trama:delegar',{detail:{amb:E?E.e:'trabalho',quem:k==='prompts'?'ai-engineer':'data-scientist',pedido:'Novo experimento'+(E?' de '+E.t.toLowerCase():'')+': ',prova:'A mesma medida, contra a mesma base, em casos que o modelo não viu'}}));
+return {pronto:true,carregando:car,vazio,cheio:!vazio&&!car,
+resumo:car?'':vazio?'Nada medido ainda.':'O que foi medido, contra qual base, e o que você escolheu.',
+vD:k==='dados'?'true':'false',vP:k==='prompts'?'true':'false',aD:()=>this.setState({k:'dados',id:'',sel:null}),aP:()=>this.setState({k:'prompts',id:'',sel:null}),novo:pede,
+L:L.map(x=>{const ok=x.r.filter(r=>r[3]!=null),m=ok.reduce((a,r)=>(x.menor?r[3]<a[3]:r[3]>a[3])?r:a,ok[0]);return {k:'e-'+x.e,t:x.t,s:'Melhor: '+nf(m[3])+x.u+', '+x.r.length+' rodadas',on:E&&x.id===E.id?'true':'false',ir:()=>this.setState({k,id:x.id,sel:null})};}),nenhum:!L.length,temE:!!E,
+e:E?{...E,base:E.base,cardH:E.card?t.url('Cartao',{id:E.card}):'',cardT:E.card&&t.card(E.card)?t.card(E.card).t:''}:{},runs,cmp,
+dica:sel.length===2?'':sel.length===1?'Marque mais uma rodada para ver as duas lado a lado.':'Marque duas rodadas para ver as duas lado a lado.'};}
+}
+</script>
+</body>
+</html>

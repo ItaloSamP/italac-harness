@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Sessões · Trama</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.ses{display:grid;grid-template-columns:250px minmax(0,1fr) 280px;gap:36px;align-items:start}
+.ses .li button{display:block;width:100%;text-align:left;border:0;border-left:6px solid color-mix(in srgb,var(--fio) 45%,var(--tear));background:none;padding:10px 12px;margin-bottom:4px;line-height:1.3;color:inherit}.ses .li button:hover{background:var(--pano)}.ses .li button[aria-pressed=true]{background:var(--pano);border-left-color:var(--fio)}
+.cv{display:flex;flex-direction:column;min-height:min(62vh,640px);background:var(--pano);border-top:8px solid var(--fio)}.cv .fal{padding:22px 24px;gap:14px;font-size:17px;max-height:56vh}.cv .fal .fz{font-size:14px}
+.cv form{border-top:1px solid var(--linha);padding:14px 24px 16px;display:flex;flex-direction:column;gap:10px}.cv form .fxs select{width:auto;min-height:40px;padding:4px 8px}
+.duas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--linha);flex:1}.duas>section{background:var(--pano);padding:18px 20px;display:flex;flex-direction:column;gap:10px;min-width:0;overflow-wrap:anywhere}.duas .fxs{margin-top:auto}.perg{padding:18px 20px;border-bottom:1px solid var(--linha);overflow-wrap:anywhere}
+@media (max-width:900px){.duas{grid-template-columns:minmax(0,1fr)}}
+.prp{border:1px solid var(--fio);padding:14px 16px;margin:0 24px 18px;display:flex;flex-direction:column;gap:8px}
+@media (max-width:1180px){.ses{grid-template-columns:200px minmax(0,1fr)}.ses aside{grid-column:2}}
+@media (max-width:760px){.ses{grid-template-columns:minmax(0,1fr);gap:20px}.ses aside{grid-column:1}.cv{margin:0 -16px;order:-1}.cv .fal{padding:16px;max-height:none}.cv form{padding:12px 16px}.cv form .fxs select{min-height:44px}.prp{margin:0 16px 16px}}
+</style>
+</helmet>
+<dc-import name="Base" hint-size="0px,0px"></dc-import>
+<sc-if value="{{pronto}}" hint-placeholder-val="{{true}}">
+<div class="tl"><dc-import name="Topo" ativo="Sessões" hint-size="100%,67px"></dc-import>
+<main><div class="cb2"><h1>Sessões</h1><p>{{resumo}}</p><div class="dir"><button class="b b1" onClick="{{nova}}">Nova sessão</button></div></div>
+<div class="ses"><nav class="li" aria-label="Sessões"><sc-if value="{{vz}}" hint-placeholder-val="{{false}}"><p class="medio">Nenhuma ainda.</p></sc-if><sc-for list="{{L}}" as="x" hint-placeholder-count="2"><button class="{{x.k}}" aria-pressed="{{x.on}}" onClick="{{x.ir}}"><b>{{x.t}}</b><br><span class="p medio">{{x.s}}</span></button></sc-for></nav>
+<section class="{{ck}}" aria-label="Conversa"><sc-if value="{{cmp}}" hint-placeholder-val="{{false}}"><div><p class="perg"><span class="p medio">Você perguntou às duas</span><br><b>{{cmp.p}}</b></p><div class="duas"><sc-for list="{{cmp.L}}" as="r" hint-placeholder-count="2"><section aria-label="{{r.al}}"><h2>{{r.ia}}</h2><p class="p medio">{{r.meta}}</p><p>{{r.t}}</p><div class="fxs"><button class="b" onClick="{{r.fica}}">Continuar com esta</button></div></section></sc-for></div><p class="p fraco" style="padding:10px 20px">Respostas de exemplo. Nada foi enviado. As duas só leem.</p></div></sc-if><sc-if value="{{linear}}" hint-placeholder-val="{{true}}"><ol class="fal" tabindex="0" aria-label="Mensagens" aria-live="polite"><sc-for list="{{fala}}" as="f" hint-placeholder-count="4"><li class="{{f.k}}">{{f.t}}</li></sc-for></ol></sc-if>
+<sc-if value="{{n}}" hint-placeholder-val="{{false}}"><div style="padding:26px 24px;flex:1"><h2 style="font-size:38px;margin-bottom:8px">O que vamos fazer?</h2><p class="medio">Converse antes de virar trabalho. Nada muda no projeto enquanto vocês conversam.</p></div></sc-if>
+<sc-if value="{{prop}}" hint-placeholder-val="{{false}}"><div class="prp"><b>{{prop}}</b><span class="medio">{{propS}}</span><div class="fxs"><button class="b b1" onClick="{{divide}}">{{divT}}</button><sc-if value="{{podeC}}" hint-placeholder-val="{{false}}"><button class="b" onClick="{{cartao}}">Virar um cartão só</button></sc-if></div></div></sc-if>
+<sc-if value="{{escreve}}" hint-placeholder-val="{{true}}"><form onSubmit="{{manda}}"><label class="so" for="sm">Mensagem</label><textarea id="sm" name="m" class="in" rows="2" placeholder="{{ph}}"></textarea><div class="fxs"><sc-if value="{{n}}" hint-placeholder-val="{{false}}"><div class="fxs"><select class="in" aria-label="IA" value="{{ia}}" onChange="{{sIa}}"><option>Claude</option><option>Gemini</option></select><select class="in" aria-label="Modelo" value="{{mod}}" onChange="{{sMod}}"><sc-for list="{{mods}}" as="m" hint-placeholder-count="3"><option value="{{m}}">{{m}}</option></sc-for></select><select class="in" aria-label="Projeto" value="{{proj}}" onChange="{{sProj}}"><sc-for list="{{projs}}" as="m" hint-placeholder-count="3"><option value="{{m}}">{{m}}</option></sc-for></select></div></sc-if><sc-if value="{{n}}" hint-placeholder-val="{{false}}"><label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" checked="{{duas}}" onChange="{{sDuas}}" style="width:20px;height:20px;accent-color:var(--fio)">Perguntar às duas e comparar</label></sc-if><button class="b b1" type="submit" style="margin-left:auto">Mandar</button></div></form></sc-if></section>
+<aside><sc-if value="{{c}}" hint-placeholder-val="{{true}}"><div><details class="ex" open><summary><b>Com quem</b><span>{{c.ia}}, {{c.mod}}</span></summary><div class="medio">{{env}}</div></details><details class="ex" open><summary><b>Pode</b><span>Só ler</span></summary><div class="medio">Lê uma cópia do projeto. Não muda arquivo e não roda comando. Para mudar, vire um cartão.</div></details><details class="ex"><summary><b>Cota</b><span>{{cota}}</span></summary><div class="medio">Lida quando a sessão abre.</div></details><details class="ex"><summary><b>Saiu daqui</b><span>{{saiu}}</span></summary><div><sc-if value="{{cardH}}" hint-placeholder-val="{{false}}"><a href="{{cardH}}">{{cardT}}</a></sc-if></div></details><sc-if value="{{podeCmp}}" hint-placeholder-val="{{true}}"><div style="margin-top:16px"><button class="b" onClick="{{compara}}">{{cmpT}}</button></div></sc-if><div class="fxs" style="margin-top:16px"><button class="b" onClick="{{leva}}">Levar comigo</button><button class="b" onClick="{{term}}">Abrir no terminal</button></div><p class="p medio" style="margin-top:8px">Levar comigo deixa a conversa no pé de qualquer tela.</p></div></sc-if></aside></div></main></div>
+</sc-if>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic{
+state={id:null,ia:'',mod:'',proj:'',duas:false};
+componentDidMount(){const q=new URLSearchParams(location.search);if(q.get('nova'))this.setState({id:'nova',ia:q.get('ia')||''});if(q.get('id'))this.setState({id:q.get('id')});}
+componentWillUnmount(){window.trama&&window.trama.larga(this);}
+componentDidUpdate(){const e=document.querySelector('.cv .fal');if(e&&e._n!==e.children.length){e._n=e.children.length;e.scrollTop=e.scrollHeight;}}
+renderVals(){const t=window.trama;if(!t){(window.tramaEspera=window.tramaEspera||[]).push(this);return {};}t.usar(this);
+const s=this.state,A=t.sessoes(),id=s.id||(A[0]?A[0].id:'nova'),x=A.find(y=>y.id===id),P=t.projs(),ia=s.ia||'Claude',mods=t.MODS[ia].map(m=>m[0]),mod=mods.includes(s.mod)?s.mod:mods[0],proj=s.proj||(P[0]?P[0].n:'Sem projeto'),cv=x&&t.conversa('s:'+x.id),card=x&&x.card&&t.card(x.card);
+const outra=x&&x.ia==='Claude'?'Gemini':'Claude',ult=x?x.msgs.find(m=>m[0]==='eu'):null;
+const perg=x&&x.cmp?x.cmp.p:'',RESP=/loja|modelo/i.test(perg)?{Claude:'Provavelmente sim nas lojas com menos de um ano: um modelo que aprende entre lojas aproveita o histórico das parecidas. Antes de trocar, eu mediria o erro só nelas contra a base.',Gemini:'Vale testar um modelo sazonal por grupo de lojas. Com poucas semanas de dados o ganho pode ser pequeno; compare no mesmo período e com a mesma medida.'}:{Claude:'Demonstração: aqui aparece a resposta do Claude para a sua pergunta.',Gemini:'Demonstração: aqui aparece a resposta do Gemini para a mesma pergunta.'};
+const MODELO=(i)=>t.MODS[i][0][0],fica=(i)=>()=>{const antes={ia:x.ia,mod:x.mod,cmp:x.cmp,msgs:x.msgs},base=x.msgs.length>2?x.msgs:[['eu',x.cmp.p]];t.sessPoe(x.id,{ia:i,mod:MODELO(i),cmp:null,msgs:base.concat([['hb',RESP[i]]])});t.muda({},'A conversa segue com o '+i+'.',()=>t.sessPoe(x.id,antes));};
+const cmp=x&&x.cmp?{p:x.cmp.p,L:['Claude','Gemini'].map(i=>({ia:i,al:'Resposta do '+i,meta:MODELO(i)+' · '+(i==='Claude'?'22 s':'9 s')+' · custo não informado',t:RESP[i],fica:fica(i)}))}:false;
+return {pronto:true,cmp,linear:!!x&&!cmp,escreve:!cmp,duas:s.duas,sDuas:(e)=>this.setState({duas:e.target.checked}),podeCmp:!!x&&!cmp&&!!ult,cmpT:'Comparar com o '+outra,
+compara:()=>{const faz=()=>t.sessPoe(x.id,{cmp:{p:ult[1]}}),chave='sessao:'+x.proj;if(outra==='Claude'||(t.S.aut||{})[chave])return faz();t.autoriza({ia:'Gemini',chave,edita:false,onde:'para conversar sobre '+x.proj,sim:'Autorizar esta sessão',ok:faz});},
+resumo:A.length?(A.length===1?'1 conversa':A.length+' conversas')+'. Converse, delegue e veja a divisão sem sair daqui.':'Converse com uma IA e transforme a conversa em trabalho.',vz:!A.length,nova:()=>{this.setState({id:'nova'});setTimeout(()=>{const e=document.getElementById('sm');e&&e.focus();},50);},L:A.map(y=>({k:'e-'+y.e,t:y.t,s:y.ia+', '+y.proj,on:y.id===id?'true':'false',ir:()=>this.setState({id:y.id})})),
+ck:'cv e-'+(x?x.e:t.proj(proj).e||'tudo'),c:x||false,n:!x,fala:cv?cv.fala:[],prop:x&&x.msgs.length>1?(card?(t.div(x.card)?'Dividido entre IAs: '+card.t:'Virou cartão: '+card.t):'Pronto para virar trabalho?'):'',propS:card?(t.div(x.card)?'Acompanhe cada parte e a revisão do Claude.':'O Claude divide, você aprova, cada parte roda numa cópia.'):'O Claude divide em partes e escolhe a IA de cada uma. Você aprova antes.',podeC:!card,divT:card&&t.div(x.card)?'Ver a divisão':'Dividir entre IAs',divide:()=>t.divide(card?x.card:t.sessCard(x.id)),cartao:()=>{t.sessCard(x.id);t.muda({},'Cartão criado em "A seguir".');},
+ph:x?'Responder':'Ex.: outro modelo erraria menos nas lojas novas?',ia,sIa:(e)=>this.setState({ia:e.target.value}),mod,mods,sMod:(e)=>this.setState({mod:e.target.value}),proj,projs:P.map(p=>p.n),sProj:(e)=>this.setState({proj:e.target.value}),
+manda:(e)=>{e.preventDefault();const m=e.target.elements.m,v=m.value.trim();if(!v){m.focus();return;}if(x){m.value='';cv.manda(v);return;}if(s.duas){t.abreSessao({ia:'Gemini',mod:MODELO('Gemini'),proj,v},(i)=>{m.value='';t.sessPoe(i,{ia:'Claude',mod:MODELO('Claude'),cmp:{p:v}});this.setState({id:i,duas:false});});return;}t.abreSessao({ia,mod,proj,v},(i)=>{m.value='';this.setState({id:i});});},
+env:x?(x.ia==='Claude'?'Envia para: Anthropic.':'Envia para: Google.')+' Projeto '+x.proj+'.':'',cota:x?t.cota(x.ia):'',saiu:card?'1 cartão':'Nada ainda',cardH:card?t.url('Cartao',{id:x.card}):'',cardT:card?card.t:'',leva:()=>t.console('s:'+x.id),term:()=>cv.ac.find(q=>/terminal/.test(q[1]))[2]()};}
+}
+</script>
+</body>
+</html>

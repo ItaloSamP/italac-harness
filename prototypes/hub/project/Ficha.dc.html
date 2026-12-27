@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Peça: ficha do cartão</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+/* A ficha é a mesma na gaveta e na página: nada de recurso que só existe num dos dois */
+.fc{display:flex;flex-direction:column;min-width:0}
+.fc .cf0{background:var(--pano2);border-left:3px solid var(--urucum);padding:12px 14px;margin-bottom:16px;line-height:1.4}
+.fc .et{display:flex;gap:2px;margin-bottom:8px}.fc .et li{flex:1;min-width:0;font-size:13px;line-height:1.2;color:var(--algodao3);border-top:4px solid var(--linha);padding-top:5px}.fc .et li.feito{border-top-color:var(--fio);color:var(--algodao2)}.fc .et li.agora{border-top-color:var(--algodao);color:var(--algodao);font-weight:700}
+.fc .quem{display:flex;gap:6px 18px;flex-wrap:wrap;margin-bottom:16px;font-size:15px;line-height:1.35}.fc .quem b{font-weight:600;color:var(--algodao3);margin-right:6px}
+.fc .pq{font-size:17px;line-height:1.5;margin-bottom:16px;max-width:66ch}
+.fc .crs{display:flex;flex-direction:column}.fc .crs>li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:10px;padding:7px 0;line-height:1.35;border-bottom:1px solid var(--linha)}.fc .crs .pt{width:16px;height:16px;margin-top:3px;flex:none}
+.fc .crs .ln3{display:flex;gap:4px 14px;flex-wrap:wrap;align-items:center}.fc .st0{font-weight:600}
+.fc form{display:flex;gap:8px;margin-top:10px;width:100%}.fc form .in{min-height:40px}
+.fc .tecido{display:flex;gap:14px;align-items:center;margin-bottom:12px}.fc .tecido i{width:72px;height:32px;flex:none;background:color-mix(in srgb,var(--fio) 30%,var(--tear));position:relative}.fc .tecido i::after{content:"";position:absolute;inset:0;background:var(--fio);-webkit-mask:var(--m) 0 0/16px 16px;mask:var(--m) 0 0/16px 16px}
+.fc .fl li{display:flex;gap:8px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--linha);padding:4px 0;min-height:40px;overflow-wrap:anywhere}.fc .fl li>span{min-width:0}
+.fc .dp{display:grid;grid-template-columns:1fr 1fr;gap:12px}.fc .dp .in{min-height:40px}
+.fc .ck li{display:flex;gap:10px;padding:5px 0;line-height:1.35}.fc .ck i{width:14px;height:14px;flex:none;margin-top:3px;border:1px solid var(--linha2)}.fc .ck li.ok i{background:var(--fio);border-color:var(--fio)}
+.fc .fs li{display:grid;grid-template-columns:52px 14px minmax(0,1fr) auto;gap:10px;padding:7px 0;line-height:1.35;align-items:start}
+.fc .ex0{display:flex;gap:2px;margin-bottom:10px}.fc .ex0 li{flex:1;font-size:13px;line-height:1.2;padding:6px 8px;background:var(--tear);color:var(--algodao3)}.fc .ex0 li.feito{color:var(--algodao2);box-shadow:inset 0 -3px 0 var(--fio)}.fc .ex0 li.agora{background:var(--algodao);color:var(--tear);font-weight:700}
+.fc .saida{font:13px/1.55 var(--mono);background:var(--tear);border:1px solid var(--linha);padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:6px}
+@media (max-width:760px){.fc .dp{grid-template-columns:1fr}.fc .et li span{display:none}.fc .et li.agora span{display:inline}.fc form{flex-direction:column}.fc form .in{min-height:44px}.fc .ex0{flex-wrap:wrap}.fc .dp .in,.fc form .in{min-height:44px}.fc .ic{width:44px;height:44px}.fc .b{min-height:44px}.fc .lk{min-height:32px}}
+</style>
+</helmet>
+<sc-if value="{{pronto}}" hint-placeholder-val="{{true}}">
+<div class="{{raiz}}">
+  <sc-if value="{{conflito}}" hint-placeholder-val="{{false}}"><div class="cf0" role="alert"><b>O arquivo deste cartão mudou fora do Hub.</b><p class="p medio" style="margin:2px 0 10px">{{conflito}}</p><div class="fxs"><button class="b" onClick="{{verConflito}}">Ver o que mudou</button><button class="b" onClick="{{ficaArq}}">Ficar com o do arquivo</button><button class="b b0" onClick="{{ficaHub}}">Ficar com o meu</button></div></div></sc-if>
+  <ol class="et" aria-label="Etapas do cartão"><sc-for list="{{etapas}}" as="e" hint-placeholder-count="6"><li class="{{e.k}}" aria-current="{{e.cur}}"><span>{{e.r}}</span></li></sc-for></ol>
+  <p class="quem"><span><b>Falta</b>{{falta}}</span><span><b>Quem age</b>{{age}}</span></p>
+  <sc-if value="{{porque}}" hint-placeholder-val="{{true}}"><p class="pq">{{porque}}</p></sc-if>
+  <details class="ex" open="{{abreC}}"><summary><b>Pronto quando</b><span>{{frase}}</span></summary><div>
+    <sc-if value="{{fechado}}" hint-placeholder-val="{{false}}"><p class="tecido"><i aria-hidden="true"></i><span><b>Trama fechada.</b> {{fechado}}</span></p></sc-if>
+    <sc-if value="{{sem}}" hint-placeholder-val="{{false}}"><p class="medio" style="margin-bottom:8px">Ninguém escreveu ainda. Se começar assim, o @product-manager propõe os critérios primeiro.</p><button class="b" onClick="{{pedeC}}">Pedir critérios ao @product-manager</button></sc-if>
+    <ul class="crs"><sc-for list="{{crit}}" as="k" hint-placeholder-count="4"><li><span class="{{k.k}}" aria-hidden="true"></span><div><span>{{k.t}}</span><span class="ln3 p"><span class="{{k.sk}}">{{k.s}}</span><sc-if value="{{k.p}}" hint-placeholder-val="{{false}}"><span class="medio">{{k.p}}</span></sc-if><sc-if value="{{k.ver}}" hint-placeholder-val="{{false}}"><button class="lk p" onClick="{{k.abreP}}" aria-label="{{k.al}}">Ver a prova</button></sc-if><sc-if value="{{k.abre}}" hint-placeholder-val="{{false}}"><button class="lk p" onClick="{{k.ab}}">Informar a prova</button></sc-if></span>
+      <sc-if value="{{k.pede}}" hint-placeholder-val="{{false}}"><form onSubmit="{{k.salva}}"><label class="so" for="{{k.id}}">Prova deste critério</label><input id="{{k.id}}" name="prova" class="in" placeholder="Arquivo, teste ou resultado que prova isto"><button class="b" type="submit">Guardar prova</button></form></sc-if></div></li></sc-for></ul>
+    <form onSubmit="{{maisC}}"><label class="so" for="{{idC}}">Novo critério</label><input id="{{idC}}" name="nc" class="in" placeholder="Acrescentar um critério"><button class="b" type="submit">Acrescentar</button></form>
+  </div></details>
+  <details class="ex"><summary><b>Execuções</b><span>{{xv}}</span></summary><div>
+    <sc-if value="{{vivo}}" hint-placeholder-val="{{false}}"><ol class="ex0" aria-label="Passos desta execução"><sc-for list="{{passos}}" as="p" hint-placeholder-count="4"><li class="{{p.k}}">{{p.r}}</li></sc-for></ol><p class="p fraco" style="margin-bottom:6px">{{passosN}}</p></sc-if>
+    <ul><sc-for list="{{xs}}" as="x" hint-placeholder-count="1"><li style="padding:4px 0"><span>{{x.r}}</span> <span class="p medio">{{x.uso}}</span> <button class="lk" onClick="{{x.ver}}">Ver registro</button></li></sc-for></ul>
+    <sc-if value="{{xsem}}" hint-placeholder-val="{{false}}"><p class="medio">{{xsem}}</p></sc-if>
+    <sc-if value="{{xnada}}" hint-placeholder-val="{{false}}"><p class="medio">Nenhuma ainda.</p></sc-if>
+  </div></details>
+  <details class="ex"><summary><b>Pedido</b><span>{{pedidoV}}</span></summary><div>
+    <form onSubmit="{{salvaPedido}}" style="flex-direction:column;margin-top:0">
+      <label class="cp" for="{{idP}}">Problema<textarea id="{{idP}}" name="porque" class="in" rows="3">{{porque}}</textarea></label>
+      <label class="cp" for="{{idE}}">Como vai saber que deu certo<textarea id="{{idE}}" name="esperada" class="in" rows="2">{{esperada}}</textarea></label>
+      <div class="dp"><label class="cp" for="{{idO}}">Fora do escopo<textarea id="{{idO}}" name="nao" class="in" rows="2">{{nao}}</textarea></label><label class="cp" for="{{idA}}">Abordagem<textarea id="{{idA}}" name="abordagem" class="in" rows="2">{{abordagem}}</textarea></label></div>
+      <button class="b" type="submit" style="align-self:flex-start">Guardar o pedido</button></form>
+    <p style="margin-top:12px"><b>Pronto para começar: {{prontN}} de 7</b></p>
+    <ul class="ck"><sc-for list="{{pront}}" as="p" hint-placeholder-count="7"><li class="{{p.k}}"><i aria-hidden="true"></i><span>{{p.r}}<span class="so">{{p.al}}</span></span></li></sc-for></ul>
+  </div></details>
+  <details class="ex"><summary><b>Escopo</b><span>{{fv}}</span></summary><div>
+    <p class="p medio" style="margin-bottom:6px">O agente só pode mexer nisto. Mudança fora daqui aparece em vermelho.</p>
+    <ul class="fl mono"><sc-for list="{{arqs}}" as="f" hint-placeholder-count="2"><li><span>{{f.r}}</span><button class="ic" onClick="{{f.tira}}" aria-label="{{f.al}}"><svg width="16" height="16" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></li></sc-for></ul>
+    <form onSubmit="{{maisF}}"><label class="so" for="{{idF}}">Arquivo ou pasta</label><input id="{{idF}}" name="arq" class="in mono" placeholder="pasta/ ou pasta/arquivo.py"><button class="b" type="submit">Incluir</button></form>
+  </div></details>
+  <details class="ex"><summary><b>Classificação</b><span>{{classe}}</span></summary><div class="dp">
+    <label class="cp" for="{{idT}}">Tipo<select id="{{idT}}" class="in" value="{{tipo}}" onChange="{{sTipo}}"><option>Construir</option><option>Correção</option><option>Experimento</option><option>Documentação</option><option>Estudo</option><option>Rotina</option><option>Manutenção</option><option>Segurança</option></select></label>
+    <label class="cp" for="{{idTm}}">Tamanho<select id="{{idTm}}" class="in" value="{{tam}}" onChange="{{sTam}}"><option>Pequeno</option><option>Médio</option><option>Grande</option><option>Experimento</option></select></label>
+    <label class="cp" for="{{idFr}}">Frente<select id="{{idFr}}" class="in" value="{{frente}}" onChange="{{sFrente}}"><option value="">Nenhuma</option><sc-for list="{{frentes}}" as="x" hint-placeholder-count="3"><option value="{{x}}">{{x}}</option></sc-for></select></label>
+    <label class="cp" for="{{idTg}}">Etiquetas<input id="{{idTg}}" class="in" value="{{tags}}" onChange="{{sTags}}" placeholder="separadas por vírgula"></label>
+    <label class="cp" for="{{idM}}">Cartão-mãe<select id="{{idM}}" class="in" value="{{mae}}" onChange="{{sMae}}"><option value="">Nenhum</option><sc-for list="{{outros}}" as="x" hint-placeholder-count="3"><option value="{{x.v}}">{{x.r}}</option></sc-for></select></label>
+    <label class="cp" for="{{idD}}">Depende de<select id="{{idD}}" class="in" value="{{espera}}" onChange="{{sDep}}"><option value="">Nada</option><sc-for list="{{outros}}" as="x" hint-placeholder-count="3"><option value="{{x.r}}">{{x.r}}</option></sc-for></select></label>
+    <label style="display:flex;gap:10px;align-items:flex-start;min-height:44px;grid-column:1/-1;cursor:pointer"><input type="checkbox" checked="{{empresa}}" onChange="{{sEmp}}" style="width:20px;height:20px;accent-color:var(--fio);flex:none"><span><b>Dados de empresa.</b> <span class="medio">Só o Claude abre. IA de apoio fica travada neste cartão.</span></span></label>
+    <label style="display:flex;gap:10px;align-items:flex-start;min-height:44px;grid-column:1/-1;cursor:pointer"><input type="checkbox" checked="{{risco}}" onChange="{{sRisco}}" style="width:20px;height:20px;accent-color:var(--fio);flex:none"><span><b>Mexe em área sensível</b> <span class="medio">(login, senha, permissão, arquivo de usuário, dados pessoais, pagamento). Pede revisão de segurança e nunca vai para o GitHub.</span></span></label>
+  </div></details>
+  <details class="ex"><summary><b>Ligações</b><span>{{depV}}</span></summary><div>
+    <p class="p medio">Espera</p><ul class="fl"><sc-for list="{{dEspera}}" as="d" hint-placeholder-count="1"><li><a href="{{d.href}}">{{d.t}}</a><span class="p medio">{{d.s}}</span></li></sc-for></ul><sc-if value="{{semEspera}}" hint-placeholder-val="{{false}}"><p class="p">Não espera nada.</p></sc-if>
+    <p class="p medio" style="margin-top:10px">Destrava quando ficar pronto</p><ul class="fl"><sc-for list="{{dLibera}}" as="d" hint-placeholder-count="1"><li><a href="{{d.href}}">{{d.t}}</a><span class="p medio">{{d.s}}</span></li></sc-for></ul><sc-if value="{{semLibera}}" hint-placeholder-val="{{false}}"><p class="p">Nenhum outro cartão.</p></sc-if>
+  </div></details>
+  <details class="ex"><summary><b>Checagens</b><span>{{gv}}</span></summary><div>
+    <ul class="fl"><sc-for list="{{gates}}" as="g" hint-placeholder-count="3"><li style="flex-wrap:wrap"><span><b>{{g.t}}</b> <span class="mono p medio">{{g.cmd}}</span></span><span class="fxs"><span class="{{g.vk}}">{{g.v}}</span><button class="b" onClick="{{g.roda}}" aria-label="{{g.al}}">Rodar</button></span><sc-if value="{{g.saida}}" hint-placeholder-val="{{false}}"><pre class="saida" style="width:100%" tabindex="0">{{g.saida}}</pre></sc-if></li></sc-for></ul>
+    <sc-if value="{{semG}}" hint-placeholder-val="{{false}}"><p class="medio">Este projeto não declara checagens. Nada é provado por teste aqui.</p></sc-if>
+  </div></details>
+  <details class="ex"><summary><b>Visto pelo Hub</b><span>{{vistoV}}</span></summary><div>
+    <p class="p medio">Arquivos que mudaram na pasta</p><ul class="fl mono"><sc-for list="{{mudados}}" as="f" hint-placeholder-count="2"><li><span class="{{f.k}}">{{f.r}}</span><button class="lk p" onClick="{{f.ver}}" aria-label="{{f.al}}">Ver a mudança</button></li></sc-for></ul>
+    <p class="p medio" style="margin-top:10px">Comandos rodados</p><ul class="fl mono"><sc-for list="{{cmds}}" as="f" hint-placeholder-count="2"><li><span>{{f.r}}</span><span class="{{f.k}}">{{f.s}}</span></li></sc-for></ul>
+    <sc-if value="{{semVisto}}" hint-placeholder-val="{{false}}"><p class="medio">Nada visto ainda.</p></sc-if>
+  </div></details>
+  <details class="ex" open="{{abreH}}"><summary><b>Histórico</b><span>{{hv}}</span></summary><div><ul class="fs"><sc-for list="{{hist}}" as="h" hint-placeholder-count="2"><li><span class="p fraco">{{h.h}}</span><span class="{{h.k}}" role="img" aria-label="{{h.al}}"></span><span>{{h.t}}</span><sc-if value="{{h.undo}}" hint-placeholder-val="{{false}}"><button class="lk p" onClick="{{h.desfaz}}">Desfazer</button></sc-if></li></sc-for></ul><sc-if value="{{semH}}" hint-placeholder-val="{{false}}"><p class="medio">Nada ainda.</p></sc-if></div></details>
+</div>
+</sc-if>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"cid":{"editor":"text","default":"telas-entrada"},"$preview":{"width":640,"height":900}}'>
+class Component extends DCLogic{
+state={aberto:-1};
+componentWillUnmount(){window.trama&&window.trama.larga(this);}
+renderVals(){const t=window.trama;if(!t){(window.tramaEspera=window.tramaEspera||[]).push(this);return {};}t.usar(this);
+const id=this.props.cid,c=id&&t.card(id);if(!c||c.s==='sumiu')return {pronto:false};
+const N=t.hora(t.AGORA),k=t.conta(c),L=t.pano(c),P=t.proj(c.proj),vivos=t.vivos(true),viv=vivos.find(v=>v.card===id),m=(p,a)=>t.move(id,p,a);
+const xs=t.tudo(()=>t.execs().filter(x=>x.card===id)),F=t.falta(c),dep=t.ligacoes(c),gs=t.checagens(c),pr=t.prontidao(c),vis=t.visto(c);
+const pref='fc-'+id+'-',set=(q)=>(e)=>m({[q]:e.target.value}),muda=(i,fn)=>c.c.map((y,j)=>j===i?fn(y):y);
+const outros=t.cards(true).filter(x=>x.id!==id&&!['feito','canc','arq'].includes(x.s)).map(x=>({v:x.id,r:x.t}));
+return {pronto:true,raiz:'fc m-'+c.ag+' e-'+c.e,conflito:c.conflito||'',verConflito:()=>t.janela('prova',{id,p:{tipo:'diff',t:'O que mudou no arquivo do cartão',L:c.conflitoDiff||[]}}),ficaArq:()=>m({conflito:'',c:c.c.concat([['Aviso chega mesmo com o aplicativo fechado',0,'']])},'Ficou o conteúdo do arquivo.'),ficaHub:()=>m({conflito:''},'Ficou o que estava no Hub. O arquivo foi regravado.'),
+etapas:t.etapas(c),falta:F.falta,age:F.age,porque:c.porque||'',frase:t.frase(c),abreC:true,abreH:false,
+fechado:k.n&&k.ok+k.voce===k.n?k.n+' de '+k.n+' critérios com prova'+(k.voce?', '+k.voce+' por você':'')+'.':'',sem:!k.n,pedeC:()=>m({s:'andamento',ag:'product-manager',sinal:'agora',desde:N,fato:'Escrevendo os critérios para você aprovar',parado:false},'@product-manager começou a escrever os critérios.'),
+crit:c.c.map((x,i)=>{const z=L[i].k.trim(),ab=this.state.aberto===i,pv=x[1]===2||x[1]===1;return {k:L[i].k,t:x[0],id:pref+'pv'+i,sk:x[1]===2?'st0':x[1]===1?'vc':'fraco',s:x[1]===2?(x[3]==='voce'?'Confirmado por você':'Provado'):x[1]===1?'Só dito, sem prova':z==='pt vai'?'Em andamento':z==='pt solto'?'Parou no meio':'Falta fazer',p:x[2],ver:pv&&!!x[2],al:'Ver a prova: '+x[0],abreP:()=>t.janela('prova',{id,i}),pede:ab,abre:x[1]<2&&!ab,ab:()=>{this.setState({aberto:i});setTimeout(()=>{const e=document.getElementById(pref+'pv'+i);e&&e.focus();},40);},salva:(e)=>{e.preventDefault();const w=e.target.elements.prova.value.trim();if(!w){e.target.elements.prova.focus();return;}this.setState({aberto:-1});m({c:muda(i,y=>[y[0],2,w,'voce'])},'Guardado como confirmado por você.');}};}),
+idC:pref+'nc',maisC:(e)=>{e.preventDefault();const w=e.target.elements.nc.value.trim();if(!w)return;e.target.reset();m({c:c.c.concat([[w,0,'']])},'Critério acrescentado.');},
+vivo:!!viv,passos:t.passos(c,viv),passosN:viv&&viv.org==='terminal'?'Aberto num terminal: o Hub vê o começo, a pasta e o fim, não os passos do meio.':'Passos que o Hub conhece de um trabalho aberto por ele.',
+xv:viv?'Rodando há '+t.dur(Math.round((t.AGORA-viv.desde)*60)):xs.length===1?'1 execução':xs.length+' execuções',xs:xs.map(x=>({r:x.dia+', '+x.h+': '+({vivo:'rodando',ok:'terminou',erro:'falhou',parou:'parou'})[x.fim],uso:t.uso(x),ver:()=>t.janela('exec',{id:x.id})})),xsem:viv&&viv.org==='terminal'?'Aberto num terminal: o registro está lá, não aqui.':'',xnada:!xs.length&&!viv,
+pedidoV:c.porque?c.porque.slice(0,48)+(c.porque.length>48?'…':''):'Falta dizer o problema',esperada:c.esperada||'',nao:c.nao||'',abordagem:c.abordagem||'',idP:pref+'p',idE:pref+'e',idO:pref+'o',idA:pref+'a',
+salvaPedido:(e)=>{e.preventDefault();const f=e.target.elements;m({porque:f.porque.value.trim(),esperada:f.esperada.value.trim(),nao:f.nao.value.trim(),abordagem:f.abordagem.value.trim()},'Pedido guardado.');},
+prontN:pr.filter(x=>x[1]).length,pront:pr.map(x=>({r:x[0],k:x[1]?'ok':'',al:x[1]?', feito':', falta'})),
+fv:c.f.length?(c.f.length===1?'1 caminho':c.f.length+' caminhos'):'Sem limite: falta dizer',arqs:c.f.map((f,i)=>({r:f,al:'Tirar '+f+' do escopo',tira:()=>m({f:c.f.filter((_,j)=>j!==i)},'Saiu do escopo: '+f)})),idF:pref+'f',maisF:(e)=>{e.preventDefault();const w=e.target.elements.arq.value.trim();if(!w||c.f.includes(w))return;e.target.reset();m({f:c.f.concat([w])},'Incluído no escopo: '+w);},
+classe:[c.tipo||'Construir',c.tam||'Médio',c.frente||'sem frente'].join(' · '),tipo:c.tipo||'Construir',tam:c.tam||'Médio',frente:c.frente||'',frentes:t.frentes(),tags:(c.tags||[]).join(', '),mae:c.mae||'',espera:c.espera||'',outros,idT:pref+'t',idTm:pref+'tm',idFr:pref+'fr',idTg:pref+'tg',idM:pref+'m',idD:pref+'d',
+sTipo:set('tipo'),sTam:set('tam'),sFrente:set('frente'),sMae:set('mae'),sDep:(e)=>m({espera:e.target.value||undefined}),sTags:(e)=>m({tags:e.target.value.split(',').map(x=>x.trim()).filter(Boolean)},'Etiquetas guardadas.'),
+empresa:!!c.empresa,sEmp:(e)=>m({empresa:e.target.checked,...(e.target.checked?{ia:'Claude'}:{})},e.target.checked?'Marcado: só o Claude abre este cartão.':'Marca de empresa removida.'),risco:t.seg(c),sRisco:(e)=>m({seg:e.target.checked}),
+depV:dep.espera.length||dep.libera.length?[dep.espera.length?'espera '+dep.espera.length:'',dep.libera.length?'destrava '+dep.libera.length:''].filter(Boolean).join(', '):'Sem ligação',dEspera:dep.espera,dLibera:dep.libera,semEspera:!dep.espera.length,semLibera:!dep.libera.length,
+gv:!gs.length?'Projeto sem checagens':gs.some(g=>g.r==='erro')?gs.filter(g=>g.r==='erro').length+' com falha':gs.every(g=>g.r==='ok')?'Todas passaram':'Falta rodar',semG:!gs.length,gates:gs.map(g=>({t:g.t,cmd:g.cmd,v:g.r==='ok'?'passou '+g.q:g.r==='erro'?'falhou '+g.q:'nunca rodou',vk:g.r==='erro'?'vc':'p medio',saida:g.saida,al:'Rodar '+g.t+' em '+P.n,roda:g.roda})),
+vistoV:vis.arq.length?vis.arq.length+(vis.arq.length===1?' arquivo':' arquivos')+(vis.cmd.length?', '+vis.cmd.length+(vis.cmd.length===1?' comando':' comandos'):''):'Nada ainda',mudados:vis.arq.map(a=>({r:a[0]+(a[1]?'  (fora do escopo)':''),k:a[1]?'vc':'',al:'Ver a mudança em '+a[0],ver:()=>t.janela('prova',{id,p:{tipo:'diff',t:a[0],L:t.diff(a[0])}})})),cmds:vis.cmd.map(x=>({r:x[0],s:x[1],k:x[1]==='falhou'?'vc':'p medio'})),semVisto:!vis.arq.length&&!vis.cmd.length,
+hv:c.h.length?c.h[0][0]+': '+c.h[0][1]:'Nada ainda',hist:c.h.map((h,i)=>({h:h[0],t:h[1],k:'vi '+h[2],al:{dito:'dito pelo agente',pasta:'mudança na pasta'}[h[2]]||'visto pelo Hub',undo:!i&&!!(t.S.antes||{})[id],desfaz:()=>t.volta(id)})),semH:!c.h.length};}
+}
+</script>
+</body>
+</html>

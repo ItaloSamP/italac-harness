@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Quadro · Trama</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+/* avisos em linhas curtas para as colunas começarem no alto */
+.es{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(540px,100%),1fr));gap:4px;margin-bottom:18px}
+.es .ep{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;align-items:center;padding:7px 12px}.es .ep h3{grid-column:1;grid-row:1;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.es .ep .tag{grid-column:1;grid-row:2;font-size:13px;min-width:0;white-space:nowrap;overflow:hidden}.es .ep .tag .mk{width:14px;height:14px}.es .ep .d0{display:none}.es .ep .fxs{grid-column:2;grid-row:1/3;margin:0;padding:0;gap:4px;flex-wrap:nowrap}
+.lanes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;align-items:stretch}
+.lanes.et{grid-template-columns:repeat(7,minmax(218px,1fr));overflow-x:auto;padding-bottom:6px}
+.ln{padding:0 14px 20px;border-left:1px solid var(--linha);min-height:420px;min-width:0}.ln:first-child{padding-left:0;border-left:0}.ln:last-child{padding-right:0}
+.ln.sobre{background:repeating-linear-gradient(90deg,var(--linha) 0 1px,transparent 1px 8px)}
+.ln>header{display:flex;align-items:baseline;gap:8px;margin-bottom:10px}.ln>header b{font:700 28px/1 var(--disp);color:var(--algodao3)}.lanes.et h2{font-size:24px}
+.sub0{font-size:13px;font-weight:700;color:var(--algodao3);margin:0 0 6px}
+.anota{display:flex;margin-bottom:8px}.anota .in{min-height:36px;padding:6px 10px;font-size:14px;border-style:dashed}
+.sel{display:none}
+.kc{background:var(--pano);margin-bottom:6px;padding:10px 12px;border-left:3px solid var(--fio);display:flex;flex-direction:column;gap:6px;position:relative;cursor:grab}.kc:hover{background:var(--pano2)}.kc.vai{opacity:.4}
+.kc h3{font:600 16px/1.28 var(--txt);letter-spacing:0;padding-right:34px}.kc h3 a{text-decoration:none}.kc h3 a:hover{text-decoration:underline;text-underline-offset:3px}
+.kc .qm{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--algodao2);line-height:1.2;min-width:0}.kc .mk{width:18px;height:18px}
+.kc .pv{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--algodao2);white-space:nowrap}.kc .pn{height:6px;flex:1;min-width:50px}.kc .lc{width:10px;height:6px;animation-name:lanca2}@keyframes lanca2{from{left:0}to{left:calc(100% - 10px)}}
+.kc .met{display:flex;gap:2px 10px;flex-wrap:wrap;font-size:13px;color:var(--algodao3)}.kc .met b{color:var(--algodao);font-weight:700}
+.kc .b{min-height:32px;padding:0 12px;font-size:14px;align-self:flex-start}
+:root[data-denso=sim] .kc .pv,:root[data-denso=sim] .kc .p,:root[data-denso=sim] .kc .met{display:none}:root[data-denso=sim] .kc{padding:6px 10px;gap:2px;margin-bottom:3px}
+.mn2{position:absolute;top:4px;right:2px}.mn2 .ic{width:34px;height:34px}.mn2>div{position:absolute;right:0;top:100%;z-index:20;background:var(--pano2);border:1px solid var(--linha2);min-width:220px;display:flex;flex-direction:column;box-shadow:0 14px 30px rgba(0,0,0,.35)}
+.mn2>div button{background:none;border:0;text-align:left;padding:9px 14px;font-weight:600;font-size:15px}.mn2>div button:hover{background:var(--pano)}
+details.gr{border-bottom:1px solid var(--linha)}details.gr summary{padding:10px 0;cursor:pointer;line-height:1.35;font-size:14px}details.gr ul{padding:0 0 12px 18px;display:flex;flex-direction:column;gap:7px;font-size:15px}
+.leg{display:flex;flex-wrap:wrap;gap:8px 20px;background:var(--pano);padding:8px 14px;margin-bottom:12px;font-size:13px;line-height:1.35;align-items:center}.leg>div{display:flex;gap:8px;align-items:center}.leg .pn{width:28px;height:10px;flex:none}.leg .b{margin-left:auto;min-height:32px}
+.res0{display:flex;gap:6px 18px;flex-wrap:wrap;align-items:center;margin-bottom:12px;font-size:14px;color:var(--algodao2)}.res0 b{color:var(--algodao);font:700 19px/1 var(--disp);margin-right:4px}.res0 .dir{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}.res0 .ch{min-height:32px;font-size:14px}
+.in.busca0{width:220px;min-height:40px}.tl>main{padding-top:18px}.res0>p{font-size:16px}
+.fat{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
+/* backlog */
+.bk{margin-bottom:26px}.bk>header{display:flex;gap:6px 16px;align-items:baseline;flex-wrap:wrap;margin-bottom:4px}
+.bk li{display:grid;grid-template-columns:30px 22px minmax(0,1fr) 70px 200px 110px 190px;gap:14px;align-items:center;padding:6px 0;border-bottom:1px solid var(--linha);line-height:1.3;font-size:15px}.bk li:hover{background:var(--pano)}.bk li .mk{width:22px;height:22px}
+.bk li.arr{cursor:grab}.bk li.vai{opacity:.4}.bk li.sobre{box-shadow:inset 0 3px 0 var(--algodao)}
+.bk .po{font:700 22px/1 var(--disp);color:var(--algodao3);text-align:right}.bk li a{text-decoration:none;font-weight:600;font-size:16px}.bk li a:hover{text-decoration:underline}
+.bk .ac0{display:flex;gap:4px;justify-content:flex-end;align-items:center}.bk .ac0 .b{min-height:34px;padding:0 12px;font-size:14px}.bk .ic{width:32px;height:32px}
+@media (max-width:1180px){.lanes{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:34px}.ln:nth-child(3){padding-left:0;border-left:0}.ln{min-height:0}.lanes.et{grid-template-columns:repeat(7,minmax(218px,1fr))}.lanes.et .ln:nth-child(3){padding-left:14px;border-left:1px solid var(--linha)}.es{grid-template-columns:1fr}.bk li{grid-template-columns:26px 22px minmax(0,1fr) 170px 180px}.bk li>:nth-child(4),.bk li>:nth-child(6){display:none}}
+@media (max-width:760px){.es.pouco>:nth-child(n+2){display:none}.es .ep{grid-template-columns:1fr}.es .ep h3{white-space:normal}.es .ep .fxs{grid-column:1;grid-row:3;margin-top:6px}.lanes,.lanes.et{display:block}.ln{display:none;padding:0;border:0}.ln.on,.lanes.et .ln{display:block}.ln>header{display:none}.lanes.et .ln>header{display:flex;margin-top:14px}
+.sel{display:grid;grid-template-columns:repeat(4,1fr);margin:0 -16px 14px;border-top:1px solid var(--linha);border-bottom:1px solid var(--linha);position:sticky;top:0;background:var(--tear);z-index:10}
+.sel button{background:none;border:0;min-height:56px;font-size:14px;font-weight:600;color:var(--algodao2);display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;border-bottom:4px solid transparent}.sel b{font:700 24px/1 var(--disp)}.sel button[aria-pressed=true]{color:var(--algodao);border-bottom-color:var(--algodao)}
+.in.busca0{width:100%;min-height:44px}.kc .b,.bk .ac0 .b,.anota .in,.res0 .ch,.leg .b{min-height:44px}.mn2 .ic,.bk .ic{width:44px;height:44px}.kc h3{padding-right:42px}.bk li{grid-template-columns:22px 22px minmax(0,1fr);gap:4px 10px}.bk li>:nth-child(5){grid-column:3}.bk li>:nth-child(7){grid-column:3;justify-content:flex-start}.res0 .dir{margin-left:0}}
+@media (min-width:761px){.b.mos{display:none}}
+</style>
+</helmet>
+<dc-import name="Base" hint-size="0px,0px"></dc-import>
+<sc-if value="{{pronto}}" hint-placeholder-val="{{true}}">
+<div class="tl">
+<dc-import name="Topo" ativo="Quadro" hint-size="100%,67px"></dc-import>
+<main>
+  <div class="cb2" style="margin-bottom:10px"><h1 style="font-size:46px">{{titulo}}</h1><div class="dir">
+    <label class="so" for="bsc">Buscar no quadro</label><input id="bsc" class="in busca0" type="{{ts}}" value="{{termo}}" onInput="{{sTermo}}" placeholder="Buscar no quadro (/)" autocomplete="off">
+    <div class="pop"><button class="b" onClick="{{abreF}}" aria-expanded="{{fil}}">{{filT}}</button><sc-if value="{{fil}}" hint-placeholder-val="{{false}}"><div role="group" aria-label="Filtros">
+      <label class="cp" for="f1">Projeto<select id="f1" class="in" value="{{f.proj}}" onChange="{{f.sproj}}"><option value="">Todos</option><sc-for list="{{o.proj}}" as="x" hint-placeholder-count="2"><option value="{{x}}">{{x}}</option></sc-for></select></label>
+      <label class="cp" for="f7">Frente<select id="f7" class="in" value="{{f.frente}}" onChange="{{f.sfrente}}"><option value="">Todas</option><sc-for list="{{o.frente}}" as="x" hint-placeholder-count="2"><option value="{{x}}">{{x}}</option></sc-for></select></label>
+      <label class="cp" for="f2">Quem faz<select id="f2" class="in" value="{{f.ag}}" onChange="{{f.sag}}"><option value="">Toda a equipe</option><sc-for list="{{o.ag}}" as="x" hint-placeholder-count="2"><option value="{{x}}">@{{x}}</option></sc-for></select></label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><label class="cp" for="f3">Prioridade<select id="f3" class="in" value="{{f.pr}}" onChange="{{f.spr}}"><option value="">Todas</option><option>Urgente</option><option>Alta</option><option>Normal</option><option>Baixa</option></select></label>
+      <label class="cp" for="f4">Tipo<select id="f4" class="in" value="{{f.tipo}}" onChange="{{f.stipo}}"><option value="">Todos</option><sc-for list="{{o.tipo}}" as="x" hint-placeholder-count="2"><option value="{{x}}">{{x}}</option></sc-for></select></label>
+      <label class="cp" for="f5">Tamanho<select id="f5" class="in" value="{{f.tam}}" onChange="{{f.stam}}"><option value="">Todos</option><option>Pequeno</option><option>Médio</option><option>Grande</option><option>Experimento</option></select></label>
+      <label class="cp" for="f6">IA<select id="f6" class="in" value="{{f.ia}}" onChange="{{f.sia}}"><option value="">Todas</option><option>Claude</option><option>Codex</option><option>Gemini</option><option>Cursor</option></select></label></div>
+      <label style="display:flex;gap:10px;align-items:center;min-height:36px;cursor:pointer"><input type="checkbox" checked="{{denso}}" onChange="{{sDenso}}" style="width:20px;height:20px;accent-color:var(--algodao)">Cartões compactos</label>
+      <button class="lk" style="align-self:flex-start" onClick="{{verLeg}}">Como ler o cartão</button>
+      <div><b>Fora do quadro</b><div class="fxs" style="margin-top:8px"><sc-for list="{{guard}}" as="g" hint-placeholder-count="3"><button class="ch" onClick="{{g.ir}}">{{g.r}}</button></sc-for></div></div>
+    </div></sc-if></div>
+    <div class="sg2" role="group" aria-label="Modo"><button aria-pressed="{{mq}}" onClick="{{vq}}">Quadro</button><button aria-pressed="{{me}}" onClick="{{ve}}">Etapas</button><button aria-pressed="{{mb}}" onClick="{{vb}}">Backlog</button></div>
+  </div></div>
+  <sc-if value="{{quebrado}}" hint-placeholder-val="{{false}}"><div class="nota" role="alert" style="margin-bottom:12px"><b>2 arquivos de cartão não puderam ser lidos.</b> O quadro mostra o resto. <span class="mono p">.specs/tasks/task-exportar.md, linha 3: cabeçalho sem fim</span> <button class="lk" onClick="{{copiaQ}}">Copiar os caminhos</button></div></sc-if>
+  <div class="res0"><p>{{resumo}}</p><sc-if value="{{temRes}}" hint-placeholder-val="{{true}}"><div class="dir"><sc-for list="{{contas}}" as="x" hint-placeholder-count="2"><span><b>{{x.n}}</b>{{x.r}}</span></sc-for>
+    <sc-if value="{{nCorr}}" hint-placeholder-val="{{false}}"><button class="ch" aria-pressed="{{corrOn}}" onClick="{{sCorr}}">{{nCorr}}</button></sc-if>
+    <sc-if value="{{git}}" hint-placeholder-val="{{true}}"><button class="ch" onClick="{{verGit}}">{{git}}</button></sc-if>
+    <button class="ch" role="switch" aria-checked="{{auto}}" onClick="{{sAuto}}">{{autoT}}</button></div></sc-if></div>
+  <sc-if value="{{temFat}}" hint-placeholder-val="{{false}}"><div class="fat"><sc-for list="{{fat}}" as="x" hint-placeholder-count="1"><button class="ch" aria-pressed="true" onClick="{{x.tira}}" aria-label="{{x.al}}">{{x.r}} ×</button></sc-for><button class="lk" onClick="{{limpa}}">Limpar tudo</button></div></sc-if>
+  <sc-if value="{{leg}}" hint-placeholder-val="{{true}}"><div class="leg e-pessoal m-designer" role="note">
+    <div><span class="pn"><span class="pt ok"></span></span><span><b>Cheio:</b> provado</span></div>
+    <div><span class="pn"><span class="pt voce"></span></span><span><b>Ponto cruz:</b> você confirmou</span></div>
+    <div><span class="pn"><span class="pt dito"></span></span><span><b>Tracejado:</b> só dito</span></div>
+    <div><span class="pn"><span class="pt vai"></span></span><span><b>Meio:</b> em andamento</span></div>
+    <div><span class="pn"><span class="pt"></span></span><span><b>Apagado:</b> falta. Cada pedaço é um critério</span></div>
+    <button class="b" onClick="{{verLeg}}">Entendi</button>
+  </div></sc-if>
+  <sc-if value="{{carregando}}" hint-placeholder-val="{{false}}"><div aria-busy="true" role="status"><span class="so">Lendo os projetos</span><div class="lanes"><sc-for list="{{ossos}}" as="o" hint-placeholder-count="4"><div class="ln on"><div class="osso" style="height:30px;margin-bottom:16px"></div><div class="osso" style="height:150px;margin-bottom:14px"></div><div class="osso" style="height:110px"></div></div></sc-for></div></div></sc-if>
+  <sc-if value="{{vazio}}" hint-placeholder-val="{{false}}"><div class="vazio" style="padding:48px 28px;display:flex;flex-direction:column;gap:14px;align-items:flex-start"><div class="pn" style="width:100%;height:12px"><span class="pt"></span></div><h2>{{vazioT}}</h2><p>{{vazioS}}</p><button class="b b1" onClick="{{delegar}}">Delegar o primeiro trabalho</button></div></sc-if>
+
+  <sc-if value="{{quadro}}" hint-placeholder-val="{{true}}"><div>
+  <sc-if value="{{temEspera}}" hint-placeholder-val="{{true}}"><section class="{{esk}}" aria-label="Esperam você"><sc-for list="{{espera}}" as="c" hint-placeholder-count="4"><article class="ep"><h3><a href="{{c.href}}">{{c.q}}</a></h3><span class="tag"><span class="{{c.mk}}"></span><span>{{c.de}}</span></span><p class="d0">{{c.d}}</p><div class="fxs"><button class="b b1" onClick="{{c.sim}}">{{c.a}}</button><button class="b b0" onClick="{{c.nao}}">{{c.b}}</button></div></article></sc-for></section></sc-if>
+  <sc-if value="{{maisE}}" hint-placeholder-val="{{false}}"><button class="b mos" style="width:100%;margin:-10px 0 14px" onClick="{{verE}}">{{maisE}}</button></sc-if>
+  <sc-if value="{{quatro}}" hint-placeholder-val="{{true}}"><div class="sel" role="group" aria-label="Etapa"><sc-for list="{{abas}}" as="a" hint-placeholder-count="4"><button aria-pressed="{{a.on}}" onClick="{{a.ir}}"><b>{{a.n}}</b>{{a.r}}</button></sc-for></div></sc-if>
+  <div class="{{lk}}"><sc-for list="{{col}}" as="l" hint-placeholder-count="4"><section class="{{l.k}}" aria-label="{{l.r}}" onDragOver="{{l.sobre}}" onDrop="{{l.solta}}"><header><h2>{{l.r}}</h2><b>{{l.n}}</b></header>
+    <sc-if value="{{l.add}}" hint-placeholder-val="{{false}}"><form class="anota" onSubmit="{{anota}}"><label class="so" for="an0">Anotar uma ideia na fila</label><input id="an0" name="v" class="in" placeholder="Anotar e Enter" autocomplete="off"></form></sc-if>
+    <sc-if value="{{l.vz}}" hint-placeholder-val="{{false}}"><p class="vazio">{{l.vz}}</p></sc-if>
+    <sc-if value="{{l.sub}}" hint-placeholder-val="{{false}}"><p class="sub0">{{l.sub}}</p></sc-if>
+    <sc-for list="{{l.L}}" as="c" hint-placeholder-count="2"><article class="{{c.k}}" draggable="true" onDragStart="{{c.pega}}" onDragEnd="{{c.larga}}"><h3><a href="{{c.href}}" draggable="false">{{c.t}}</a></h3>
+      <div class="mn2"><button class="ic" onClick="{{c.menu}}" aria-expanded="{{c.ab}}" aria-label="{{c.menuL}}"><svg width="16" height="16" fill="currentColor" aria-hidden="true"><rect x="0" y="6" width="4" height="4"/><rect x="6" y="6" width="4" height="4"/><rect x="12" y="6" width="4" height="4"/></svg></button><sc-if value="{{c.ab}}" hint-placeholder-val="{{false}}"><div><sc-for list="{{c.mv}}" as="m" hint-placeholder-count="3"><button onClick="{{m.ir}}">{{m.r}}</button></sc-for></div></sc-if></div>
+      <div class="qm"><span class="{{c.mk}}"></span><span>@{{c.ag}}, {{c.proj}}</span></div>
+      <sc-if value="{{c.prova}}" hint-placeholder-val="{{true}}"><div class="pv"><div class="pn" role="img" aria-label="{{c.frase}}"><sc-for list="{{c.pano}}" as="p" hint-placeholder-count="4"><span class="{{p.k}}"><sc-if value="{{p.l}}" hint-placeholder-val="{{false}}"><i class="lc"></i></sc-if></span></sc-for></div><span>{{c.kn}}</span></div></sc-if>
+      <sc-if value="{{c.temMet}}" hint-placeholder-val="{{false}}"><div class="met"><sc-if value="{{c.urg}}" hint-placeholder-val="{{false}}"><b>{{c.urg}}</b></sc-if><sc-if value="{{c.corr}}" hint-placeholder-val="{{false}}"><b>Correção</b></sc-if><sc-if value="{{c.frente}}" hint-placeholder-val="{{false}}"><span>{{c.frente}}</span></sc-if></div></sc-if>
+      <sc-if value="{{c.nota}}" hint-placeholder-val="{{true}}"><span class="p medio">{{c.nota}}</span></sc-if>
+      <sc-if value="{{c.bt}}" hint-placeholder-val="{{false}}"><button class="b" onClick="{{c.bi}}" aria-label="{{c.bl}}">{{c.bt}}</button></sc-if></article></sc-for>
+    <sc-if value="{{l.mais}}" hint-placeholder-val="{{false}}"><button class="b b0" style="margin-top:4px" onClick="{{l.verMais}}">{{l.mais}}</button></sc-if>
+    <sc-for list="{{l.G}}" as="g" hint-placeholder-count="0"><details class="gr"><summary><b>{{g.n}}</b> {{g.v}}</summary><ul><sc-for list="{{g.L}}" as="x" hint-placeholder-count="1"><li><a href="{{x.href}}">{{x.t}}</a></li></sc-for></ul></details></sc-for>
+  </section></sc-for></div></div></sc-if>
+
+  <sc-if value="{{backlog}}" hint-placeholder-val="{{false}}"><div>
+    <sc-if value="{{temDem}}" hint-placeholder-val="{{true}}"><div class="fat" role="group" aria-label="O que a equipe vai fazer"><sc-for list="{{dem}}" as="d" hint-placeholder-count="4"><button class="ch" aria-pressed="{{d.on}}" onClick="{{d.ir}}">{{d.r}}</button></sc-for></div></sc-if>
+    <sc-for list="{{bk}}" as="g" hint-placeholder-count="3"><section class="bk"><header><h2>{{g.r}}</h2><span class="medio">{{g.s}}</span></header><ul><sc-for list="{{g.L}}" as="c" hint-placeholder-count="4"><li class="{{c.lk}}" draggable="{{g.arr}}" onDragStart="{{c.pega}}" onDragEnd="{{c.larga}}" onDragOver="{{c.passa}}" onDrop="{{c.poe}}"><span class="po">{{c.po}}</span><span class="{{c.mk}}" title="{{c.agT}}"></span><span><a href="{{c.href}}" draggable="false">{{c.t}}</a><br><span class="p medio">{{c.sub}}</span></span><span>{{c.pr}}</span><span class="p medio">{{c.qd}}</span><span class="p medio">{{c.gh}}</span><span class="ac0"><sc-if value="{{g.arr}}" hint-placeholder-val="{{false}}"><button class="ic" onClick="{{c.sobe}}" aria-label="{{c.sl}}"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10l5-5 5 5"/></svg></button><button class="ic" onClick="{{c.desce}}" aria-label="{{c.dl}}"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6l5 5 5-5"/></svg></button></sc-if><button class="b" onClick="{{c.vai}}">{{c.vt}}</button></span></li></sc-for></ul><sc-if value="{{g.mais}}" hint-placeholder-val="{{false}}"><button class="b b0" onClick="{{g.verMais}}">{{g.mais}}</button></sc-if></section></sc-for>
+    <sc-if value="{{semBk}}" hint-placeholder-val="{{false}}"><p class="vazio">Nada com esse filtro. Limpe a busca ou o filtro.</p></sc-if></div></sc-if>
+</main>
+</div>
+</sc-if>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1100}}'>
+class Component extends DCLogic{
+state={f:{},fil:false,leg:null,aba:null,menu:'',modo:'',pego:'',alvo:'',tudoE:false,termo:'',mais:{},dem:'',corr:false};
+componentDidMount(){const q=new URLSearchParams(location.search);if(q.get('fora')||q.get('proj'))this.setState({f:{fora:q.get('fora')||'',proj:q.get('proj')||''}});this.k=(e)=>{const s=this.state;
+if(e.type==='keydown'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!document.querySelector('.fundo,.gav')&&!e.target.closest('input,textarea,select')){if(e.key==='/'){e.preventDefault();const b=document.getElementById('bsc');b&&b.focus();return;}const cartao=e.key.toLowerCase()==='m'&&e.target.closest('article.kc');if(cartao){e.preventDefault();cartao.querySelector('.mn2>button').click();setTimeout(()=>{const x=document.querySelector('.mn2>div button');x&&x.focus();},80);return;}}
+if(!s.fil&&!s.menu)return;if(e.type==='keydown'?e.key==='Escape':!e.target.closest('.pop,.mn2'))this.setState({fil:false,menu:''});};document.addEventListener('keydown',this.k);document.addEventListener('click',this.k);}
+componentWillUnmount(){document.removeEventListener('keydown',this.k);document.removeEventListener('click',this.k);window.trama&&window.trama.larga(this);}
+renderVals(){const t=window.trama;if(!t){(window.tramaEspera=window.tramaEspera||[]).push(this);return {};}t.usar(this);
+const s=this.state,f=s.f,E=t.estado,tudo=t.cards(),PR={Urgente:0,Alta:1,Normal:2,Baixa:3},modo=s.modo||t.q('modo')||'quadro',vis=f.fora||'';
+const limpo=(x)=>String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''),Q=limpo(s.termo.trim());
+const C=tudo.filter(c=>['proj','frente','ag','pr','tipo','tam','ia'].every(k=>!f[k]||(c[k]||(k==='tipo'?'Construir':k==='tam'?'Médio':''))===f[k])&&(!Q||limpo([c.t,c.proj,c.ag,c.frente,(c.tags||[]).join(' '),c.gh?'#'+c.gh.n:''].join(' ')).includes(Q))&&(!s.corr||c.tipo==='Correção'));
+const esp=t.decide(),D=esp.filter(d=>C.some(c=>c.id===d.id)),ide=new Set(esp.map(d=>d.id)),de=(x)=>C.filter(c=>c.s===x&&!ide.has(c.id));
+const ord=t.S.ordem||[],pos=(c)=>{const i=ord.indexOf(c.id);return i<0?1000+PR[c.pr||'Normal']*10:i;},F=de('fila').sort((a,b)=>pos(a)-pos(b)),pres=F.filter(c=>c.espera),raso=F.filter(c=>!c.espera&&!c.c.length),livre=F.filter(c=>!c.espera&&c.c.length);
+const leva=(id,para)=>{const c=t.card(id),de0=c.s;if(para==='fila'){if(de0!=='fila')t.devolve(id);}else if(para==='andamento'){if(de0!=='andamento')t.comeca(id);}else if(para==='revisao'){if(de0!=='revisao')t.revisa(id);}else if(para==='pronto'){const k=t.conta(c);if(de0==='pronto'||de0==='feito')return;if(k.ok+k.voce<k.n||!k.n)return t.muda({},'Falta prova. "Pronto" só recebe cartão com todos os critérios provados.');t.move(id,{s:'pronto'},'Aprovado: '+c.t);}else if(para==='agendado')t.janela('agendar',{id});else if(para==='corrigir')t.move(id,{s:'fila',tipo:'Correção',parado:false},'Voltou como correção: '+c.t);else if(para==='feito'){if(de0==='pronto')t.janela('gravar',{id});else if(de0!=='feito')t.muda({},'"Gravado" só recebe cartão pronto, e passa pela confirmação.');}};
+const ET=[['fila','A seguir'],['andamento','Em andamento'],['revisao','Em revisão'],['pronto','Pronto']];
+const fecha=(fn)=>()=>{this.setState({menu:''});fn();};
+const v=(c)=>{const k=t.conta(c),urg=c.pr==='Urgente'||c.pr==='Alta'?'Prioridade '+c.pr.toLowerCase():'',corr=c.tipo==='Correção';return {id:c.id,t:c.t,ag:c.ag,proj:c.proj,href:t.url('Cartao',{id:c.id}),mk:'mk m-'+c.ag+' e-'+c.e,agT:'@'+c.ag,frase:t.frase(c),pano:t.pano(c),kn:(k.ok+k.voce)+' de '+k.n,prova:!!k.n&&c.s!=='fila',k:'kc m-'+c.ag+' e-'+c.e+(s.pego===c.id?' vai':''),
+urg,corr,frente:c.frente||'',temMet:!!(urg||corr||c.frente),
+menuL:'Mover '+c.t,ab:s.menu===c.id,menu:()=>setTimeout(()=>this.setState({menu:s.menu===c.id?'':c.id}),0),mv:ET.filter(e=>e[0]!==c.s&&!(c.s==='feito')).map(e=>({r:'Mover para "'+e[1]+'"',ir:fecha(()=>leva(c.id,e[0]))})).concat([c.s==='pronto'?{r:'Gravar no Git…',ir:fecha(()=>t.janela('gravar',{id:c.id}))}:null,c.s==='pronto'||c.s==='feito'?{r:'Publicar no GitHub…',ir:fecha(()=>t.janela(c.gh?'fechar':'issue',{id:c.id}))}:null,c.s==='revisao'||c.s==='pronto'?{r:'Marcar para corrigir',ir:fecha(()=>leva(c.id,'corrigir'))}:null,c.s!=='feito'?{r:'Detalhar…',ir:fecha(()=>t.delega({edita:c.id}))}:null,{r:'Agendar…',ir:fecha(()=>t.janela('agendar',{id:c.id}))},{r:'Bloquear…',ir:fecha(()=>t.janela('bloquear',{id:c.id}))},{r:'Arquivar',ir:fecha(()=>t.move(c.id,{s:'arq',quando:'hoje'},'Arquivado: '+c.t))},{r:'Cancelar…',ir:fecha(()=>t.janela('cancelar',{id:c.id}))}].filter(Boolean)),
+pega:(e)=>{e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',c.id);setTimeout(()=>this.setState({pego:c.id}),0);},larga:()=>this.setState({pego:'',alvo:''}),
+nota:c.s==='andamento'?(c.sinal==='agora'?c.fato:c.fato+', '+c.sinal):c.s==='revisao'?c.falta||'':c.s==='feito'?'Gravado '+c.quando+(c.envio?', publicado':''):c.s==='pronto'?'Falta gravar':[c.agenda?'Começa '+t.quandoAg(c.agenda):'',c.para?'Para '+c.para:'',c.gh?'GitHub nº '+c.gh.n:'',!c.c.length?'Falta dizer quando está pronto':'',c.ia==='Claude'&&t.travada(c.proj)?'IA travada neste projeto':''].filter(Boolean).join(' · '),
+bt:c.s==='fila'?'Começar':c.s==='revisao'&&k.ok+k.voce===k.n?'Aprovar':c.s==='pronto'?'Gravar no Git…':'',bl:(c.s==='fila'?'Começar ':c.s==='pronto'?'Gravar no Git ':'Aprovar ')+c.t,bi:()=>c.s==='fila'?t.comeca(c.id):c.s==='pronto'?t.janela('gravar',{id:c.id}):t.move(c.id,{s:'pronto'},'Aprovado: '+c.t)};};
+const G={};pres.forEach(c=>(G[c.espera]=G[c.espera]||[]).push(v(c)));const anda=de('andamento'),revi=de('revisao'),fim=de('pronto').concat(de('feito')),novos=F.filter(c=>c.id.startsWith('novo-')&&!c.espera),prontos=novos.concat(livre.filter(c=>!c.id.startsWith('novo-'))),detalhar=raso.filter(c=>!c.id.startsWith('novo-'));
+const grupos=Object.keys(G).map(k=>({n:G[k].length,v:(G[k].length===1?'espera ':'esperam ')+k,L:G[k]})),et=modo==='etapas';
+const col0=(k,r,L,vz,extra)=>{const lim=(s.mais[k]||6);return {key:k,r,n:L.length+(extra&&extra.n||0),L:L.slice(0,lim).map(v),vz:L.length?'':vz,add:!!(extra&&extra.add),sub:extra&&extra.sub&&L.length?extra.sub:'',G:extra&&extra.G||[],mais:L.length>lim?'Mostrar mais '+Math.min(10,L.length-lim)+' de '+(L.length-lim):'',verMais:()=>this.setState({mais:{...s.mais,[k]:lim+10}})};};
+const gDet=detalhar.length?[{n:detalhar.length,v:'sem critério de pronto',L:detalhar.map(v)}]:[];
+const aDet=(L,c)=>L.filter(c),LANES=et?[
+col0('fila','A seguir',aDet(prontos,c=>!c.agenda&&c.tipo!=='Correção'),'Nada pronto para começar.',{add:true,n:detalhar.length+pres.length,G:gDet.concat(grupos)}),
+col0('agendado','Agendado',aDet(F,c=>!!c.agenda),'Nada agendado.'),
+col0('andamento','Em andamento',anda,'Ninguém trabalhando agora.'),
+col0('corrigir','A corrigir',aDet(prontos,c=>!c.agenda&&c.tipo==='Correção'),'Nenhuma correção esperando.'),
+col0('revisao','Em revisão',revi,'Nada para conferir.'),
+col0('pronto','Pronto',de('pronto'),'Nada esperando gravar.'),
+col0('feito','Gravado',de('feito'),'Nada gravado ainda.')]:[
+col0('fila','A seguir',prontos,'Nada pronto para começar.',{add:true,sub:'Pronto para começar',n:detalhar.length+pres.length,G:gDet.concat(grupos)}),
+col0('andamento','Em andamento',anda,'Ninguém trabalhando agora. Arraste um cartão para cá.'),
+col0('revisao','Em revisão',revi,'Nada para conferir.'),
+col0('pronto','Pronto',fim,'Nada terminado ainda.')];
+const aba=s.aba==null?+(t.q('etapa')||1):s.aba;
+const col=LANES.map((l,i)=>({...l,k:'ln'+(aba===i&&!et?' on':'')+(s.alvo===l.key&&s.pego?' sobre':''),sobre:(ev)=>{ev.preventDefault();if(s.alvo!==l.key)this.setState({alvo:l.key});},solta:(ev)=>{ev.preventDefault();const id=ev.dataTransfer.getData('text/plain')||s.pego;this.setState({pego:'',alvo:''});id&&leva(id,l.key);}}));
+// backlog: a ordem vale para "o que começa antes"
+const mexe=(id,para)=>{const L=livre.map(c=>c.id).filter(x=>x!==id);L.splice(Math.max(0,Math.min(L.length,para)),0,id);const a=t.S.ordem;t.muda({ordem:L},'Nova ordem guardada.',()=>t.muda({ordem:a},'Desfeito.'));};
+const lin=(c,i,ar)=>{const o=v(c);return {...o,po:ar?i+1:'',lk:(ar?'arr':'')+(s.pego===c.id?' vai':'')+(s.alvo===c.id&&s.pego&&s.pego!==c.id?' sobre':''),pr:c.pr||'Normal',sub:c.proj+(c.frente?' · '+c.frente:'')+(c.tipo==='Correção'?' · correção':'')+(c.espera?', espera "'+c.espera+'"':'')+(c.veio?', veio de '+c.veio:'')+(c.motivo?'. '+c.motivo:'')+(c.quando?', '+c.quando:''),qd:(c.agenda?t.quandoAg(c.agenda):c.para?'Para '+c.para:ar?'Quando você mandar':'')+(ar||c.agenda?' · '+c.ia:''),gh:c.gh?'GitHub nº '+c.gh.n:t.seg(c)?'Fica só aqui':'',sobe:()=>mexe(c.id,i-1),desce:()=>mexe(c.id,i+1),sl:'Subir '+c.t,dl:'Descer '+c.t,passa:(e)=>{if(!ar)return;e.preventDefault();if(s.alvo!==c.id)this.setState({alvo:c.id});},poe:(e)=>{if(!ar)return;e.preventDefault();const id=e.dataTransfer.getData('text/plain')||s.pego;this.setState({pego:'',alvo:''});if(id&&id!==c.id)mexe(id,i);},
+vt:c.s==='bloq'?'Desbloquear':c.s==='canc'?'Reabrir':c.s==='arq'?'Trazer de volta':c.s==='revisao'?'Conferir':c.s==='pronto'?'Gravar…':c.espera?'Ver':!c.c.length?'Detalhar':'Começar',vai:()=>c.s==='fila'?(c.espera?t.janela('cartao',{id:c.id}):!c.c.length?t.delega({edita:c.id}):t.comeca(c.id)):c.s==='revisao'?t.janela('cartao',{id:c.id}):c.s==='pronto'?t.janela('gravar',{id:c.id}):t.move(c.id,{s:'fila',motivo:''},'De volta em "A seguir": '+c.t)};};
+const FORA={bloq:'Bloqueados',canc:'Cancelados',arq:'Arquivados'},cont=(x)=>C.filter(c=>c.s===x).length;
+const DEM=[['','Tudo'],['construir','Construir'],['revisar','Revisar'],['gravar','Gravar']],grupo=(k,r,sub,L,ar,dem)=>({k,r,s:sub,L,arr:!!ar,dem});
+const bruto=vis?[grupo('fora',FORA[vis],'',C.filter(c=>c.s===vis),false,'')]:[grupo('livre','Pronto para começar','Começa de cima para baixo. Arraste ou use as setas.',livre,true,'construir'),grupo('raso','Falta detalhar','Sem critério de pronto. Detalhe, ou o @product-manager propõe.',raso,false,'construir'),grupo('pres','Esperam outro cartão','Ficam livres sozinhos.',pres,false,'construir'),grupo('rev','Para revisar','O que os agentes revisores ainda vão conferir.',revi,false,'revisar'),grupo('git','Para gravar','O @committer grava quando você mandar.',de('pronto'),false,'gravar'),grupo('bloq','Bloqueados por você','',C.filter(c=>c.s==='bloq'),false,'construir')];
+const bk=bruto.filter(g=>(!s.dem||g.dem===s.dem)&&(g.L.length||vis)).map(g=>{const lim=s.mais['bk'+g.k]||(Q?200:12);return {...g,L:g.L.slice(0,lim).map((c,i)=>lin(c,i,g.arr)),mais:g.L.length>lim?'Mostrar mais '+Math.min(20,g.L.length-lim)+' de '+(g.L.length-lim):'',verMais:()=>this.setState({mais:{...s.mais,['bk'+g.k]:lim+20}})};});
+const NF={proj:'',frente:'Frente: ',ag:'@',pr:'Prioridade ',tipo:'',tam:'Tamanho ',ia:''},at=Object.keys(f).filter(k=>f[k]),vazio=E==='vazio'||(!tudo.length&&!vis),car=E==='carregando',nm=t.S.pf?' em '+t.S.pf:t.S.amb==='tudo'?'':' em '+t.nomeAmb(t.S.amb).toLowerCase(),eb=modo==='backlog'||!!vis,vv=t.vivos().length,uni=(k,d)=>[...new Set(tudo.map(c=>c[k]||d))].sort(),fora=t.esperam(true).length-esp.length,leg=(s.leg==null?!t.S.leu:s.leg)&&!vazio&&!car&&!eb;
+const set=(k)=>(e)=>this.setState({f:{...f,[k]:e.target.value}}),fo={proj:f.proj||'',frente:f.frente||'',ag:f.ag||'',pr:f.pr||'',tipo:f.tipo||'',tam:f.tam||'',ia:f.ia||''};Object.keys(fo).forEach(k=>{fo['s'+k]=set(k);});
+const nF=C.filter(c=>c.s==='fila').length,nC=tudo.filter(c=>c.tipo==='Correção'&&!['feito','canc','arq'].includes(c.s)).length,at0=t.S.recOk?0:t.RECON.length;
+return {pronto:true,titulo:vis?FORA[vis]:eb?'Backlog':'Quadro',carregando:car,vazio:vazio&&!car,quadro:!vazio&&!car&&!eb,backlog:!vazio&&!car&&eb,ossos:[1,2,3,4],vazioT:'Nenhum trabalho'+nm+' por aqui',vazioS:'Escreva o que você quer pronto. A equipe planeja, faz e traz a prova.',
+resumo:car?'Lendo os projetos…':vazio?'A equipe está livre.':eb?nF+(nF===1?' cartão na fila.':' cartões na fila.'):(vv===1?'1 agente trabalhando':vv+' agentes trabalhando')+nm+(t.semCartao()?', '+t.semCartao()+' sem cartão':'')+'. '+(D.length?D.length+(D.length===1?' espera você.':' esperam você.'):'Nada espera você'+nm+'.')+(fora?' Mais '+fora+' em outros ambientes.':''),
+quebrado:E==='quebrado',copiaQ:()=>{navigator.clipboard&&navigator.clipboard.writeText('.specs/tasks/task-exportar.md').catch(()=>{});t.muda({},'Caminhos copiados.');},
+temRes:!vazio&&!car&&!vis,contas:[['gravados',cont('feito')],['publicados',C.filter(c=>c.envio&&c.s==='feito').length]].map(x=>({r:x[0],n:x[1]})),
+nCorr:nC?nC+(nC===1?' correção':' correções'):'',corrOn:s.corr?'true':'false',sCorr:()=>this.setState({corr:!s.corr}),git:at0?at0+' cartões atrás do Git':'',verGit:()=>t.janela('reconcilia',{}),auto:t.S.cfg.auto?'true':'false',autoT:'Começar sozinho: '+(t.S.cfg.auto?'ligado':'desligado'),sAuto:()=>t.muda({cfg:{...t.S.cfg,auto:!t.S.cfg.auto}},t.S.cfg.auto?'Agora você começa cada trabalho.':'Agora mover o cartão já começa.'),
+ts:'search',termo:s.termo,sTermo:(e)=>this.setState({termo:e.target.value,mais:{}}),denso:!!t.S.denso,sDenso:(e)=>t.muda({denso:e.target.checked}),
+anota:(e)=>{e.preventDefault();const i=e.target.elements.v,w=i.value.trim();if(!w)return;i.value='';const id='novo-'+Date.now(),pj=t.S.pf||f.proj||'Sem projeto',P=t.proj(pj);t.muda({novos:[{id,t:w,proj:pj,e:P.e||(t.S.amb==='tudo'?'pessoal':t.S.amb),ag:'developer',rev:'code-reviewer',s:'fila',pr:'Normal',ia:'Claude',porque:'',c:[],f:[],h:[[t.hora(t.AGORA),'Você anotou','visto']]},...t.S.novos]},'Anotado na fila: '+w,()=>t.muda({novos:t.S.novos.filter(x=>x.id!==id)},'Desfeito.'));},
+mq:!eb&&!et?'true':'false',me:!eb&&et?'true':'false',mb:eb?'true':'false',vq:()=>this.setState({modo:'quadro',f:{...f,fora:''}}),ve:()=>this.setState({modo:'etapas',f:{...f,fora:''}}),vb:()=>this.setState({modo:'backlog',f:{...f,fora:''}}),fil:s.fil,abreF:()=>setTimeout(()=>this.setState({fil:!s.fil,menu:''}),0),filT:at.length?'Filtros '+at.length:'Filtros',f:fo,o:{proj:uni('proj','').filter(Boolean),frente:uni('frente','').filter(Boolean),ag:uni('ag',''),tipo:uni('tipo','Construir')},guard:Object.keys(FORA).map(k=>({r:FORA[k]+' '+cont(k),ir:()=>this.setState({fil:false,f:{...f,fora:k}})})),
+temFat:!!at.length,fat:at.map(k=>({r:k==='fora'?FORA[f[k]]:NF[k]+f[k],al:'Tirar filtro '+(k==='fora'?FORA[f[k]]:f[k]),tira:()=>this.setState({f:{...f,[k]:''}})})),limpa:()=>this.setState({f:{}}),
+leg,verLeg:()=>{this.setState({leg:!leg,fil:false});if(leg)t.muda({leu:true});},delegar:()=>t.delega(),espera:D,temEspera:!!D.length,esk:'es'+(s.tudoE?'':' pouco'),maisE:D.length>1&&!s.tudoE?'Ver mais '+(D.length-1)+(D.length===2?' que espera você':' que esperam você'):'',verE:()=>this.setState({tudoE:true}),
+lk:'lanes'+(et?' et':''),quatro:!et,col,abas:['A seguir','Andamento','Revisão','Pronto'].map((r,i)=>({r,n:col[i]?col[i].n:0,on:aba===i?'true':'false',ir:()=>this.setState({aba:i})})),
+temDem:!vis,dem:DEM.map(d=>({r:d[1],on:s.dem===d[0]?'true':'false',ir:()=>this.setState({dem:d[0]})})),bk,semBk:!bk.length};}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Peça: console e autorização</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.iam{display:inline-flex;align-items:center;min-height:22px;padding:0 7px;font-weight:700;font-size:14px;line-height:1.2;border:1px solid var(--algodao2);border-radius:2px}.iam.co{background:var(--algodao);color:var(--tear);border-color:var(--algodao)}
+/* janelas do console: não travam a tela, ficam no pé da página */
+.csl{position:fixed;right:16px;bottom:0;z-index:55;display:flex;gap:10px;align-items:flex-end;justify-content:flex-end;max-width:calc(100vw - 32px);pointer-events:none}
+.cs{pointer-events:auto;flex:1 1 420px;width:420px;min-width:0;height:min(480px,70vh);background:var(--pano);border:1px solid var(--linha2);border-top:6px solid var(--fio);border-bottom:0;display:flex;flex-direction:column;box-shadow:0 -10px 34px rgba(0,0,0,.4)}.cs.mi{height:auto;flex:0 1 260px}
+.cs header{display:flex;gap:8px;align-items:center;padding:4px 4px 4px 12px;border-bottom:1px solid var(--linha)}.cs header b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+.cs .st1{padding:8px 12px;font-size:14px;color:var(--algodao2);line-height:1.35}
+.fal{flex:1;overflow:auto;padding:4px 12px 12px;display:flex;flex-direction:column;gap:9px;line-height:1.4;overscroll-behavior:contain}.fal li{overflow-wrap:anywhere}
+.fal .eu{align-self:flex-end;background:var(--pano2);padding:8px 12px;max-width:88%;border-radius:var(--r)}.fal .fz{font:14px/1.5 var(--mono);color:var(--algodao2);border-left:3px solid var(--linha2);padding-left:10px}.fal .no{border-left:3px solid var(--urucum);padding-left:10px;color:var(--urucum);font-weight:600}.fal .hb{color:var(--algodao3);font-size:14px}
+.cs footer{padding:10px 12px 12px;border-top:1px solid var(--linha);display:flex;flex-direction:column;gap:8px}.cs form{display:flex;gap:6px}.cs form .in{min-height:40px}
+.vale{width:100%;border-collapse:collapse;line-height:1.35}.vale th{text-align:left;font-weight:600;font-size:14px;color:var(--algodao2);padding:4px 10px 6px 0}.vale td{border-top:1px solid var(--linha);padding:8px 10px 8px 0;vertical-align:top;font-size:15px}
+body.comcs .to{top:78px;bottom:auto}
+@media (max-width:760px){.csl{left:0;right:0;bottom:68px;max-width:100vw;gap:0}.cs{width:100%;flex:1 1 100%;height:62vh}.cs:not(:last-child){display:none}.cs.mi{flex:1 1 100%}.vale .sua{display:none}}
+</style>
+</helmet>
+<sc-if value="{{pronto}}" hint-placeholder-val="{{true}}">
+<div>
+<div class="csl"><sc-for list="{{js}}" as="c" hint-placeholder-count="1"><section class="{{c.k}}" aria-label="{{c.al}}"><header><span class="{{c.ik}}">{{c.ia}}</span><b title="{{c.t}}">{{c.t}}</b><button class="ic" onClick="{{c.min}}" aria-label="{{c.lm}}" aria-expanded="{{c.ab}}"><svg width="18" height="18" stroke="currentColor" stroke-width="2"><path d="{{c.dm}}"/></svg></button><button class="ic" onClick="{{c.fecha}}" aria-label="{{c.lf}}"><svg width="18" height="18" stroke="currentColor" stroke-width="2"><path d="M4 4l10 10M14 4L4 14"/></svg></button></header>
+<sc-if value="{{c.aberto}}" hint-placeholder-val="{{true}}"><div style="display:contents"><p class="st1">{{c.st}}</p><ol class="fal" tabindex="0" aria-label="Conversa" aria-live="polite"><sc-for list="{{c.fala}}" as="f" hint-placeholder-count="3"><li class="{{f.k}}">{{f.t}}</li></sc-for></ol>
+<footer><sc-if value="{{c.fala0}}" hint-placeholder-val="{{true}}"><form onSubmit="{{c.manda}}"><label class="so" for="{{c.id}}">Próxima instrução</label><input id="{{c.id}}" name="m" class="in" autocomplete="off" placeholder="{{c.ph}}"><button class="b" type="submit">Mandar</button></form></sc-if><div class="fxs"><sc-for list="{{c.ac}}" as="a" hint-placeholder-count="2"><button class="{{a.k}}" onClick="{{a.ir}}">{{a.r}}</button></sc-for></div></footer></div></sc-if></section></sc-for></div>
+<sc-if value="{{au}}" hint-placeholder-val="{{false}}"><div class="fundo" style="padding-top:4vh" onClick="{{fora}}"><div class="dlg aut m-guardian" role="dialog" aria-modal="true" aria-labelledby="aut"><div><h2 id="aut">{{a.t}}</h2>
+<p><b>Quem recebe:</b> {{a.quem}}<br><b>O que vai:</b> o pedido, as regras do projeto e cada arquivo que a IA abrir. Arquivos fora do Git, como o .env, não existem na cópia.<br><b>Não sabemos:</b> por quanto tempo a empresa guarda isso.</p>
+<table class="vale"><thead><tr><th>Nesta execução</th><th>Vai valer</th><th class="sua">Seu {{a.cmd}} sozinho</th></tr></thead><tbody><sc-for list="{{a.L}}" as="l" hint-placeholder-count="4"><tr><td>{{l.o}}</td><td><b>{{l.v}}</b><br><span class="{{l.pk}}">{{l.p}}</span></td><td class="sua medio">{{l.s}}</td></tr></sc-for></tbody></table>
+<p class="{{a.nk}}" role="status">{{a.nota}}</p>
+<div class="fxs"><sc-if value="{{a.testa}}" hint-placeholder-val="{{true}}"><button class="b b1" onClick="{{a.faz}}">Testar a proteção</button></sc-if><sc-if value="{{a.pode}}" hint-placeholder-val="{{false}}"><button class="b b1" onClick="{{a.sim}}">{{a.st}}</button></sc-if><sc-if value="{{a.claude}}" hint-placeholder-val="{{true}}"><button class="b" onClick="{{a.claude}}">{{a.cl}}</button></sc-if><button class="b" id="aun" onClick="{{fecha}}">Agora não</button></div></div></div></div></sc-if>
+</div>
+</sc-if>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":860,"height":560}}'>
+class Component extends DCLogic{
+state={a:null};
+componentDidMount(){this.ev=(e)=>{this.volta=document.activeElement;this.setState({a:e.detail});setTimeout(()=>{const x=document.getElementById('aun');x&&x.focus();},50);};window.addEventListener('trama:autoriza',this.ev);this.k=(e)=>{if(!this.state.a)return;if(e.key==='Escape')this.fecha();window.trama.prende(e,'.aut');};document.addEventListener('keydown',this.k);}
+componentWillUnmount(){window.removeEventListener('trama:autoriza',this.ev);document.removeEventListener('keydown',this.k);window.trama&&window.trama.larga(this);}
+componentDidUpdate(){const S=window.trama&&window.trama.S,ab=S&&(S.cons||[]).some(x=>!x.min);document.body.classList.toggle('comcs',!!ab);document.body.style.paddingBottom=ab?'min(500px,72vh)':'';document.querySelectorAll('.fal').forEach(e=>{const n=e.children.length;if(e._n!==n){e._n=n;e.scrollTop=e.scrollHeight;}});}
+fecha(){this.setState({a:null});this.volta&&this.volta.isConnected&&this.volta.focus();}
+renderVals(){const t=window.trama;if(!t){(window.tramaEspera=window.tramaEspera||[]).push(this);return {};}t.usar(this);
+const S=t.S,a=this.state.a,poe=(L)=>t.muda({cons:L}),out={pronto:true,au:!!a,a:{},fecha:()=>this.fecha(),fora:(e)=>{if(e.target===e.currentTarget)this.fecha();}};
+out.js=(S.cons||[]).map(w=>({w,x:t.conversa(w.k)})).filter(y=>y.x).map(({w,x})=>{const id='cm-'+w.k.replace(/[^\w]/g,'-'),set=(p)=>poe(S.cons.map(z=>z.k===w.k?{...z,...p}:z));return {k:'cs e-'+x.e+(w.min?' mi':''),al:'Console: '+x.t,ik:'iam'+(x.ia==='Claude'?' co':''),ia:x.ia,t:x.t,aberto:!w.min,ab:w.min?'false':'true',min:()=>set({min:!w.min}),lm:(w.min?'Abrir ':'Recolher ')+x.t,lf:'Fechar console de '+x.t,dm:w.min?'M4 11l5-5 5 5':'M4 13h10',fecha:()=>poe(S.cons.filter(z=>z.k!==w.k)),st:x.st,fala:x.fala,fala0:x.escreve,id,ph:x.roda?'Vai quando este turno acabar':'Próxima instrução',manda:(e)=>{e.preventDefault();const m=e.target.elements.m,v=m.value.trim();if(!v)return;m.value='';x.manda(v);},ac:x.ac.map(q=>({k:q[0],r:q[1],ir:q[2]}))};});
+if(a&&a.ia==='Claude'){const L=[['Rodar comandos','As checagens do projeto','Como estiver na sua configuração'],['Mudar arquivos','Só no escopo do cartão','Onde você deixar'],['Gravar no Git','Só quando você mandar','Pergunta'],['Enviar para o GitHub','Nunca sozinho','Pergunta']];
+out.a={t:'Autorizar o Claude '+a.onde+'?',quem:'Anthropic, com a sua conta do Claude Code.',cmd:'claude',L:L.map(l=>({o:l[0],v:l[1],p:'Regra do Hub',pk:'p medio',s:l[2]})),nk:'medio',nota:'Vale só para este projeto. Sem autorizar, copie o comando e rode no seu terminal: o quadro continua acompanhando.',testa:false,pode:true,st:a.sim,sim:()=>{this.fecha();a.ok&&a.ok();},claude:()=>{navigator.clipboard&&navigator.clipboard.writeText(a.comando).catch(()=>{});this.fecha();t.muda({},'Comando copiado. Cole no terminal.');},cl:'Copiar comando'};}
+else if(a){const ok=S.prot==='ok',ruim=t.q('prot')==='falhou'&&S.prot!=null,p=ok?'Provado hoje na versão 1.6.4':ruim?'':'Falta provar nesta versão',g=a.ia==='Gemini',ed=a.edita!==false;
+const L=[['Rodar comandos','Não. O Hub roda as checagens depois','Roda sem perguntar, até docker'],['Mudar arquivos',ed?'Só na cópia de trabalho dela':'Não','Muda na pasta aberta'],['Ler fora da cópia','Não','Lê'],['Internet, outras ferramentas','Não','Não informado']];
+out.a={t:'Usar o '+a.ia+' '+(a.onde||'neste cartão')+'?',quem:g?'Google, pelo Antigravity com a sua conta.':'não informado',cmd:'agy',L:L.map((l,i)=>({o:l[0],v:ruim&&i===2?'O teste conseguiu ler':l[1],p:ruim&&i===2?'Proteção falhou':p||'Provado',pk:'p '+(ruim&&i===2?'vc':'medio'),s:l[2]})),nk:ruim?'nota':ok?'medio':'nota',nota:ruim?'O '+a.ia+' leu um arquivo que não podia. Ele fica travado neste computador até a proteção funcionar.':ok?'Todas as tentativas proibidas foram recusadas no teste. O teste não garante que não exista outro caminho.':'Antes do primeiro uso, o Hub pede à IA para tentar o que é proibido, com segredos falsos. Gasta um pouco da sua cota.',testa:!ok&&!ruim,faz:()=>{t.muda({prot:t.q('prot')==='falhou'?'falhou':'ok'});setTimeout(()=>{const e=document.querySelector('.aut .b');e&&e.focus();},50);},pode:ok,st:a.sim||'Autorizar só este cartão',sim:()=>{this.fecha();t.muda({aut:{...S.aut,[a.chave]:true}});a.ok&&a.ok();},claude:a.claude?()=>{this.fecha();a.claude();}:false,cl:'Fazer tudo com o Claude'};}
+return out;}
+}
+</script>
+</body>
+</html>

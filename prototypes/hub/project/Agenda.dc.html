@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Agenda · Trama</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.dr{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:40px;align-items:start}.dr h2{margin-bottom:8px}.dr section{margin-bottom:30px;min-width:0}
+.dr li{padding:10px 0;border-bottom:1px solid var(--linha);display:flex;gap:4px 14px;flex-wrap:wrap;align-items:baseline;line-height:1.3;overflow-wrap:anywhere}.dr li>a,.dr li>b{flex:1 1 220px;font-weight:600}
+.dr textarea{min-height:150px}
+.imp{max-height:min(46vh,420px);overflow:auto;border-top:1px solid var(--linha2)}.imp label{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;min-height:48px;border-bottom:1px solid var(--linha);line-height:1.3;overflow-wrap:anywhere}.imp input{width:20px;height:20px;accent-color:var(--fio);justify-self:center}
+@media (max-width:900px){.dr{grid-template-columns:minmax(0,1fr);gap:0}}
+.ah{display:flex;align-items:flex-end;gap:12px 26px;flex-wrap:wrap;margin-bottom:24px}.ah p{font-size:18px;color:var(--algodao2)}.ah .dir{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;align-items:center}.ah .ic{border-color:var(--linha2)}.ah .ic[disabled]{opacity:.35;cursor:not-allowed}
+.ag2{display:grid;grid-template-columns:minmax(0,1fr) 312px;gap:40px;align-items:start}
+.sm{display:grid;grid-template-columns:48px repeat(7,minmax(0,1fr));background:var(--pano);border-top:8px solid var(--linha2);border-bottom:8px solid var(--linha2)}
+.dh{padding:10px 8px 8px;border-left:1px solid var(--linha);font-size:14px;color:var(--algodao2);line-height:1.1}.dh b{display:block;font:700 32px/1 var(--disp);color:var(--algodao)}
+.dh.hj{background:var(--algodao);color:var(--tear)}.dh.hj b{color:var(--tear)}
+.pzs{border-left:1px solid var(--linha);border-bottom:3px solid var(--linha2);padding:4px;min-height:40px;display:flex;flex-direction:column;gap:4px}
+.pzs.cn{border-left:0}
+.pzb{border:0;text-align:left;width:100%;background:none;color:var(--fio);font-size:14px;font-weight:600;line-height:1.2;padding:5px 6px;border-left:5px solid var(--fio)}.pzb:hover{background:var(--pano2)}
+.hc{position:relative;height:690px;font-size:14px;color:var(--algodao3)}.hc>span{position:absolute;right:7px;transform:translateY(-50%)}
+.dc2{position:relative;height:690px;border-left:1px solid var(--linha);background:repeating-linear-gradient(0deg,var(--linha) 0 1px,transparent 1px 46px)}
+.dc2 .vz{position:absolute;inset:0;width:100%;background:none;border:0}.dc2 .vz:hover{background:repeating-linear-gradient(90deg,var(--linha) 0 1px,transparent 1px 6px)}
+.evb{position:absolute;left:4px;right:6px;border:0;border-left:3px solid var(--fio);text-align:left;padding:5px 8px;font-size:14px;line-height:1.2;overflow:hidden;background:var(--pano2);color:var(--algodao);font-weight:600;display:flex;flex-direction:column;gap:2px;z-index:2}
+.evb:hover{filter:brightness(1.15)}.evb.pas{background:var(--pano);color:var(--algodao2)}.evb.fei,.mes .fei,.dl.fei b{text-decoration:line-through;text-decoration-color:var(--fio)}
+.evb small{font-size:13px;font-weight:500;color:var(--algodao2)}
+.evb .tc{position:absolute;right:0;top:0;width:10px;height:10px;background:var(--fio)}
+/* mês: prazo e prova precisam de três semanas de vista */
+.mes{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:var(--pano);border-top:1px solid var(--linha2)}
+.mes>span{padding:6px 8px;font-size:13px;font-weight:700;color:var(--algodao3)}
+.mes>button{border:0;border-top:1px solid var(--linha);border-left:1px solid var(--linha);background:none;text-align:left;min-height:104px;padding:6px 7px;display:flex;flex-direction:column;gap:3px;min-width:0;font-size:13px;line-height:1.25;color:inherit}.mes>button:hover{background:var(--pano2)}.mes>button.fora{color:var(--algodao3)}.mes>button.hj{box-shadow:inset 0 0 0 2px var(--algodao)}
+.mes>button b{font:700 20px/1 var(--disp)}.mes>button i{font-style:normal;border-left:3px solid var(--fio);padding-left:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mes>button i.pz{background:var(--fio);color:var(--tear);font-weight:700}
+@media (max-width:760px){.mes>button{min-height:58px;padding:4px}.mes>button i{font-size:0;height:4px;padding:0;border-left:0;background:var(--fio)}}
+.tm{position:absolute;left:4px;right:6px;height:44px;z-index:2;border:2px dashed var(--fio);background:var(--pano);color:var(--algodao);text-align:left;padding:3px 6px 3px 24px;font-size:14px;line-height:1.15;overflow:hidden;font-weight:600;cursor:grab}.tm::before{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;background:var(--fio);-webkit-mask:var(--m) 0 0/16px 16px;mask:var(--m) 0 0/16px 16px}.tm:hover{background:var(--pano2)}.tm.meio{left:50%}
+.dc2.sobre{background:repeating-linear-gradient(90deg,var(--linha) 0 1px,transparent 1px 6px)}.agr{display:flex;gap:6px;align-items:center;font-size:14px;font-weight:600;line-height:1.2;padding:4px 6px}
+.bdj li{padding:10px 0;border-bottom:1px solid var(--linha);display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center;line-height:1.25;cursor:grab}.bdj .mk{width:22px;height:22px}.bdj a{text-decoration:none;font-weight:600;font-size:15px}.bdj .b{min-height:36px;padding:0 10px;font-size:14px}
+.ja{position:absolute;left:0;right:0;height:9px;border-top:3px solid var(--algodao);background:repeating-linear-gradient(90deg,var(--algodao) 0 2px,transparent 2px 8px);z-index:3;pointer-events:none}
+.lt h2{margin-bottom:12px}.lt section{margin-bottom:38px}
+.pc{padding:14px 0;border-bottom:1px solid var(--linha);display:flex;flex-direction:column;gap:5px;align-items:flex-start}.pc h3{font:600 17px/1.3 var(--txt)}
+.eqb{display:grid;grid-template-columns:84px minmax(0,1fr) 52px;gap:12px;align-items:center;padding:7px 0}.eqb>div{height:24px;background:repeating-linear-gradient(90deg,var(--linha2) 0 1px,transparent 1px 6px)}.eqb i{display:block;height:100%;background:var(--fio)}
+.dias{display:none}.so2{display:none}
+.dlg .ln2{display:flex;gap:12px;align-items:center}
+.du{display:grid;grid-template-columns:1fr 1fr;gap:14px}.tri{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:14px}
+@media (max-width:1180px){.ag2{grid-template-columns:1fr}.lt{display:grid;grid-template-columns:1fr 1fr;gap:0 40px}}
+@media (max-width:760px){.sg{display:none}.sm{display:none}.lt{display:block}.ah .dir{margin:0;width:100%;order:4}.ah p{order:3;width:100%}.ah .ic{width:44px;height:44px}.bdj .b{min-height:44px}.dl.tq>span:last-child{border-left-style:dashed}.dias{display:grid;grid-template-columns:repeat(7,1fr);margin:0 -16px 6px;border-top:1px solid var(--linha);border-bottom:1px solid var(--linha)}
+.dias button{background:none;border:0;min-height:64px;padding:6px 0;font-size:14px;color:var(--algodao2);line-height:1.1}.dias b{display:block;font:700 27px/1 var(--disp);color:var(--algodao)}.dias button[aria-pressed=true]{background:var(--algodao);color:var(--tear)}.dias button[aria-pressed=true] b{color:var(--tear)}
+.dias button>span:last-child{display:flex;gap:2px;justify-content:center;height:6px;margin-top:4px}.dias i{width:8px;background:var(--fio)}
+.so2{display:block;margin-bottom:34px}.dl{display:grid;grid-template-columns:52px minmax(0,1fr);gap:12px;width:100%;background:none;border:0;border-bottom:1px solid var(--linha);padding:12px 0;text-align:left;line-height:1.3}.dl>span:last-child{border-left:6px solid var(--fio);padding-left:12px}.dl b{display:block;font-size:17px;font-weight:600}
+.tri{grid-template-columns:1fr 1fr}.tri label:first-child{grid-column:1/-1}}
+</style>
+</helmet>
+<dc-import name="Base" hint-size="0px,0px"></dc-import>
+<sc-if value="{{pronto}}" hint-placeholder-val="{{true}}">
+<div class="tl">
+<dc-import name="Topo" ativo="Agenda" hint-size="100%,67px"></dc-import>
+<main>
+  <div class="ah"><h1>Agenda</h1><button class="ic" onClick="{{antes}}" disabled="{{semAnt}}" aria-label="{{lAnt}}"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 3L5 9l6 6"/></svg></button><p>{{periodo}}. {{resumo}}</p><button class="ic" onClick="{{depois}}" aria-label="{{lDep}}" disabled="{{semDep}}"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 3l6 6-6 6"/></svg></button><div class="dir"><div class="sg2" role="group" aria-label="Vista"><button aria-pressed="{{vSem}}" onClick="{{aSem}}">Semana</button><button aria-pressed="{{vMes}}" onClick="{{aMes}}">Mês</button><button aria-pressed="{{vDia}}" onClick="{{aDia}}">Diário</button></div><sc-if value="{{naoDia}}" hint-placeholder-val="{{true}}"><div class="fxs"><button class="ch" aria-pressed="{{cM}}" onClick="{{tM}}">Meu tempo</button><button class="ch" aria-pressed="{{cE}}" onClick="{{tE}}">Equipe</button></div></sc-if><button class="b b0" onClick="{{importa}}">Importar .ics</button><button class="b" onClick="{{agendar}}">Agendar trabalho</button><button class="b b1" onClick="{{novo}}">Marcar na agenda</button></div></div>
+  <sc-if value="{{diaOn}}" hint-placeholder-val="{{false}}"><div>
+    <sc-if value="{{dr.futuro}}" hint-placeholder-val="{{false}}"><p class="vazio">Esse dia ainda não chegou. O que está marcado para ele aparece na semana.</p></sc-if>
+    <sc-if value="{{dr.passou}}" hint-placeholder-val="{{true}}"><div class="dr">
+      <div>
+        <section><h2>Entregue</h2><sc-if value="{{dr.semE}}" hint-placeholder-val="{{false}}"><p class="vazio">{{dr.vazioE}}</p></sc-if><ul><sc-for list="{{dr.ent}}" as="c" hint-placeholder-count="3"><li class="{{c.k}}"><a href="{{c.href}}">{{c.t}}</a><span class="p medio">@{{c.ag}}</span><span class="{{c.pk}}">{{c.p}}</span></li></sc-for></ul></section>
+        <section><h2>Seu tempo</h2><sc-if value="{{dr.semT}}" hint-placeholder-val="{{false}}"><p class="vazio">Nada marcado neste dia.</p></sc-if><ul><sc-for list="{{dr.tempo}}" as="e" hint-placeholder-count="3"><li class="{{e.k}}"><b>{{e.t}}</b><span class="p medio">{{e.h}}</span><span class="p">{{e.f}}</span></li></sc-for></ul></section>
+      </div>
+      <div>
+        <section><h2>Resumo</h2><p>{{dr.resumo}}</p><sc-if value="{{dr.espera}}" hint-placeholder-val="{{false}}"><p style="margin-top:8px"><a href="Hoje.dc.html">{{dr.espera}}</a></p></sc-if></section>
+        <section><h2><label for="dn">Sua nota do dia</label></h2><textarea id="dn" class="in" rows="6" value="{{dr.nota}}" onInput="{{dr.sNota}}" placeholder="O que aprendeu, o que travou, por onde começar amanhã"></textarea><p class="p fraco" style="margin-top:6px">Fica só neste computador, fora do Git.</p><button class="b" style="margin-top:10px" onClick="{{dr.copia}}">Copiar o dia como texto</button></section>
+      </div>
+    </div></sc-if>
+  </div></sc-if>
+  <sc-if value="{{naoDia}}" hint-placeholder-val="{{true}}"><div class="ag2">
+    <div>
+      <sc-if value="{{mesOn}}" hint-placeholder-val="{{false}}"><div><div class="mes"><sc-for list="{{semana}}" as="x" hint-placeholder-count="7"><span>{{x}}</span></sc-for><sc-for list="{{mesD}}" as="d" hint-placeholder-count="35"><button class="{{d.k}}" onClick="{{d.ir}}" aria-label="{{d.al}}"><b>{{d.n}}</b><sc-for list="{{d.L}}" as="e" hint-placeholder-count="0"><i class="{{e.k}}">{{e.t}}</i></sc-for><sc-if value="{{d.mais}}" hint-placeholder-val="{{false}}"><span class="p fraco">{{d.mais}}</span></sc-if></button></sc-for></div><p class="p fraco" style="margin-top:8px">Dezembro de 2026. Fundo cheio é prazo ou prova. Toque num dia para abrir a semana.</p></div></sc-if>
+      <sc-if value="{{semOn}}" hint-placeholder-val="{{true}}"><div>
+      <div class="sm">
+        <div></div><sc-for list="{{dias}}" as="d" hint-placeholder-count="7"><div class="{{d.k}}">{{d.r}}<b>{{d.n}}</b></div></sc-for>
+        <div class="pzs cn"></div><sc-for list="{{dias}}" as="d" hint-placeholder-count="7"><div class="pzs"><sc-if value="{{d.ag}}" hint-placeholder-val="{{false}}"><a class="agr" href="Execucoes.dc.html"><i class="vivo"></i><span>{{d.ag}}</span></a></sc-if><sc-for list="{{d.pz}}" as="p" hint-placeholder-count="0"><button class="{{p.k}}" onClick="{{p.abre}}">{{p.t}}, até {{p.hora}}</button></sc-for></div></sc-for>
+        <div class="hc" aria-hidden="true"><sc-for list="{{horas}}" as="h" hint-placeholder-count="8"><span style="{{h.s}}">{{h.r}}</span></sc-for></div>
+        <sc-for list="{{dias}}" as="d" hint-placeholder-count="7"><div class="{{d.dk}}" onDragOver="{{d.sobre}}" onDrop="{{d.solta}}"><button class="vz" onClick="{{d.marca}}" aria-label="{{d.ml}}"></button><sc-for list="{{d.ev}}" as="e" hint-placeholder-count="2"><button class="{{e.k}}" style="{{e.s}}" onClick="{{e.abre}}" aria-label="{{e.al}}">{{e.t}}<small>{{e.h}}</small><sc-if value="{{e.tc}}" hint-placeholder-val="{{false}}"><i class="tc"></i></sc-if></button></sc-for><sc-for list="{{d.tm}}" as="q" hint-placeholder-count="0"><button class="{{q.k}}" style="{{q.s}}" draggable="true" onDragStart="{{q.pega}}" onClick="{{q.abre}}" aria-label="{{q.al}}">{{q.t}}</button></sc-for><sc-if value="{{d.ja}}" hint-placeholder-val="{{false}}"><i class="ja" style="{{jaS}}"></i></sc-if></div></sc-for>
+      </div>
+      <div class="dias" role="group" aria-label="Dia"><sc-for list="{{dias}}" as="d" hint-placeholder-count="7"><button aria-pressed="{{d.on}}" onClick="{{d.ver}}" aria-label="{{d.al}}">{{d.r}}<b>{{d.n}}</b><span><sc-for list="{{d.pts}}" as="p" hint-placeholder-count="1"><i class="{{p}}"></i></sc-for></span></button></sc-for></div>
+      <div class="so2"><sc-if value="{{agM}}" hint-placeholder-val="{{false}}"><a class="agr" style="min-height:44px" href="Execucoes.dc.html"><i class="vivo"></i><span>{{agM}}</span></a></sc-if><sc-for list="{{doDia}}" as="e" hint-placeholder-count="3"><button class="{{e.k2}}" onClick="{{e.abre}}"><span class="medio">{{e.ini}}</span><span><b>{{e.t}}</b><span class="p medio">{{e.h}}{{e.prep}}</span></span></button></sc-for><sc-for list="{{tmDia}}" as="q" hint-placeholder-count="0"><button class="{{q.k2}}" onClick="{{q.abre}}"><span class="medio">{{q.h}}</span><span><b>{{q.t}}</b><span class="p medio">{{q.q2}}</span></span></button></sc-for><sc-if value="{{diaVazio}}" hint-placeholder-val="{{false}}"><p class="vazio" style="margin-top:12px">Dia livre.</p></sc-if></div>
+      <p class="p fraco" style="margin-top:12px"><span class="sg">Cheio é seu tempo. Tracejado é trabalho que a equipe começa sozinha. Tecido no pé: tem material sendo preparado. </span>A agenda fica só neste computador, fora do Git.</p>
+      </div></sc-if>
+    </div>
+    <aside class="lt">
+      <section><h2>Prazos chegando</h2><sc-if value="{{semPz}}" hint-placeholder-val="{{false}}"><p class="vazio">Nenhum prazo nos próximos 14 dias.</p></sc-if><sc-for list="{{prazos}}" as="p" hint-placeholder-count="3"><article class="{{p.ck}}"><span class="amb">{{p.q}}</span><h3>{{p.t}}</h3><span class="p medio">{{p.nota}}</span><button class="b" onClick="{{p.prep}}">{{p.pl}}</button></article></sc-for></section>
+      <sc-if value="{{temBdj}}" hint-placeholder-val="{{true}}"><section><h2>Ainda sem data</h2><label class="so" for="bsd">Buscar trabalho sem data</label><input id="bsd" class="in" type="{{tb}}" value="{{bq}}" onInput="{{sBq}}" placeholder="Buscar entre {{nSD}}" style="min-height:40px"><ul class="bdj"><sc-for list="{{bdj}}" as="c" hint-placeholder-count="3"><li draggable="true" onDragStart="{{c.pega}}"><span class="{{c.mk}}"></span><a href="{{c.href}}" draggable="false">{{c.t}}</a><button class="b" onClick="{{c.vai}}" aria-label="{{c.al}}">Agendar</button></li></sc-for></ul><p class="p medio" style="margin-top:8px"><span class="sg">Arraste até a hora, ou use o botão. </span><a href="Quadro.dc.html?modo=backlog">Ver o backlog</a></p></section></sc-if>
+      <section><h2>Suas horas na semana</h2><sc-for list="{{bal}}" as="b" hint-placeholder-count="3"><div class="{{b.k}}"><span>{{b.r}}</span><div><i style="{{b.s}}"></i></div><b>{{b.h}}</b></div></sc-for></section>
+    </aside>
+  </div></sc-if>
+<sc-if value="{{imp}}" hint-placeholder-val="{{false}}"><div class="fundo" onClick="{{foraImp}}"><div class="dlg m-researcher" role="dialog" aria-modal="true" aria-labelledby="it"><div>
+  <h2 id="it">Importar grade e compromissos</h2>
+  <sc-if value="{{imp.escolha}}" hint-placeholder-val="{{true}}"><div class="fxs" style="flex-direction:column;align-items:stretch;gap:14px"><p class="medio">Um arquivo .ics, o que o calendário da faculdade ou do trabalho exporta. Ele é lido aqui no navegador; nada é enviado.</p><label class="cp" for="if">Arquivo .ics<input id="if" class="in" type="{{tf}}" accept=".ics,text/calendar" onChange="{{arquivo}}"></label><div class="fxs"><button class="b" onClick="{{exemplo}}">Usar um arquivo de exemplo</button><button class="b b0" onClick="{{fechaImp}}">Cancelar</button></div></div></sc-if>
+  <sc-if value="{{imp.erro}}" hint-placeholder-val="{{false}}"><p class="vc" role="alert">{{imp.erro}}</p></sc-if>
+  <sc-if value="{{imp.lista}}" hint-placeholder-val="{{false}}"><div style="display:flex;flex-direction:column;gap:12px"><p>{{imp.resumo}}</p><label class="cp" for="ia">Entram como<select id="ia" class="in" value="{{imp.amb}}" onChange="{{sAmb}}"><option value="estudo">Estudo</option><option value="trabalho">Trabalho</option><option value="pessoal">Pessoal</option></select></label>
+    <div class="imp" tabindex="0" role="group" aria-label="Itens do arquivo"><sc-for list="{{imp.itens}}" as="x" hint-placeholder-count="4"><label><input type="checkbox" checked="{{x.on}}" disabled="{{x.dup}}" onChange="{{x.marca}}"><span><b>{{x.t}}</b><br><span class="p medio">{{x.q}}</span></span></label></sc-for></div>
+    <sc-if value="{{imp.fora}}" hint-placeholder-val="{{false}}"><p class="p medio">{{imp.fora}}</p></sc-if>
+    <div class="fxs"><button class="b b1" onClick="{{confirma}}" disabled="{{imp.nada}}">{{imp.bt}}</button><button class="b b0" onClick="{{fechaImp}}">Cancelar</button></div></div></sc-if>
+</div></div></div></sc-if>
+<sc-if value="{{det}}" hint-placeholder-val="{{false}}"><div class="fundo" onClick="{{fora}}"><div class="{{v.dk}}" role="dialog" aria-modal="true" aria-labelledby="vt"><div>
+  <span class="amb">{{v.q}}</span><h2 id="vt" style="font-size:40px">{{v.t}}</h2>
+  <sc-if value="{{v.c}}" hint-placeholder-val="{{false}}"><div><p style="margin-bottom:10px">{{v.cn}}</p><div class="pn" role="img" aria-label="{{v.cf}}"><sc-for list="{{v.cp}}" as="p" hint-placeholder-count="3"><span class="{{p.k}}"><sc-if value="{{p.l}}" hint-placeholder-val="{{false}}"><i class="lc"></i></sc-if></span></sc-for></div><p class="p medio" style="margin-top:6px">{{v.cf}}</p></div></sc-if>
+  <sc-if value="{{v.semC}}" hint-placeholder-val="{{true}}"><p class="medio">{{v.of}}</p></sc-if>
+  <sc-if value="{{v.nota}}" hint-placeholder-val="{{false}}"><p style="white-space:pre-wrap;border-left:3px solid var(--fio);padding-left:12px">{{v.nota}}</p></sc-if>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><sc-if value="{{v.podeF}}" hint-placeholder-val="{{true}}"><button class="b" aria-pressed="{{v.feito}}" onClick="{{v.conclui}}">{{v.cl}}</button></sc-if><sc-if value="{{v.c}}" hint-placeholder-val="{{false}}"><a class="b b1" id="vf" href="{{v.ch}}">Abrir o material</a></sc-if><sc-if value="{{v.semC}}" hint-placeholder-val="{{true}}"><button class="b b1" id="vf" onClick="{{v.prep}}">Preparar com a equipe</button></sc-if><button class="b" onClick="{{v.edita}}">Mudar</button><button class="b" onClick="{{v.apaga}}">Apagar</button><button class="b b0" onClick="{{fecha}}">Fechar</button></div>
+</div></div></div></sc-if>
+<sc-if value="{{cria}}" hint-placeholder-val="{{false}}"><div class="fundo" onClick="{{fora}}"><div class="{{ck}}" role="dialog" aria-modal="true" aria-labelledby="nt"><div>
+  <h2 id="nt">{{tit}}</h2>
+  <label class="cp" for="nn">O quê<input id="nn" class="in" value="{{f.t}}" onInput="{{sT}}" placeholder="Ex.: estudar probabilidade"></label>
+  <div class="du"><label class="cp" for="ne">Ambiente<select id="ne" class="in" value="{{f.e}}" onChange="{{sE}}"><option value="trabalho">Trabalho</option><option value="estudo">Estudo</option><option value="pessoal">Pessoal</option></select></label><label class="cp" for="nk">Tipo<select id="nk" class="in" value="{{f.k}}" onChange="{{sK}}"><option value="estudo">Estudo</option><option value="plano">Compromisso</option><option value="prazo">Prazo</option></select></label></div>
+  <div class="tri"><label class="cp" for="nd">Dia<select id="nd" class="in" value="{{f.d}}" onChange="{{sD}}"><sc-for list="{{fdias}}" as="d" hint-placeholder-count="7"><option value="{{d.i}}">{{d.al}}</option></sc-for></select></label><label class="cp" for="na">Das<input id="na" type="{{hh}}" class="in" value="{{f.a}}" onChange="{{sA}}"></label><label class="cp" for="nb">Às<input id="nb" type="{{hh}}" class="in" value="{{f.b}}" onChange="{{sB}}"></label></div>
+  <sc-if value="{{rep}}" hint-placeholder-val="{{true}}"><label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" checked="{{f.r}}" onChange="{{sR}}" style="width:20px;height:20px;accent-color:var(--fio)">Repetir toda semana</label></sc-if>
+  <sc-if value="{{temMat}}" hint-placeholder-val="{{false}}"><label class="cp" for="nm">Matéria<select id="nm" class="in" value="{{f.m}}" onChange="{{sM}}"><option value="">Nenhuma</option><option value="Estatística II">Estatística II</option><option value="Compiladores">Compiladores</option><option value="Engenharia de Software">Engenharia de Software</option></select></label></sc-if>
+  <label class="cp" for="no">Notas<textarea id="no" class="in" rows="2" value="{{f.n}}" onInput="{{sN}}" placeholder="Sala, capítulo, o que levar"></textarea></label>
+  <sc-if value="{{bate}}" hint-placeholder-val="{{false}}"><p class="nota" role="status">{{bate}}</p></sc-if>
+  <sc-if value="{{err}}" hint-placeholder-val="{{false}}"><p class="vc" role="alert">{{err}}</p></sc-if>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b b1" onClick="{{salva}}">{{sv}}</button><button class="b b0" onClick="{{fecha}}">Cancelar</button></div>
+</div></div></div></sc-if>
+</main>
+</div>
+</sc-if>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1150}}'>
+const EXEMPLO=['BEGIN:VCALENDAR','VERSION:2.0',
+'BEGIN:VEVENT','SUMMARY:Aula de Compiladores','DTSTART:20261208T100000','DTEND:20261208T120000','RRULE:FREQ=WEEKLY','END:VEVENT',
+'BEGIN:VEVENT','SUMMARY:Aula de Engenharia de Software','DTSTART:20261211T080000','DTEND:20261211T100000','RRULE:FREQ=WEEKLY','END:VEVENT',
+'BEGIN:VEVENT','SUMMARY:Prova de Compiladores\\, capítulos 3 a 6: análise sintática descendente e ascendente','DTSTART;VALUE=DATE:20261218','END:VEVENT',
+'BEGIN:VEVENT','SUMMARY:Monitoria de Estatística II','DTSTART:20261214T170000','DTEND:20261214T180000','END:VEVENT',
+'BEGIN:VEVENT','SUMMARY:Reunião do colegiado','DTSTART:20261201T140000','DTEND:20261201T150000','RRULE:FREQ=MONTHLY','END:VEVENT','END:VCALENDAR'].join('\r\n');
+const BASE=Date.UTC(2026,11,7),DIAS=['SU','MO','TU','WE','TH','FR','SA'];
+function lerIcs(txt){if(!/BEGIN:VCALENDAR/.test(txt))return {erro:'Este arquivo não é um calendário .ics.'};
+const L=txt.replace(/\r?\n[ \t]/g,'').split(/\r?\n/),itens=[],fora={};let v=null;const pula=(m)=>{fora[m]=(fora[m]||0)+1;};
+const data=(x)=>{const m=/^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)\d\d(Z)?)?/.exec(x||'');if(!m)return null;let [,y,mo,d,h,mi,z]=m;if(z){const l=new Date(Date.UTC(+y,mo-1,+d,+h,+mi));y=l.getFullYear();mo=l.getMonth()+1;d=l.getDate();h=l.getHours();mi=l.getMinutes();}return {d:Math.round((Date.UTC(+y,mo-1,+d)-BASE)/864e5),a:h==null?null:+h+mi/60,w:new Date(Date.UTC(+y,mo-1,+d)).getUTCDay()};};
+for(const l of L){if(l==='BEGIN:VEVENT'){v={};continue;}if(!v)continue;if(l!=='END:VEVENT'){const i=l.indexOf(':');if(i>0)v[l.slice(0,i).split(';')[0]]=l.slice(i+1);continue;}
+const e=v;v=null;const ini=data(e.DTSTART),fim=data(e.DTEND);if(!ini){pula('sem data');continue;}
+const R=Object.fromEntries((e.RRULE||'').split(';').filter(Boolean).map(p=>p.split('=')));
+if(R.FREQ&&R.FREQ!=='WEEKLY'){pula('repetição diária, mensal ou anual');continue;}if(+R.INTERVAL>1){pula('repetição a cada duas semanas ou mais');continue;}
+const t=(e.SUMMARY||'Sem título').replace(/\\n/gi,' ').replace(/\\([,;\\])/g,'$1').trim().slice(0,120),r=R.FREQ==='WEEKLY';
+const dias=r&&R.BYDAY?R.BYDAY.split(',').map(x=>ini.d+((DIAS.indexOf(x.slice(-2))-ini.w+7)%7)):[ini.d];
+for(const d of dias){if(!r&&d<-7){pula('já passou');continue;}itens.push({t,d,r,fim:!!(R.UNTIL||R.COUNT),...(ini.a==null?{}:{a:ini.a,b:fim&&fim.a!=null&&fim.a>ini.a?fim.a:Math.min(24,ini.a+1)})});}}
+if(!itens.length&&!Object.keys(fora).length)return {erro:'O calendário está vazio.'};
+return {itens:itens.slice(0,200),fora,corte:itens.length>200};}
+class Component extends DCLogic{
+state={sem:0,cM:null,cE:null,sob:-1,dia:3,det:null,cria:false,err:'',ed:'',vista:'',bq:'',dd:null,imp:null,f:{t:'',e:'estudo',k:'estudo',d:'3',a:'16:00',b:'17:30',m:'',n:''}};
+componentDidMount(){this.k=(e)=>{if(e.key==='Escape'&&(this.state.det||this.state.cria||this.state.imp))this.fecha();};document.addEventListener('keydown',this.k);const i=new URLSearchParams(location.search).get('ev');if(i)this.setState({det:i});if(new URLSearchParams(location.search).get('camada')==='equipe')this.setState({cM:false});if(new URLSearchParams(location.search).get('importar'))setTimeout(()=>this.abreImp(),400);}
+componentWillUnmount(){document.removeEventListener('keydown',this.k);window.trama&&window.trama.larga(this);}
+foco(id){this.volta=document.activeElement;setTimeout(()=>{const e=document.getElementById(id);e&&e.focus();},40);}
+abreImp(){this.foco('if');this.setState({imp:{passo:'escolha',amb:'estudo'}});}
+le(txt){const r=lerIcs(txt),t=window.trama,tem=(x)=>t.tudo(()=>t.eventos()).some(e=>e.t.toLowerCase()===x.t.toLowerCase()&&(e.d===x.d||(e.r&&x.d>e.d&&(x.d-e.d)%7===0))&&(x.a==null?e.a==null:e.a===x.a));
+this.setState({imp:r.erro?{passo:'escolha',amb:'estudo',erro:r.erro}:{passo:'lista',amb:this.state.imp.amb,fora:r.fora,corte:r.corte,itens:r.itens.map(x=>{const dup=tem(x);return {...x,dup,on:!dup};})}});}
+fecha(){this.setState({det:null,cria:false,imp:null,err:''});this.volta&&this.volta.focus();}
+renderVals(){const t=window.trama;if(!t){(window.tramaEspera=window.tramaEspera||[]).push(this);return {};}t.usar(this);
+const s=this.state,f=s.f,EV0=t.estado==='vazio'?[]:t.eventos(),cM=s.cM!==false,cE=s.cE!==false,b0=s.sem*7,em=(e,d)=>e.d===d||(e.r&&d>e.d&&(d-e.d)%7===0),EV=EV0.filter(e=>e.a==null),Y=(h)=>((h-7)*46)+'px',R=['seg','ter','qua','qui','sex','sáb','dom'],RL=['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo'];
+const quando=(e)=>e.a!=null?t.hora(e.a)+' às '+t.hora(e.b):'até '+e.hora;
+const prepara=(e)=>()=>{this.setState({det:null});window.dispatchEvent(new CustomEvent('trama:delegar',{detail:{amb:e.e,quem:e.e==='estudo'?'researcher':'data-scientist',pedido:(e.k==='estudo'||e.e==='estudo'?'Material para: ':'Preparar: ')+e.t,prova:e.e==='estudo'?'Resumo curto e exercícios em ordem de dificuldade':'Roteiro de uma página com os números conferidos'}}));};
+const v=(e)=>{const c=e.card&&t.card(e.card),dd=e.dd??e.d,pas=dd<t.HOJE||(dd===t.HOJE&&e.b<=t.AGORA);return {...e,h:quando(e),ini:e.a!=null?t.hora(e.a):'prazo',k:e.a!=null?'evb e-'+e.e+(pas?' pas':'')+(c?' m-'+c.ag:'')+(e.feito?' fei':''):'pzb e-'+e.e,k2:'dl e-'+e.e+(e.feito?' fei':''),s:e.a!=null?'top:'+Y(e.a)+';height:'+((e.b-e.a)*46-2)+'px':'',tc:!!c,prep:c?' · @'+c.ag+' prepara':'',al:RL[e.d%7]+', '+quando(e)+(e.r?', toda semana':'')+', '+e.t+', '+t.nomeAmb(e.e),abre:()=>{this.foco('vf');this.setState({det:e.id});}};};
+const DN=(d)=>7+d<=0?30+7+d:7+d>31?7+d-31:7+d,AG=cE?t.agendados(s.sem):[],pegaC=(c)=>(e)=>{e.dataTransfer.setData('text/plain',c.id);e.dataTransfer.effectAllowed='move';};
+const tmv=(q,D)=>({k:'tm m-'+q.c.ag+' e-'+q.c.e+(D.some(e=>e.a!=null&&e.a<q.hr+1&&e.b>q.hr)?' meio':''),s:'top:'+Y(q.hr)+(q.hr<7?';top:0':''),t:q.c.t,h:t.hora(q.hr),q2:'@'+q.c.ag+' começa sozinho',k2:'dl tq e-'+q.c.e,al:t.hora(q.hr)+', @'+q.c.ag+' começa sozinho: '+q.c.t,pega:pegaC(q.c),abre:()=>t.janela('cartao',{id:q.c.id})});
+const dias=R.map((r,i0)=>{const i=i0+b0,D=cM?EV0.filter(e=>em(e,i)).map(e=>({...e,dd:i})):[];return {i:String(i),r,n:DN(i),al:RL[i0]+', '+DN(i),k:'dh'+(i===t.HOJE?' hj':''),ag:i===t.HOJE&&cE&&t.vivos().length?t.vivos().length+(t.vivos().length===1?' agente agora':' agentes agora'):'',dk:'dc2'+(s.sob===i?' sobre':''),sobre:(e)=>{e.preventDefault();if(s.sob!==i)this.setState({sob:i});},solta:(e)=>{e.preventDefault();this.setState({sob:-1});const id=e.dataTransfer.getData('text/plain');if(!id||!t.card(id))return;if(i<t.HOJE)return t.muda({},'Esse dia já passou.');const b=e.currentTarget.getBoundingClientRect(),h=Math.max(7,Math.min(21,7+Math.floor((e.clientY-b.top)/46)));t.janela('agendar',{id,d:i,h:String(h).padStart(2,'0')+':00'});},tm:AG.filter(q=>q.d===i).map(q=>tmv(q,D)),pz:D.filter(e=>e.a==null).map(v),ev:D.filter(e=>e.a!=null).map(v),ml:'Marcar algo em '+RL[i0].toLowerCase()+', '+DN(i),marca:(x)=>{const b=x.currentTarget.getBoundingClientRect(),h=Math.max(7,Math.min(20,7+Math.floor((x.clientY-b.top)/46))),z=(n)=>String(n).padStart(2,'0')+':00';this.foco('nn');this.setState({cria:true,ed:'',err:'',f:{...f,t:'',d:String(i),a:x.clientY?z(h):'16:00',b:x.clientY?z(h+1):'17:00'}});},
+ja:i===t.HOJE,on:s.dia%7===i0?'true':'false',ver:()=>this.setState({dia:i0}),pts:[...new Set(D.map(e=>'e-'+e.e))]};});
+const PZ=EV.filter(e=>e.a==null&&e.d>=t.HOJE).sort((a,b)=>a.d-b.d),fal=(n)=>n===0?'hoje':n===1?'amanhã':'em '+n+' dias';
+const prazos=PZ.map(e=>({ck:'pc e-'+e.e,q:fal(e.d-t.HOJE)+', '+e.hora,t:e.t,nota:e.id==='e13'?'A equipe dá dicas e confere. Quem resolve é você.':e.id==='e17'?'O modelo está em andamento; falta o roteiro.':e.id==='e16'?'Você tem 3 h 30 de estudo marcadas até lá.':'',prep:e.id==='e13'?()=>t.ir(t.url('Cartao',{id:'lista-3'})):prepara(e),pl:e.id==='e13'?'Abrir a lista':'Preparar com a equipe'}));
+const H=(a)=>EV0.filter(e=>e.a!=null&&e.e===a).reduce((x,e)=>x+(e.b-e.a)*[0,1,2,3,4,5,6].filter(i=>em(e,i+b0)).length,0),AM=t.AMB.slice(1).filter(a=>t.S.amb==='tudo'||t.S.amb===a[0]),mx=Math.max(1,...AM.map(a=>H(a[0])));
+const ed=s.det&&t.eventos().find(e=>e.id===s.det),dc=ed&&ed.card&&t.card(ed.card);const dv=s.dia%7+b0,doDia=(cM?EV0.filter(e=>em(e,dv)):[]).sort((a,b)=>(a.a??0)-(b.a??0)).map(v);
+const set=(k)=>(e)=>this.setState({err:'',f:{...f,[k]:e.target.value}}),nh=(x)=>{const [a,b]=x.split(':');return +a+(+b)/60;};
+const tmDia=AG.filter(q=>q.d===dv).map(q=>tmv(q,[])),SA=t.cards().filter(c=>c.s==='fila'&&!c.agenda&&!c.espera&&!c.falhou),SD=SA.filter(c=>!s.bq||(c.t+' '+c.proj).toLowerCase().includes(s.bq.toLowerCase())).slice(0,5);
+const vista=s.vista||t.q('vista')||'sem',MES=Array.from({length:35},(_,n)=>{const i=n-8,sm=Math.floor(i/7),dn=i<-6?30+7+i:7+i>31?7+i-31:7+i,L=(cM?EV0.filter(e=>em(e,i)&&!(e.r&&e.k==='aula')):[]).sort((a,b)=>(a.a??-1)-(b.a??-1)).map(e=>({k:(e.a==null?'pz e-':'e-')+e.e+(e.feito?' fei':''),t:e.t})).concat((cE?t.agendados(sm).filter(q=>q.d===i):[]).map(q=>({k:'e-'+q.c.e,t:'@'+q.c.ag+': '+q.c.t})));return {k:(i<-6||7+i>31?'fora':'')+(i===t.HOJE?' hj':''),n:dn,al:'Dia '+dn+(L.length?': '+L.map(x=>x.t).join(', '):', livre'),L:L.slice(0,3),mais:L.length>3?'mais '+(L.length-3):'',ir:()=>this.setState({vista:'sem',sem:sm,dia:((i%7)+7)%7})};});
+const dd=s.dd??t.HOJE,dia=vista==='dia',nomeDia=(d)=>RL[((d%7)+7)%7]+', '+(d<-6?30+7+d+' de novembro':DN(d)+' de dezembro');
+let dr={passou:false,futuro:false,ent:[],tempo:[]};
+if(dia){const passou=dd<=t.HOJE,quando=dd===t.HOJE?/^hoje|^agora/:dd===t.HOJE-1?/^ontem/:null;
+const C=quando&&t.estado!=='vazio'?t.cards().filter(c=>(c.s==='feito'&&quando.test(c.quando||''))||(dd===t.HOJE&&c.s==='pronto')):[];
+const ent=C.map(c=>{const n=t.conta(c),ok=n.ok+n.voce;return {k:'e-'+c.e,href:t.url('Cartao',{id:c.id}),t:c.t,ag:c.ag,p:!n.n?'sem critério escrito':ok===n.n?(n.voce?n.n+' de '+n.n+', '+n.voce+' por você':n.n+' de '+n.n+' provados'):ok+' de '+n.n+' provados',pk:n.n&&ok===n.n?'p':'p vc'};});
+const T=passou&&cM?EV0.filter(e=>e.a!=null&&em(e,dd)).sort((a,b)=>a.a-b.a):[];
+const fez=(e)=>!e.r||dd===e.d?!!e.feito:false,h=T.filter(e=>e.e==='estudo'&&fez(e)).reduce((x,e)=>x+e.b-e.a,0);
+const tempo=T.map(e=>({k:'e-'+e.e,t:e.t,h:t.hora(e.a)+' às '+t.hora(e.b),f:fez(e)?'feito':dd===t.HOJE&&e.b>t.AGORA?'ainda por vir':'sem marca de feito'}));
+const antigo=!quando&&passou&&t.estado!=='vazio'?(t.SERIE[13-(t.HOJE-dd)]||[]).reduce((x,n,i)=>x+(t.S.amb==='tudo'||t.S.amb===['trabalho','estudo','pessoal'][i]?n:0),0):0;
+const resumo=(antigo?antigo+(antigo===1?' entrega':' entregas'):ent.length+(ent.length===1?' entrega':' entregas'))+', '+(h?t.hora(h)+' de estudo marcadas como feitas.':'nenhum estudo marcado como feito.');
+const esp=dd===t.HOJE?t.esperam().length:0,nota=(t.S.diario||{})[dd]||'';
+dr={passou,futuro:!passou,ent,semE:!ent.length,vazioE:antigo?'Dos dias antes de ontem a demonstração guarda só a contagem.':'Nada entregue neste dia.',tempo,semT:!tempo.length,resumo,espera:esp?(esp===1?'1 decisão ainda espera você':esp+' decisões ainda esperam você'):'',nota,
+sNota:(e)=>t.muda({diario:{...(t.S.diario||{}),[dd]:e.target.value}}),
+copia:()=>{const txt=[nomeDia(dd),resumo].concat(ent.map(x=>'- '+x.t+' ('+x.p+')'),tempo.map(x=>'- '+x.h+' '+x.t+' ('+x.f+')'),nota?['',nota]:[]).join('\n');const ok=()=>t.muda({},'Dia copiado.'),nao=()=>t.muda({},'O navegador não deixou copiar.');navigator.clipboard?navigator.clipboard.writeText(txt).then(ok,nao):nao();}};}
+const I=s.imp,quandoI=(x)=>(x.r?'toda '+RL[((x.d%7)+7)%7].toLowerCase():nomeDia(x.d))+(x.a==null?', prazo do dia inteiro':', '+t.hora(x.a)+' às '+t.hora(x.b))+(x.dup?'. Já está na agenda':'')+(x.fim?'. O fim da repetição não é guardado':'');
+const marc=I&&I.itens?I.itens.filter(x=>x.on).length:0;
+const imp=I?{escolha:I.passo==='escolha',lista:I.passo==='lista',erro:I.erro||'',amb:I.amb,
+resumo:I.itens?I.itens.length+(I.itens.length===1?' item encontrado':' itens encontrados')+(I.corte?'. Só os primeiros 200 aparecem':'')+'.':'',
+itens:(I.itens||[]).map((x,i)=>({t:x.t,q:quandoI(x),on:x.on,dup:x.dup,marca:()=>this.setState({imp:{...I,itens:I.itens.map((y,j)=>j===i?{...y,on:!y.on}:y)}})})),
+fora:I.fora&&Object.keys(I.fora).length?'Ficaram de fora: '+Object.entries(I.fora).map(([m,n])=>n+' por '+m).join(', ')+'.':'',
+bt:marc?'Importar '+marc:'Nada marcado',nada:!marc}:false;
+return {pronto:true,diaOn:dia,naoDia:!dia,vDia:dia?'true':'false',aDia:()=>this.setState({vista:'dia'}),dr,imp,tf:'file',
+importa:()=>this.abreImp(),fechaImp:()=>this.fecha(),foraImp:(e)=>{if(e.target===e.currentTarget)this.fecha();},exemplo:()=>this.le(EXEMPLO),
+arquivo:(e)=>{const f=e.target.files&&e.target.files[0];if(!f)return;if(f.size>1048576){this.setState({imp:{...I,erro:'Arquivo grande demais: o limite é 1 MB.'}});return;}f.text().then(x=>this.le(x),()=>this.setState({imp:{...I,erro:'Não deu para ler o arquivo.'}}));},
+sAmb:(e)=>this.setState({imp:{...I,amb:e.target.value}}),
+confirma:()=>{const antes=t.S.evs,nv=I.itens.filter(x=>x.on).map((x,i)=>({id:'ics'+Date.now()+'-'+i,d:x.d,t:x.t,e:I.amb,r:x.r,k:x.a==null?'prazo':x.r&&I.amb==='estudo'?'aula':'plano',m:I.amb==='estudo'?['Estatística II','Compiladores','Engenharia de Software'].find(m=>x.t.includes(m))||'':'',...(x.a==null?{hora:'23h59'}:{a:x.a,b:x.b})}));this.fecha();t.muda({evs:antes.concat(nv)},nv.length+(nv.length===1?' item importado':' itens importados'),()=>t.muda({evs:antes},'Desfeito.'));},
+mesOn:vista==='mes',semOn:vista==='sem',semana:['seg','ter','qua','qui','sex','sáb','dom'],mesD:vista==='mes'?MES:[],vSem:vista==='sem'?'true':'false',vMes:vista==='mes'?'true':'false',aSem:()=>this.setState({vista:'sem'}),aMes:()=>this.setState({vista:'mes'}),tb:'search',bq:s.bq,sBq:(e)=>this.setState({bq:e.target.value}),nSD:SA.length,fdias:Array.from({length:49},(_,n)=>{const i=n-7;return {i:String(i),al:RL[((i%7)+7)%7]+', '+(i<-6?30+7+i:7+i>31?(7+i-31)+' de jan':7+i)};}),temMat:f.e==='estudo',sM:set('m'),sN:set('n'),lAnt:dia?'Dia anterior':'Semana anterior',lDep:dia?'Próximo dia':'Próxima semana',semDep:dia&&dd>=t.HOJE+3,periodo:dia?nomeDia(dd):vista==='mes'?'Dezembro':DN(b0)+' a '+DN(b0+6)+(vista==='mes'?'':b0+6+7>31?' de janeiro':' de dezembro'),antes:()=>this.setState(dia?{dd:dd-1}:{sem:s.sem-1}),semAnt:dia?dd<=t.HOJE-13:s.sem<=0,depois:()=>this.setState(dia?{dd:dd+1}:{sem:s.sem+1}),cM:cM?'true':'false',cE:cE?'true':'false',tM:()=>this.setState({cM:!cM}),tE:()=>this.setState({cE:!cE}),agendar:()=>t.janela('agendar',{}),agM:s.sem===0&&dv===t.HOJE&&cE&&t.vivos().length?t.vivos().length+(t.vivos().length===1?' agente trabalhando agora':' agentes trabalhando agora'):'',tmDia,temBdj:!!SD.length,bdj:SD.map(c=>({mk:'mk m-'+c.ag+' e-'+c.e,t:c.t,href:t.url('Cartao',{id:c.id}),pega:pegaC(c),vai:()=>t.janela('agendar',{id:c.id}),al:'Agendar '+c.t})),
+resumo:dia?(dd===t.HOJE?'Hoje.':dd===t.HOJE-1?'Ontem.':''):PZ.length?(PZ.length===1?'1 prazo':PZ.length+' prazos')+' até o dia 15.':'Nenhum prazo à vista.',dias,horas:[8,10,12,14,16,18,20].map(h=>({r:h+'h',s:'top:'+Y(h)})),jaS:'top:'+Y(t.AGORA),doDia,diaVazio:!doDia.length&&!tmDia.length,prazos,semPz:!prazos.length,
+bal:AM.map(a=>({k:'eqb e-'+a[0],r:a[1],h:t.hora(H(a[0])),s:'width:'+(H(a[0])/mx*100)+'%'})),
+novo:()=>{this.foco('nn');this.setState({cria:true,ed:'',err:'',f:{...f,d:String(Math.max(t.HOJE,b0+s.dia%7)),e:t.S.amb==='tudo'?f.e:t.S.amb}});},fecha:()=>this.fecha(),fora:(e)=>{if(e.target===e.currentTarget)this.fecha();},
+det:!!ed,v:ed?{dk:'dlg e-'+ed.e+' m-'+(dc?dc.ag:'researcher'),q:t.dia(ed.d).replace(/^./,x=>x.toUpperCase())+', '+quando(ed)+' · '+t.nomeAmb(ed.e),t:ed.t,c:!!dc,semC:!dc,cn:dc?'@'+dc.ag+(dc.s==='andamento'?' está preparando: ':' vai preparar: ')+dc.t:'',cf:dc?t.frase(dc):'',cp:dc?t.pano(dc):[],ch:dc?t.url('Cartao',{id:dc.id}):'',of:ed.e==='estudo'?'A equipe pode deixar um resumo, exercícios e um gabarito separado para esta hora.':'A equipe pode deixar um roteiro ou os dados prontos antes disso.',prep:prepara(ed),edita:()=>{const z=(h)=>String(Math.floor(h)).padStart(2,'0')+':'+String(Math.round(h%1*60)).padStart(2,'0');this.foco('nn');this.setState({det:null,cria:true,err:'',ed:ed.id,f:{t:ed.t,e:ed.e,k:ed.a==null?'prazo':ed.k==='estudo'?'estudo':'plano',d:String(ed.d),a:z(ed.a??8),b:z(ed.b??23.98),r:!!ed.r,m:ed.m||'',n:ed.nota||''}});},nota:ed.nota||'',podeF:ed.a!=null&&ed.k!=='aula',feito:ed.feito?'true':'false',cl:ed.feito?'Feito. Desmarcar':'Marcar como feito',conclui:()=>{const a=t.S.evm,e0=t.S.estudo||{},soma=ed.e==='estudo'&&ed.m,min=Math.round((ed.b-ed.a)*60)*(ed.feito?-1:1);this.fecha();t.muda({evm:{...a,[ed.id]:{...a[ed.id],feito:!ed.feito}},...(soma?{estudo:{...e0,min:{...e0.min,[ed.m]:((e0.min||{})[ed.m]||0)+min}}}:{})},ed.feito?'Voltou a pendente.':'Feito: '+ed.t+(soma?'. Horas somadas em '+ed.m+'.':''),()=>t.muda({evm:a,estudo:e0},'Desfeito.'));},apaga:()=>{const a=t.S.evm;this.setState({det:null});t.muda({evm:{...a,[ed.id]:{...a[ed.id],fora:true}}},'Apagado: '+ed.t,()=>t.muda({evm:a},'Desfeito.'));}}:{},
+hh:"time",tit:s.ed?'Mudar na agenda':'Marcar na agenda',sv:s.ed?'Guardar':'Marcar',rep:f.k!=='prazo',sR:(e)=>this.setState({f:{...f,r:e.target.checked}}),bate:(()=>{if(!s.cria||f.k==='prazo')return '';const x=t.eventos().find(e=>e.id!==s.ed&&em(e,+f.d)&&e.a!=null&&e.a<nh(f.b)&&e.b>nh(f.a));return x?'Bate com '+x.t+', '+quando(x)+'. Dá para marcar assim mesmo.':'';})(),cria:s.cria,ck:'dlg m-researcher e-'+f.e,f,err:s.err,sT:set('t'),sE:set('e'),sK:set('k'),sD:set('d'),sA:set('a'),sB:set('b'),
+salva:()=>{if(!f.t.trim()){this.setState({err:'Diga o que é.'});return;}if(f.k!=='prazo'&&nh(f.b)<=nh(f.a)){this.setState({err:'O fim precisa vir depois do começo.'});return;}const id=s.ed||'x'+Date.now(),n={id,d:+f.d,t:f.t.trim(),e:f.e,k:f.k,r:!!f.r,m:f.e==='estudo'?f.m:'',nota:(f.n||'').trim(),...(f.k==='prazo'?{hora:t.hora(nh(f.b))}:{a:nh(f.a),b:nh(f.b)})};this.setState({cria:false,dia:+f.d,f:{...f,t:''}});if(s.ed){const a=t.S.evm;t.muda({evm:{...a,[id]:{a:null,b:null,...n}}},'Mudado: '+n.t,()=>t.muda({evm:a},'Desfeito.'));return;}t.muda({evs:t.S.evs.concat([n])},'Marcado: '+n.t,()=>t.muda({evs:t.S.evs.filter(x=>x.id!==id)},'Desfeito.'));}};}
+}
+</script>
+</body>
+</html>

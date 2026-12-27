@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Cartão · Trama</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.ca .tp0{display:flex;gap:12px 20px;align-items:center;flex-wrap:wrap;margin-bottom:16px;font-size:15px}
+.ca .cb{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px 40px;align-items:end;margin-bottom:20px}
+.ca h1{max-width:20ch}
+.ac{display:flex;gap:8px;flex-wrap:wrap}
+.vivinho{display:flex;gap:14px;align-items:center;background:var(--pano);padding:14px 18px;margin-bottom:34px}
+.vivinho .tx{flex:1;min-width:0;line-height:1.35}.vivinho .pn{width:200px;height:28px;flex:none}
+.cc{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);gap:0 56px}
+.cr li{display:grid;grid-template-columns:148px minmax(0,1fr);gap:0 24px}
+.cr .pt{min-height:96px;height:100%}.cr li+li .pt{border-top:2px solid var(--tear)}
+.cr .tx{padding:14px 0 18px;border-bottom:1px solid var(--linha);display:flex;flex-direction:column;gap:5px;align-items:flex-start}
+.cr h3{font:600 18px/1.35 var(--txt)}
+.cr form{display:flex;gap:8px;width:100%;margin-top:6px}.cr form .in{min-height:40px}
+.cr .lc{top:auto;bottom:12px}
+.sq{font-size:19px;line-height:2;margin:0 0 34px;color:var(--algodao2)}
+.sq select{appearance:none;-webkit-appearance:none;background:none;border:0;border-bottom:2px solid var(--fio);color:var(--algodao);font-weight:600;padding:0 2px;border-radius:0;cursor:pointer;height:30px;field-sizing:content;max-width:100%}
+.sq select:hover{background:var(--pano2)}.sq option{background:var(--pano);color:var(--algodao)}
+.sq select[disabled]{border-bottom-color:transparent;cursor:default;opacity:1}
+.fa li{display:grid;grid-template-columns:54px 18px minmax(0,1fr);gap:10px;padding:10px 0;line-height:1.35;position:relative}
+.fa li:not(:last-child)::after{content:"";position:absolute;left:72px;top:32px;bottom:-8px;width:1px;background:var(--linha2)}
+.cr .st0{display:inline-flex;gap:8px;align-items:center;font-weight:600}.cr .st0.voce{border:1px solid var(--fio);padding:1px 8px;color:var(--fio)}
+.ar li{padding:8px 0;border-bottom:1px solid var(--linha);overflow-wrap:anywhere}
+.per{background:var(--urucum-pano);border-left:8px solid var(--urucum);padding:20px 24px 22px;margin-bottom:34px;display:flex;flex-direction:column;gap:8px}
+@media (max-width:1000px){.cc{display:block}.cc>aside{margin-top:36px}}
+@media (max-width:760px){.ca .cb{grid-template-columns:1fr}.vivinho{flex-wrap:wrap}.vivinho .pn{width:100%;order:-1}.cr li{grid-template-columns:44px minmax(0,1fr);gap:0 14px}.cr form{flex-direction:column}.cr form .in{min-height:44px}.sq{font-size:18px;line-height:2.4}.sq select{height:44px}.ac .b{flex:1 1 auto}}
+</style>
+</helmet>
+<dc-import name="Base" hint-size="0px,0px"></dc-import>
+<sc-if value="{{pronto}}" hint-placeholder-val="{{true}}">
+<div class="tl ca">
+<dc-import name="Topo" ativo="Quadro" hint-size="100%,67px"></dc-import>
+<main class="{{raiz}}">
+<sc-if value="{{sumiu}}" hint-placeholder-val="{{false}}"><div class="vazio" style="display:flex;flex-direction:column;gap:14px;align-items:flex-start;padding:44px 28px"><h1>Este cartão não existe mais</h1><p>Ele pode ter sido apagado ou juntado a outro.</p><a class="b b1" href="Quadro.dc.html">Ir para o Quadro</a></div></sc-if>
+<sc-if value="{{ha}}" hint-placeholder-val="{{true}}"><div>
+  <div class="tp0"><a href="Quadro.dc.html">Quadro</a><span class="fraco">{{c.proj}}</span><span class="amb">{{ambN}}</span><b>{{etapa}}</b></div>
+  <div class="cb"><h1>{{c.t}}</h1><div class="ac"><sc-for list="{{acoes}}" as="a" hint-placeholder-count="2"><button class="{{a.k}}" onClick="{{a.ir}}">{{a.r}}</button></sc-for></div></div>
+  <sc-if value="{{pergunta}}" hint-placeholder-val="{{false}}"><section class="per"><span class="tag"><span class="{{mk}}"></span><span>@{{c.ag}} parou {{c.sinal}} e espera você</span></span><h2 style="font-size:38px">{{c.pergunta}}</h2><p>{{c.detalhe}}</p><div class="ac" style="margin-top:8px"><button class="b b1" onClick="{{sim}}">{{op0}}</button><button class="b" onClick="{{nao}}">{{op1}}</button></div><form onSubmit="{{responde}}" style="margin-top:12px;display:flex;flex-direction:column;gap:8px;align-items:flex-start"><label class="cp" for="rp" style="width:100%">Ou responda com suas palavras<textarea id="rp" name="rp" class="in" rows="2"></textarea></label><sc-if value="{{temEnvio}}" hint-placeholder-val="{{false}}"><p class="p medio">Responder por texto não envia nada. O envio só sai pelo botão acima, depois da confirmação.</p></sc-if><button class="b" type="submit">Responder e continuar</button></form></section></sc-if>
+  <sc-if value="{{falhou}}" hint-placeholder-val="{{false}}"><section class="per"><h2>A última tentativa falhou</h2><p>{{falhou}}</p><div class="ac" style="margin-top:8px"><button class="b b1" onClick="{{tenta}}">Tentar de novo</button><button class="b" onClick="{{registro}}">Ver o registro</button><button class="b" onClick="{{investiga}}">Pedir ao @debugger que investigue</button></div></section></sc-if>
+  <sc-if value="{{parado}}" hint-placeholder-val="{{false}}"><section class="per"><h2>Sem sinal {{c.sinal}}</h2><p>{{c.fato}}. O agente pode ter fechado sem avisar. O que ele alterou continua na pasta.</p><div class="ac" style="margin-top:8px"><button class="b b1" onClick="{{devolve}}">Devolver para a fila</button><button class="b" onClick="{{copia}}">Copiar comando para retomar</button></div></section></sc-if>
+  <sc-if value="{{vivo}}" hint-placeholder-val="{{true}}"><section class="vivinho" aria-label="Agora"><span class="{{mkg}}"></span><div class="tx"><b>Rodando há {{ha0}}</b><br><span class="medio">{{agora}}</span></div><sc-if value="{{temReg}}" hint-placeholder-val="{{true}}"><button class="b" onClick="{{registroV}}">Ver registro</button></sc-if><div class="pn" role="img" aria-label="{{frase}}"><sc-for list="{{pano}}" as="p" hint-placeholder-count="5"><span class="{{p.k}}"><sc-if value="{{p.l}}" hint-placeholder-val="{{false}}"><i class="lc"></i></sc-if></span></sc-for></div></section></sc-if>
+  <div class="cc">
+    <div><dc-import name="Ficha" cid="{{cid}}" hint-size="100%,900px"></dc-import></div>
+    <aside>
+      <h2 style="margin-bottom:8px">Combinado</h2>
+      <p class="sq">Quem faz: <select aria-label="Quem faz" value="{{c.ag}}" disabled="{{trava}}" onChange="{{sAg}}"><sc-for list="{{equipe}}" as="x" hint-placeholder-count="3"><option value="{{x}}">@{{x}}</option></sc-for></select>, usando <select aria-label="IA" value="{{c.ia}}" disabled="{{trava}}" onChange="{{sIa}}"><option>Claude</option><option>Codex</option><option>Gemini</option><option>Cursor</option></select>. Quem confere: <select aria-label="Quem confere" value="{{rev}}" onChange="{{sRev}}"><option value="">ninguém</option><option value="code-reviewer">@code-reviewer</option><option value="qa-engineer">@qa-engineer</option><option value="security-auditor">@security-auditor</option></select>. Prioridade <select aria-label="Prioridade" value="{{c.pr}}" onChange="{{sPr}}"><option>Urgente</option><option>Alta</option><option>Normal</option><option>Baixa</option></select>, no ambiente <select aria-label="Ambiente" value="{{c.e}}" onChange="{{sAmb}}"><option value="trabalho">Trabalho</option><option value="estudo">Estudo</option><option value="pessoal">Pessoal</option></select>. No fim, <select aria-label="No fim" value="{{fim}}" onChange="{{sFim}}"><option value="git">gravar no Git daqui</option><option value="pasta">deixar só na pasta</option><option value="pr">abrir um pull request, com minha permissão</option></select></p>
+      <div style="margin-bottom:34px"><details class="ex"><summary><b>Quando</b><span>{{qd}}</span></summary><div class="fxs"><button class="b" onClick="{{agendar}}">Agendar…</button><sc-if value="{{temAg}}" hint-placeholder-val="{{false}}"><button class="b b0" onClick="{{tiraAg}}">Tirar da agenda</button></sc-if></div></details><details class="ex"><summary><b>GitHub</b><span>{{gh}}</span></summary><div><sc-if value="{{ghp}}" hint-placeholder-val="{{false}}"><button class="b" onClick="{{levar}}">Ver o que será criado</button></sc-if><sc-if value="{{ghn}}" hint-placeholder-val="{{true}}"><p class="medio">{{ghn}}</p></sc-if></div></details><details class="ex"><summary><b>Mais ações</b><span>Bloquear, arquivar, cancelar</span></summary><div class="fxs"><button class="b" onClick="{{bloqueia}}">Bloquear…</button><button class="b" onClick="{{arquiva}}">Arquivar</button><button class="b" onClick="{{cancela}}">Cancelar cartão…</button><button class="b" onClick="{{copia}}">Copiar comando do terminal</button><button class="b" onClick="{{detalha}}">Detalhar o pedido…</button></div></details></div>
+    </aside>
+  </div>
+</div></sc-if>
+
+</main>
+</div>
+</sc-if>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"id":{"editor":"text","default":"telas-entrada"},"$preview":{"width":1440,"height":1150}}'>
+class Component extends DCLogic{
+componentWillUnmount(){window.trama&&window.trama.larga(this);}
+renderVals(){const t=window.trama;if(!t){(window.tramaEspera=window.tramaEspera||[]).push(this);return {};}t.usar(this);
+const id=t.q('id')||this.props.id||'telas-entrada',c=t.card(id);if(!c||c.s==='sumiu')return {pronto:true,sumiu:true,ha:false,raiz:''};
+const m=(p,a)=>()=>t.move(id,p,a),v=c.s==='andamento'&&!c.parado,pr=c.s==='andamento'&&!!c.parado,k=t.conta(c),L=t.pano(c),N=t.hora(t.AGORA);
+const vai=()=>t.devolve(id),viv=t.vivos(true).find(x=>x.card===id),J=(j)=>()=>t.janela(j,{id}),P=t.proj(c.proj),G=t.gh(c.proj),sg=t.seg(c);
+const dv=t.div(id),VD=['b b1','Ver a divisão',()=>t.divide(id)];const A={andamento:dv?[VD]:v?[['b','Parar agente',()=>viv&&t.janela('parar',{id:viv.id})],['b b1','Mandar para revisão',()=>t.revisa(id)]]:[],fila:dv?[VD]:c.espera||c.falhou?[]:[['b','Dividir entre IAs',()=>t.divide(id)],['b b1','Começar',()=>t.comeca(id)]],revisao:[['b','Pedir ajustes',()=>t.comeca(id)]].concat(k.ok+k.voce===k.n?[['b b1','Aprovar',m({s:'pronto'},'Aprovado.')]]:[]),pronto:[['b b1','Gravar no Git…',J('gravar')]],espera:[],feito:[],bloq:[['b b1','Desbloquear',m({s:'fila',motivo:''},'Desbloqueado.')]],arq:[['b b1','Trazer de volta',m({s:'fila'},'De volta em "A seguir".')]],canc:[['b b1','Reabrir',m({s:'fila'},'Reaberto em "A seguir".')]]};
+return {pronto:true,ha:true,sumiu:false,raiz:'m-'+c.ag+' e-'+c.e,c,ambN:t.nomeAmb(c.e),etapa:{fila:c.espera?'Espera "'+c.espera+'"':'A seguir',andamento:'Em andamento',revisao:'Em revisão',espera:'Espera você',pronto:'Pronto, falta gravar',feito:'Gravado '+(c.quando||''),bloq:'Bloqueado: '+c.motivo,arq:'Arquivado',canc:'Cancelado'}[c.s],
+acoes:A[c.s].map(a=>({k:a[0],r:a[1],ir:a[2]})),mk:'mk m-'+c.ag,mkg:'mk g m-'+c.ag,dk:'dlg m-'+c.ag+' e-'+c.e,
+pergunta:c.s==='espera',falhou:c.s==='fila'&&c.falhou||'',
+tenta:()=>t.comeca(id),investiga:m({s:'andamento',ag:'debugger',falhou:'',sinal:'agora',desde:N,fato:'Procurando a causa da falha',h:[[N,'@debugger começou','visto']].concat(c.h)},'@debugger começou a investigar.'),
+responde:(e)=>{e.preventDefault();const x=e.target.elements.rp,w=x.value.trim();if(!w){x.focus();return;}t.move(id,{s:'andamento',sinal:'agora',desde:N,fato:'Retomou com a sua resposta',h:[[N,'Você respondeu: '+w,'visto']].concat(c.h)},'Resposta entregue a @'+c.ag+'.');},op0:c.op&&c.op[0],op1:c.op&&c.op[1],sim:()=>t.responde(c,0),nao:()=>t.responde(c,1),temEnvio:!!c.envio,registro:()=>t.janela('exec',{id:c.exec}),temReg:!!viv&&viv.org==='hub',registroV:()=>t.janela('exec',{id:viv.exec}),ha0:viv?t.dur(Math.max(1,Math.round((t.AGORA-viv.desde)*60))):'',agora:viv?'@'+c.ag+', '+(viv.org==='hub'?'aberto pelo Hub. ':'aberto num terminal. ')+(viv.narq?viv.narq+' arquivos mudaram na pasta, último às '+viv.ult+'.':'Nada mudou na pasta ainda.'):'',
+qd:c.agenda?t.quandoAg(c.agenda):'Quando você mandar',agendar:J('agendar'),temAg:!!c.agenda,tiraAg:m({agenda:undefined},'Saiu da agenda.'),gh:c.gh?'Issue nº '+c.gh.n:sg?'Fica só aqui: segurança':!P.repo?'Projeto sem repositório':G.leva?'Ainda não está lá':'Desligado neste projeto',ghp:!c.gh&&!sg&&G.leva&&!!P.repo,ghn:c.gh?'Está em github.com/'+P.repo+'.':sg?'Cartão sobre senha, chave ou brecha nunca vai para o GitHub.':G.leva?'':'Ligue na tela GitHub.',levar:J('issue'),bloqueia:J('bloquear'),cancela:J('cancelar'),arquiva:m({s:'arq',quando:'hoje'},'Arquivado: '+c.t),
+parado:pr,vivo:v,devolve:vai,copia:()=>{navigator.clipboard&&navigator.clipboard.writeText('node scripts/hub.mjs claim '+id).catch(()=>{});t.muda({},'Comando copiado. Cole no terminal.');},
+frase:t.frase(c),pano:L,cid:id,detalha:()=>t.delega({edita:id}),
+rev:c.rev||'',fim:c.fim||'git',trava:v,equipe:Object.keys(t.PAPEL).filter(x=>x!=='committer'||c.ag==='committer'),
+sAg:(e)=>m({ag:e.target.value})(),sIa:(e)=>m({ia:e.target.value})(),sRev:(e)=>m({rev:e.target.value})(),sPr:(e)=>m({pr:e.target.value})(),sAmb:(e)=>m({e:e.target.value})(),sFim:(e)=>m({fim:e.target.value})(),
+};}
+}
+</script>
+</body>
+</html>
