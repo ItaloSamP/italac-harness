@@ -31,6 +31,11 @@ const MAX_WORKTREES = 12;
 const MAX_NEW_COMMITS = 50;
 const MERGE_WINDOW_MS = 10 * 60_000;
 const AGENT_TTL_MS = 6 * 3600_000;
+const DISPATCH_TTL_MS = 10 * 60_000; // a dispatch that never started was refused
+const FRESH_DISPATCH_MS = 60_000; // a start takes a recent dispatch before an older one that may never start
+const COPY_WINDOW_MS = 10_000; // between a late answer and the line the hook wrote to the spool instead
+const MAX_DISPATCH_IDS = 200;
+const CLOSED_RE = /^(COMMITTED|SHIPPED|CANCELLED|SUPERSEDED)/;
 const MAX_SPOOL_BYTES = 1024 * 1024;
 const MAX_AGENTS = 200;
 const MAX_SEEN = 5000;
@@ -134,10 +139,14 @@ function isAlive(pid) {
   }
 }
 
+/** An id sent by the hook, safe to store and to use as a key. */
+const ident = (v, max) => (typeof v === 'string' && /^[\w.:-]+$/.test(v) && !v.startsWith('__') ? v.slice(0, max) : '');
+
 /**
- * @param {{ store: any, staleAfterMs?: number, now?: () => number, onChange?: (reason: string) => void }} options
+ * `route` takes an event read from this project's spool that belongs to another one, and says so.
+ * @param {{ store: any, staleAfterMs?: number, now?: () => number, onChange?: (reason: string) => void, route?: (event: object, ts: string) => boolean }} options
  */
-export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.now, onChange = () => {} }) {
+export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.now, onChange = () => {}, route = () => false }) {
   const root = store.rootDir;
   const dir = join(root, '.specs', 'logs', 'hub');
   const eventsPath = join(dir, 'events.jsonl');
@@ -180,6 +189,8 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     }
     state = {
       worktrees: {}, gates: {}, cardWorktree: {}, agents: {}, pending: [], hold: {}, drafts: {}, ignoredPaths: [], keeperOff: [],
+      done: {}, // agent id -> cards it had: a resumed agent comes back without a dispatch
+      dispatchIds: [], // already counted or reported as failed: a later copy does not wait again
       seen: {}, // "worktree|path" -> when this hub last saw it change
       claims: [], // finished agents whose files the next scan has to confirm
       since: now(), // first scan: commits older than this are part of the baseline
@@ -537,7 +548,8 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
           if (!line) continue;
           try {
             const e = JSON.parse(line);
-            ingestAgentEvent(e, { ts: new Date(Date.parse(e.ts) || now()).toISOString() });
+            const ts = new Date(Date.parse(e.ts) || now()).toISOString();
+            if (!route(e, ts)) ingestAgentEvent(e, { ts });
           } catch {
             // a bad line is dropped
           }
@@ -641,19 +653,62 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     });
   }
 
+  const ageAt = (at, dispatch) => Date.parse(at) - Date.parse(dispatch.at);
+
+  /** The waiting dispatch a start takes: its own by id; else the oldest of the recent ones; else the oldest. */
+  function waitingDispatch(session, agent, at, dispatchId) {
+    const open = state.pending.filter((p) => p.session === session && p.agent === agent && ageAt(at, p) < DISPATCH_TTL_MS);
+    const own = dispatchId && open.find((p) => p.dispatchId === dispatchId);
+    if (own) return own;
+    // a start that names its dispatch never borrows one that names another
+    const rest = open.filter((p) => !dispatchId || !p.dispatchId).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    return rest.find((p) => ageAt(at, p) < FRESH_DISPATCH_MS) ?? rest[0] ?? null;
+  }
+
+  const countDispatch = (dispatchId) => {
+    state.dispatchIds = [...state.dispatchIds, dispatchId].slice(-MAX_DISPATCH_IDS);
+  };
+
+  /** Only remembered: the tool call may still be refused. The card moves when the agent starts. */
+  function addDispatch({ session, agent, taskIds, dispatchId }, at, via) {
+    state.pending = state.pending.filter((p) => ageAt(at, p) < DISPATCH_TTL_MS);
+    if (dispatchId) {
+      if (state.dispatchIds.includes(dispatchId)) return;
+      countDispatch(dispatchId);
+    } else {
+      // What the hub was late to answer is also in the spool: the same dispatch by both ways. Alike by one way are two agents.
+      const twin = state.pending.find((p) => !p.dispatchId && !p.paired && p.via !== via && p.session === session
+        && p.agent === agent && p.taskIds.join() === taskIds.join() && Math.abs(ageAt(at, p)) < COPY_WINDOW_MS);
+      if (twin) {
+        twin.paired = true;
+        return;
+      }
+    }
+    state.pending = [...state.pending, { session, agent, taskIds, at, via, ...(dispatchId ? { dispatchId } : {}) }].slice(-50);
+  }
+
+  /** Cards this agent id had here, without the ones closed since; null when the id is new. */
+  function earlierCards(agentId) {
+    if (!agentId || !Object.hasOwn(state.done, agentId)) return null;
+    return state.done[agentId].filter((id) => {
+      const task = store.getTask(id);
+      return task && !task.meta?.archived && !CLOSED_RE.test(task.status);
+    });
+  }
+
   function ingestAgentEvent(input, { ts = null } = {}) {
     if (!state) load();
     if (!ts) readQueued(); // a direct event may be the second half of one that waits in the spool
     const kind = input?.event;
     const agentRaw = String(input?.agent || '').trim();
-    if (!['dispatch', 'start', 'finish'].includes(kind) || !AGENT_RE.test(agentRaw)) {
+    if (!['dispatch', 'dispatch_failed', 'start', 'finish'].includes(kind) || !AGENT_RE.test(agentRaw)) {
       throw new StoreError('INVALID_AGENT_EVENT', 'Evento de agente inválido: informe event e agent.', 400);
     }
     const strings = (v, ok, max) => (Array.isArray(v) ? v : []).filter((x) => typeof x === 'string' && ok(x)).slice(0, max);
-    const ident = (v, max) => (typeof v === 'string' && /^[\w.:-]+$/.test(v) && !v.startsWith('__') ? v.slice(0, max) : '');
     const agent = agentRaw.startsWith('@') ? agentRaw : `@${agentRaw}`;
     const session = ident(input.session, 40);
     const agentId = ident(input.agentId, 80);
+    const dispatchId = ident(input.dispatchId, 80);
     const status = HANDOFF_STATUSES.has(input.status) ? input.status : 'UNKNOWN';
     const files = strings(input.files, (f) => f && f.length <= 300 && !/[\0\r\n=]/.test(f), 50);
     const needs = strings(input.needs, (n) => AGENT_RE.test(n), 5);
@@ -663,7 +718,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
       mkdirSync(dir, { recursive: true });
       if (!existsSync(spoolPath) || statSync(spoolPath).size < MAX_SPOOL_BYTES) {
         const taskIds = strings(input.taskIds, (id) => TASK_ID_RE.test(id), 5);
-        appendFileSync(spoolPath, `${JSON.stringify({ event: kind, agent, session, agentId, taskIds, status, files, needs, ts: at })}\n`, 'utf8');
+        appendFileSync(spoolPath, `${JSON.stringify({ event: kind, agent, session, agentId, dispatchId, taskIds, status, files, needs, ts: at })}\n`, 'utf8');
       }
       return [];
     }
@@ -678,16 +733,25 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     }
 
     if (kind === 'dispatch') {
-      // Only remembered: the tool call may still be refused. The card moves when the agent starts.
-      state.pending = [...state.pending.filter((p) => Date.parse(at) - Date.parse(p.at) < 600_000), { session, agent, taskIds, at }].slice(-50);
+      addDispatch({ session, agent, taskIds, dispatchId }, at, ts ? 'spool' : 'request');
       saveState();
       return out;
     }
 
+    if (kind === 'dispatch_failed') {
+      if (dispatchId) {
+        state.pending = state.pending.filter((p) => p.dispatchId !== dispatchId);
+        countDispatch(dispatchId);
+        saveState();
+      }
+      return out;
+    }
+
     if (kind === 'start') {
-      const i = state.pending.findIndex((p) => p.session === session && p.agent === agent);
-      const ids = taskIds.length ? taskIds : i >= 0 ? state.pending[i].taskIds : [];
-      if (i >= 0) state.pending.splice(i, 1);
+      const earlier = earlierCards(agentId);
+      const taken = earlier ? null : waitingDispatch(session, agent, at, dispatchId); // a resumed agent leaves the dispatch to its owner
+      const ids = taskIds.length ? taskIds : earlier ?? taken?.taskIds ?? [];
+      if (taken) state.pending.splice(state.pending.indexOf(taken), 1);
       state.agents[agentId || `${session}:${agent}:${at}`] = { agent, session, taskIds: ids, startedAt: at };
       for (const old of Object.keys(state.agents).slice(0, -MAX_AGENTS)) delete state.agents[old];
       for (const taskId of ids.length ? ids : [null]) {
@@ -695,12 +759,18 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
         out.push(record({ taskId, source: 'agent', type: 'agent_start', verified: true, summary: `${agent} começou`, evidence: { agent, agentId }, ts: at, ...moved }));
       }
     } else {
-      const key = agentId && state.agents[agentId]
-        ? agentId
+      // By id only: matching by name would take the card of another agent of the same kind.
+      const key = agentId
+        ? (Object.hasOwn(state.agents, agentId) ? agentId : null)
         : Object.keys(state.agents).find((k) => state.agents[k].session === session && state.agents[k].agent === agent);
       const started = key ? state.agents[key] : null;
       if (key) delete state.agents[key];
-      const ids = taskIds.length ? taskIds : started?.taskIds || [];
+      const ids = taskIds.length ? taskIds : started?.taskIds ?? earlierCards(agentId) ?? [];
+      if (agentId) {
+        delete state.done[agentId]; // the newest goes last, so the oldest is dropped first
+        state.done[agentId] = ids;
+        for (const old of Object.keys(state.done).slice(0, -MAX_AGENTS)) delete state.done[old];
+      }
       const found = files.filter(fileExists);
       const missing = files.filter((f) => !found.includes(f));
       const evidence = {
@@ -731,13 +801,28 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     return out;
   }
 
-  /** True when this project already holds the dispatch that a start or finish event belongs to. */
-  function knows({ session, agent, agentId } = {}) {
+  /**
+   * How surely an event without a card belongs to this project; a higher rank wins, then the earlier time.
+   * 4: has seen the agent id · 3: holds the dispatch id · 2: a recent dispatch or a running agent of that name ·
+   * 1: an older dispatch · null: knows nothing about it.
+   */
+  function claim({ event, session, agent, agentId, dispatchId } = {}) {
     if (!state) load();
     readQueued();
     const name = String(agent || '').startsWith('@') ? agent : `@${agent}`;
-    const same = (a) => a.session === session && a.agent === name;
-    return Boolean((agentId && state.agents[agentId]) || state.pending.some(same) || Object.values(state.agents).some(same));
+    const id = ident(agentId, 80);
+    const dispatch = ident(dispatchId, 80);
+    if (event === 'dispatch_failed') return dispatch && state.pending.some((p) => p.dispatchId === dispatch) ? { rank: 3, since: 0 } : null;
+    if (id && (Object.hasOwn(state.agents, id) || Object.hasOwn(state.done, id))) return { rank: 4, since: 0 };
+    if (event === 'start') {
+      const at = new Date(now()).toISOString();
+      const waiting = waitingDispatch(session, name, at, dispatch);
+      if (!waiting) return null;
+      const rank = dispatch && waiting.dispatchId === dispatch ? 3 : ageAt(at, waiting) < FRESH_DISPATCH_MS ? 2 : 1;
+      return { rank, since: Date.parse(waiting.at) };
+    }
+    const running = !id && Object.values(state.agents).find((a) => a.session === session && a.agent === name);
+    return running ? { rank: 2, since: Date.parse(running.startedAt) } : null;
   }
 
   // ---- undo ----
@@ -901,7 +986,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     list,
     summarize,
     ingestAgentEvent,
-    knows,
+    claim,
     status: () => ({ mode, reason: store.boardProblem() || reason, lastScanAt, staleAfterHours: staleAfterMs / 3600_000 }),
   };
 }

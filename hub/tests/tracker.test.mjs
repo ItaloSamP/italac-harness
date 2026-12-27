@@ -324,6 +324,19 @@ describe('hub-events hook', () => {
     assert.equal(parseHandoff('no block').status, 'UNKNOWN');
   });
 
+  it('sends the dispatch id, and only that when the dispatch fails or is denied', () => {
+    const call = (hook_event_name, extra = {}) => buildEvent({ hook_event_name, tool_name: 'Agent', tool_use_id: 'toolu_01AB', session_id: 'abc', cwd: '/x', tool_input: { subagent_type: 'developer', prompt: 'task-v2-core-01 hunter2' }, ...extra }, {});
+    assert.equal(call('PreToolUse').dispatchId, 'toolu_01AB');
+    for (const name of ['PostToolUseFailure', 'PermissionDenied']) {
+      const e = call(name, { error: 'token=abcdef123456', reason: '[private reason]' });
+      assert.deepEqual(Object.keys(e).sort(), ['agent', 'dispatchId', 'event', 'root', 'session'], name);
+      assert.deepEqual([e.event, e.dispatchId, e.agent], ['dispatch_failed', 'toolu_01AB', 'developer']);
+      assert.equal(call(name, { tool_use_id: 'free text here' }), null, 'no usable id: nothing to drop');
+      assert.equal(call(name, { tool_name: 'Bash' }), null);
+    }
+    assert.ok(!('dispatchId' in call('PreToolUse', { tool_use_id: 'free text here' })));
+  });
+
   it('hub down: exits 0, silent, fast, and the spooled event is read at the next scan', async () => {
     const p = project();
     const t = p.card('Alfa', ['src/a.js']);

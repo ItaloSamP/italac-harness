@@ -50,6 +50,23 @@ function fail(msg) {
   console.error(msg);
   process.exit(1);
 }
+// Words of a key that say nothing about which problem it is.
+const FILLER = new Set(['the', 'and', 'not', 'without', 'with', 'for', 'from', 'before', 'after', 'during']);
+const words = (key) => new Set(key.split('-').filter((w) => w.length > 2 && !FILLER.has(w)).map((w) => w.replace(/s$/, '')));
+/** Open keys that share at least half of the words of the shorter one, closest first. */
+function similarOpen(key) {
+  const mine = words(key);
+  return state()
+    .filter((s) => s.status === 'open' && s.key !== key)
+    .map((s) => {
+      const theirs = words(s.key);
+      return { key: s.key, score: [...mine].filter((w) => theirs.has(w)).length / Math.min(mine.size, theirs.size) };
+    })
+    .filter((s) => s.score >= 0.5)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3)
+    .map((s) => s.key);
+}
 const row = (s) =>
   `${s.status === 'open' ? 'OPEN ' : 'fixed'} ×${s.count} ${s.key} [${s.layer ?? '?'}] ${s.what ?? ''}${s.where ? ` (${s.where})` : ''}${s.fix ? ` → ${s.fix}` : ''}${s.upstream === 'pending' ? ' [upstream: pending]' : ''}`;
 
@@ -63,6 +80,8 @@ if (cmd === 'add') {
   write({ type: 'occurrence', key, layer, what, where: opt('where') });
   const s = state().find((x) => x.key === key);
   console.log(`logged ${key} — occurrence ${s.count}${s.count >= 2 ? ' — RECURRING: find the cause in the harness and fix it (rule 85)' : ''}`);
+  const similar = s.count === 1 ? similarOpen(key) : [];
+  if (similar.length) console.log(`similar open keys: ${similar.join(', ')} — same problem? Log it under that key too, so the recurrence is counted.`);
 } else if (cmd === 'fix') {
   const key = opt('key');
   const fix = opt('fix');

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Tells the local Harness Hub when an agent is dispatched, starts and finishes.
+// Tells the local Harness Hub when an agent is dispatched, starts and finishes, or when its dispatch fails or is denied.
 // NOT enabled by default: it runs only when settings.json lists it (see .specs/docs/spec-hub-self-tracking.md).
 //
-// Sends only structured fields: event, agent name, agent id, a hash of the session id, the project folder, card
-// ids found in the brief, and from the handoff block its STATUS, the paths under FILES and the agent names under
-// NEEDS. Never sends free text: no brief, reply, evidence, tool input or file contents.
+// Sends only structured fields: event, agent name, agent id, dispatch id (the tool use id), a hash of the session
+// id, the project folder, card ids found in the brief, and from the handoff block its STATUS, the paths under FILES
+// and the agent names under NEEDS. Never sends free text: no brief, reply, evidence, error, denial reason, tool
+// input or file contents.
 // Localhost only, with the token the hub keeps in the user's home. Always exits 0 and prints nothing; hub down means one line in a local spool file.
 import { createHash } from 'node:crypto';
 import { appendFileSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
@@ -69,9 +70,13 @@ export function buildEvent(input, env = process.env) {
     root: env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd(),
   };
   const agentName = (v) => (typeof v === 'string' && /^@?[a-z0-9][a-z0-9-]*$/.test(v) ? v : null);
-  if (input.hook_event_name === 'PreToolUse' && ['Task', 'Agent'].includes(input.tool_name)) {
+  if (['PreToolUse', 'PostToolUseFailure', 'PermissionDenied'].includes(input.hook_event_name) && ['Task', 'Agent'].includes(input.tool_name)) {
     const agent = agentName(input.tool_input?.subagent_type);
-    return agent && { ...base, event: 'dispatch', agent, taskIds: findTaskIds(`${input.tool_input?.description ?? ''}\n${input.tool_input?.prompt ?? ''}`) };
+    if (!agent) return null;
+    const id = typeof input.tool_use_id === 'string' && /^[\w.:-]{1,80}$/.test(input.tool_use_id) ? input.tool_use_id : '';
+    // A dispatch that will not start: only the id goes, never the error or the reason.
+    if (input.hook_event_name !== 'PreToolUse') return id ? { ...base, event: 'dispatch_failed', agent, dispatchId: id } : null;
+    return { ...base, event: 'dispatch', agent, ...(id && { dispatchId: id }), taskIds: findTaskIds(`${input.tool_input?.description ?? ''}\n${input.tool_input?.prompt ?? ''}`) };
   }
   if (input.hook_event_name === 'SubagentStart') {
     const agent = agentName(input.agent_type);

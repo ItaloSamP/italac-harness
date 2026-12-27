@@ -502,7 +502,28 @@ export function createWorkspaceManager(options = {}) {
     if (typeof dirPath !== 'string' || !dirPath || dirPath.length > MAX_PATH_LENGTH || dirPath.includes('\0')) return null;
     const wanted = normalizeForCompare(resolve(dirPath));
     const { workspaces } = discoverWorkspaces();
-    const ws = workspaces.find((w) => normalizeForCompare(w.path) === wanted);
+    return openListed(workspaces.find((w) => normalizeForCompare(w.path) === wanted));
+  }
+
+  /**
+   * Context that holds the first of these cards: `first`, then the open ones, then the listed ones, which are looked
+   * up once and only the one needed is opened. `accept` leaves folders out.
+   */
+  function getContextByTasks(taskIds, { accept = () => true, first = null } = {}) {
+    const holds = (path, id) => existsSync(join(path, '.specs', 'tasks', `${id}.md`)) && accept(path);
+    const open = [first, ...contexts.values()].filter(Boolean);
+    let listed = null;
+    for (const id of taskIds.filter((v) => typeof v === 'string' && TASK_ID_RE.test(v))) {
+      const context = open.find((c) => holds(c.path, id));
+      if (context) return context;
+      listed ??= discoverWorkspaces().workspaces;
+      const ws = listed.find((w) => holds(w.path, id));
+      if (ws) return openListed(ws);
+    }
+    return null;
+  }
+
+  function openListed(ws) {
     if (!ws) return null;
     const opened = !contexts.has(ws.id);
     const context = getOrCreateContext(ws);
@@ -1078,6 +1099,7 @@ export function createWorkspaceManager(options = {}) {
     getActiveWorkspace,
     getActiveContext,
     getContextByPath,
+    getContextByTasks,
     openContexts: () => [...contexts.values()],
     selectWorkspace,
     createWorkspace,

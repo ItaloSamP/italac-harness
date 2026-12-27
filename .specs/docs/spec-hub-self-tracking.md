@@ -28,7 +28,7 @@ Date: 2026-12-24. Branch `fix/hub-live-tracking`. First real use that motivated 
 | `git worktree list`, `git status` in each worktree | changed files since the last scan | attributed to a card by its `## Files` |
 | New commits on any checked-out branch | hash, subject, files | card id or title in the message: `IN_REVIEW`; files only: like a changed file |
 | `.specs/logs/gate-results.jsonl`, written by `gate.mjs` | gate, command, exit code, time | evidence on the active cards of that worktree |
-| `POST /api/agent-events` and its offline spool | dispatch start and finish, status, files | start: `IN_PROGRESS`; finish `DONE`: stays a claim. The next scan moves the card to `IN_REVIEW` only if the hub saw a listed file, inside the card's `## Files`, change since that agent started |
+| `POST /api/agent-events` and its offline spool | dispatch (and its failure), start and finish, status, files | a failed dispatch stops waiting; start: `IN_PROGRESS`; finish `DONE`: stays a claim. The next scan moves the card to `IN_REVIEW` only if the hub saw a listed file, inside the card's `## Files`, change since that agent started |
 
 **Attribution of a file:** active cards (`IN_PROGRESS`, `IN_REVIEW`) win over planned ones; the most specific pattern wins; two equal candidates mean no move. The first scan is a baseline and moves nothing.
 
@@ -40,7 +40,7 @@ Date: 2026-12-24. Branch `fix/hub-live-tracking`. First real use that motivated 
 
 **API:** `GET /api/tasks/:id/timeline`, `GET /api/timeline`, `POST /api/events/:id/undo`, `POST /api/agent-events`. `/api/state` gains `task.tracking`, `task.project` and `task.origin`.
 
-**Hook** (`.claude/hooks/hub-events.mjs`): written and tested, not enabled. Localhost only, 300 ms limit, always exits 0; hub down means one line in the spool file. It sends structured fields only (event, agent, hashed session, project folder, card ids, STATUS, file paths, needed agents), never free text.
+**Hook** (`.claude/hooks/hub-events.mjs`): written and tested, not enabled. Localhost only, 300 ms limit, always exits 0; hub down means one line in the spool file. It sends structured fields only (event, agent, agent id, dispatch id, hashed session, project folder, card ids, STATUS, file paths, needed agents), never free text. `PostToolUseFailure` and `PermissionDenied` on `Task|Agent` report a dispatch that will not start, by its id; a refusal in the permission dialog, by a `deny` rule or by another hook fires neither, so that dispatch expires on its own.
 
 **Who may report:** `POST /api/agent-events` needs the token in `~/.harness-hub/agent-token` (override: `HARNESS_HUB_TOKEN_FILE`), created by the hub at start, and refuses any request with an `Origin` header. The token is outside every project, so it cannot be committed, and no route returns it. It stops web pages, not a program running as the same user, which can also read the token, write the spool or edit the cards.
 

@@ -28,7 +28,7 @@ import { diagnose } from './lib/keeper.mjs';
 import { applyReconciliation, detectDivergence, undoReconciliation } from './lib/reconcile.mjs';
 import { createSseHub } from './lib/sse.mjs';
 import { FILES_PENDING_MESSAGE, READ_ONLY_AGENTS, TYPES } from './lib/state-machine.mjs';
-import { StoreError, TASK_ID_RE, createStore, validateTaskId } from './lib/store.mjs';
+import { StoreError, createStore, validateTaskId } from './lib/store.mjs';
 import { createTracker, mainCheckoutOf } from './lib/tracker.mjs';
 import { createWorkspaceManager } from './lib/workspaces.mjs';
 
@@ -390,11 +390,40 @@ export function createServer(options = {}) {
       tracker = createTracker({
         store: ctx.store,
         onChange: (reason) => sse.broadcast('state:changed', { reason: `tracker_${reason}`, workspaceId: ctx.id }),
+        route: (event, ts) => {
+          const owner = projectOfAgentEvent(event, ctx);
+          if (owner.path === ctx.path) return false;
+          getTracker(owner).ingestAgentEvent(event, { ts });
+          return true;
+        },
       });
       trackers.set(ctx.path, tracker);
     }
     if (started && options.tracking !== false) tracker.start(options.trackIntervalMs ?? 15_000);
     return tracker;
+  }
+
+  /** A linked worktree carries a copy of the cards of its main checkout: that is not a board of its own. */
+  const hasOwnBoard = (path) => {
+    const main = mainCheckoutOf(path);
+    return !(main && existsSync(join(main, '.specs', 'tasks')));
+  };
+
+  /**
+   * The project an agent event belongs to. `own` is the one the session was opened in (null when not listed), but a
+   * session may work on the cards of another: the first card named decides, then whoever knows the agent.
+   */
+  function projectOfAgentEvent(event, own) {
+    const ids = Array.isArray(event?.taskIds) ? event.taskIds : [];
+    const holder = ids.length && workspaceManager.getContextByTasks(ids, { accept: hasOwnBoard, first: own });
+    if (holder) return holder;
+    if (event?.event === 'dispatch') return own;
+    if (own) getTracker(own).claim(event); // reads its spool first: a dispatch there may open the project of its card
+    const claims = workspaceManager.openContexts()
+      .map((ctx) => ({ ctx, claim: getTracker(ctx).claim(event) }))
+      .filter((c) => c.claim)
+      .sort((a, b) => b.claim.rank - a.claim.rank || a.claim.since - b.claim.since);
+    return claims[0]?.ctx ?? own;
   }
 
   function attachWatcher(targetStore) {
@@ -525,11 +554,7 @@ export function createServer(options = {}) {
   function boardOfAllProjects() {
     return workspaceManager
       .listWorkspaces()
-      .workspaces.filter((w) => {
-        if (!w.taskCount) return false;
-        const main = mainCheckoutOf(w.path);
-        return !(main && existsSync(join(main, '.specs', 'tasks')));
-      })
+      .workspaces.filter((w) => w.taskCount && hasOwnBoard(w.path))
       .map((w) => {
         const all = createStore(w.path).listTasks();
         const byId = new Map(all.map((t) => [t.id, t]));
@@ -812,12 +837,7 @@ export function createServer(options = {}) {
         const projectDir = local(body.root);
         const main = projectDir && local(mainCheckoutOf(resolve(projectDir)));
         const own = (main && workspaceManager.getContextByPath(main)) || (projectDir && workspaceManager.getContextByPath(projectDir)) || null;
-        // A session opened in one project may work on the cards of another: the card decides.
-        const ids = (Array.isArray(body.taskIds) ? body.taskIds : []).filter((id) => typeof id === 'string' && TASK_ID_RE.test(id));
-        const owner = ids.length
-          ? [own, ...workspaceManager.openContexts()].find((c) => c && ids.some((id) => c.store.getTask(id)))
-          : workspaceManager.openContexts().find((c) => getTracker(c).knows(body));
-        const ctx = owner || own;
+        const ctx = projectOfAgentEvent(body, own);
         if (!ctx) throw new StoreError('UNKNOWN_PROJECT', 'Projeto não listado no Hub.', 404);
         const recorded = getTracker(ctx).ingestAgentEvent(body);
         sendJson(res, 202, { ok: true, recorded: recorded.length });
