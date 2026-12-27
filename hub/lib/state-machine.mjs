@@ -38,7 +38,7 @@ export const PRIORITY_RANK = Object.freeze({ P0: 0, P1: 1, P2: 2, P3: 3 });
 
 export const TIERS = Object.freeze(['T2', 'T3', 'Hotfix', 'Prototype']);
 export const TYPES = Object.freeze(['Feature', 'Bug', 'Hotfix', 'Prototype', 'Docs', 'Ops', 'Harness']);
-export const ENVIRONMENTS = Object.freeze(['work', 'company', 'personal']);
+export const ENVIRONMENTS = Object.freeze(['work', 'company', 'study', 'personal']);
 export const DESTINATIONS = Object.freeze(['working_tree', 'local_commit', 'pull_request', 'deploy']);
 export const LEVEL_C_DESTINATIONS = new Set(['pull_request', 'deploy']);
 

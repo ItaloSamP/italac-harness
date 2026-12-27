@@ -247,7 +247,7 @@ describe('4. runs and gates say what happened', () => {
     assert.equal((await call('GET', '/api/runs/run-1-abc/logs')).status, 404);
   });
 
-  it('the reason of a real CLI is its last error line, not only the exit code', async () => {
+  it('the reason of a real CLI is its exit code; what it said stays in the log, because the board goes to Git', async () => {
     const dir = tempDir();
     mkdirSync(join(dir, '.specs', 'tasks'), { recursive: true });
     let spawned = 0;
@@ -261,10 +261,12 @@ describe('4. runs and gates say what happened', () => {
       (e) => e.code === 'ENGINE_NOT_APPROVED' && e.statusCode === 403,
     );
     assert.equal(spawned, 0);
-    const runner = createRunner({ rootDir: dir, spawnImpl, isEngineApproved: () => true });
+    const runner = createRunner({ rootDir: dir, spawnImpl, isEngineApproved: () => true, resolveBinaryImpl: async (binary) => ({ found: true, binary, prefixArgs: [] }) });
     const { runId } = runner.startRun({ task: { id: 'task-x', title: 'x' }, engine: 'claude' });
     await until(() => runner.getRun(runId).status !== 'running');
-    assert.match(runner.getRun(runId).error, /código 3.*credito esgotado/);
+    assert.match(runner.getRun(runId).error, /código 3.*log/);
+    assert.doesNotMatch(runner.getRun(runId).error, /credito/);
+    assert.match(runner.getRunLogs(runId).content, /credito esgotado/);
   });
 
   it('the simulator never reads as finished work', async () => {

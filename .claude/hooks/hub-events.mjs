@@ -1,23 +1,39 @@
 #!/usr/bin/env node
-// Tells the local Harness Hub when an agent is dispatched, starts and finishes, or when its dispatch fails or is denied.
+// Tells the local Harness Hub when an agent is dispatched, starts and finishes, or when its dispatch fails or is denied,
+// and which tool an agent or the session has just used.
 // NOT enabled by default: it runs only when settings.json lists it (see .specs/docs/spec-hub-self-tracking.md).
 //
 // Sends only structured fields: event, agent name, agent id, dispatch id (the tool use id), a hash of the session
 // id, the project folder, card ids found in the brief, and from the handoff block its STATUS, the paths under FILES
-// and the agent names under NEEDS. Never sends free text: no brief, reply, evidence, error, denial reason, tool
-// input or file contents.
-// Localhost only, with the token the hub keeps in the user's home. Always exits 0 and prints nothing; hub down means one line in a local spool file.
+// and the agent names under NEEDS. Of a tool use: the tool name and, for a file tool, the file path relative to the
+// project (outside it, or the name of a secret: dropped). Never sends free text: no brief, reply, evidence, error,
+// denial reason, command, other tool input, tool output or file contents.
+// Localhost only, with the token the hub keeps in the user's home. Always exits 0 and prints nothing; hub down means one line in a local spool file
+// (a tool use is not kept).
 import { createHash } from 'node:crypto';
 import { appendFileSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { request } from 'node:http';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const TIMEOUT_MS = 300;
 const MAX_SPOOL_BYTES = 512 * 1024;
 const TAIL_BYTES = 256 * 1024;
 const STATUSES = ['DONE_WITH_CONCERNS', 'NEEDS_HELP', 'BLOCKED', 'DONE'];
+
+const FILE_TOOLS = { Read: 'file_path', Edit: 'file_path', MultiEdit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path' };
+// The files the settings forbid reading, and other usual names of keys and passwords. Not even the name goes.
+const SECRET_RE = /(^|\/)(\.env[^/]*|\.mcp\.local\.json|\.npmrc|\.netrc|\.pgpass|\.git-credentials|id_(rsa|dsa|ecdsa|ed25519)[^/]*|[^/]*\.(env|pem|key|pfx|p12|jks|kdbx)|[^/]*(credential|secret|password)[^/]*|[^/]*token[^/.]*(\.(txt|json))?|\.ssh|\.aws|data\/raw|dados)(\/|$)/i;
+
+/** The file a tool touched, relative to the project; null when there is none to tell. */
+export function toolPath(input, root) {
+  const file = Object.hasOwn(FILE_TOOLS, input.tool_name) ? input.tool_input?.[FILE_TOOLS[input.tool_name]] : null;
+  if (typeof file !== 'string' || !isAbsolute(file) || !isAbsolute(root)) return null;
+  const path = relative(root, file).replaceAll('\\', '/');
+  if (!path || path.length > 300 || /^\.\.(\/|$)/.test(path) || isAbsolute(path) || /[\0-\x1f\x7f]/.test(path)) return null;
+  return SECRET_RE.test(path) ? null : path;
+}
 
 export function findTaskIds(text) {
   return [...new Set(String(text ?? '').match(/\btask-[a-z0-9][a-z0-9-]{2,110}/g) ?? [])].slice(0, 5);
@@ -77,6 +93,12 @@ export function buildEvent(input, env = process.env) {
     // A dispatch that will not start: only the id goes, never the error or the reason.
     if (input.hook_event_name !== 'PreToolUse') return id ? { ...base, event: 'dispatch_failed', agent, dispatchId: id } : null;
     return { ...base, event: 'dispatch', agent, ...(id && { dispatchId: id }), taskIds: findTaskIds(`${input.tool_input?.description ?? ''}\n${input.tool_input?.prompt ?? ''}`) };
+  }
+  if (input.hook_event_name === 'PostToolUse') {
+    if (typeof input.tool_name !== 'string' || !/^[A-Za-z][\w.-]{0,119}$/.test(input.tool_name)) return null;
+    const path = toolPath(input, base.root);
+    const agent = input.agent_id ? agentName(input.agent_type) : null; // without an id it is the main session
+    return { ...base, event: 'tool', tool: input.tool_name, ...(path && { path }), ...(agent && { agent }), ...(input.agent_id && { agentId: String(input.agent_id).slice(0, 80) }) };
   }
   if (input.hook_event_name === 'SubagentStart') {
     const agent = agentName(input.agent_type);
@@ -139,7 +161,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const event = buildEvent(JSON.parse(readFileSync(0, 'utf8')));
     const port = Number(process.env.HARNESS_HUB_PORT) || 7331;
-    if (event && !(await send(event, port))) spool(event);
+    if (event && !(await send(event, port)) && event.event !== 'tool') spool(event);
   } catch {
     // a tracking problem must never reach the session
   }

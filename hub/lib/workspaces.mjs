@@ -13,17 +13,14 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
   statSync,
-  unlinkSync,
-  writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import './no-cwd-exec.mjs';
 import { syncAdapters } from './adapters.mjs';
 import { applyMcpPreset, togglePack } from './mcp.mjs';
 import { createRunner } from './runner.mjs';
-import { createStore, StoreError, TASK_ID_RE } from './store.mjs';
+import { atomicWriteFile, createStore, StoreError, TASK_ID_RE } from './store.mjs';
 
 const IS_WIN = process.platform === 'win32';
 const SHORT_SHA_RE = /^[0-9a-f]{7,40}$/i;
@@ -79,23 +76,6 @@ const HARNESS_GITIGNORE_ENTRIES = [
   '*.joblib',
   '*.pbix',
 ];
-
-function writeFileAtomic(filePath, content) {
-  const dir = dirname(filePath);
-  mkdirSync(dir, { recursive: true });
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}.tmp`;
-  try {
-    writeFileSync(tmpPath, content, 'utf8');
-    renameSync(tmpPath, filePath);
-  } catch (err) {
-    try {
-      if (existsSync(tmpPath)) unlinkSync(tmpPath);
-    } catch {
-      // ignore cleanup failure
-    }
-    throw err;
-  }
-}
 
 function normalizeForCompare(p) {
   const resolved = resolve(p);
@@ -293,6 +273,7 @@ function detectHasHarness(dirPath) {
  *   onRunUpdate?: (run: object, ctx: object) => void,
  *   mockStepDelayMs?: number,
  *   isEngineApproved?: (engine: string, ctx?: object) => boolean,
+ *   runHistory?: object,
  *   stateFile?: string,
  * }} options
  */
@@ -460,6 +441,7 @@ export function createWorkspaceManager(options = {}) {
       },
       mockStepDelayMs,
       ...(isEngineApproved ? { isEngineApproved } : {}),
+      history: options.runHistory ?? null,
       onRunUpdate(run) {
         if (onRunUpdate) {
           onRunUpdate(run, ctx);
@@ -835,7 +817,7 @@ export function createWorkspaceManager(options = {}) {
       const raw = readFileSync(srcClaudeMd, 'utf8').replace(/\r\n/g, '\n');
       const head = raw.split(/^# Project[ \t]*$/m)[0].trimEnd();
       const nextClaudeMd = head ? `${head}\n\n${CLAUDE_PROJECT_TEMPLATE}` : CLAUDE_PROJECT_TEMPLATE;
-      writeFileAtomic(join(targetPath, 'CLAUDE.md'), nextClaudeMd);
+      atomicWriteFile(join(targetPath, 'CLAUDE.md'), nextClaudeMd);
     }
 
     // 4. Copy scripts/
@@ -870,7 +852,7 @@ export function createWorkspaceManager(options = {}) {
         nextLines.push(entry);
       }
     }
-    writeFileAtomic(gitignorePath, `${nextLines.join('\n')}\n`);
+    atomicWriteFile(gitignorePath, `${nextLines.join('\n')}\n`);
 
     // 7. Sync Multi-AI adapters (Claude, Antigravity, Codex, Cursor)
     return syncAdapters(targetPath, { skipCliCheck: true });
@@ -1054,7 +1036,7 @@ export function createWorkspaceManager(options = {}) {
     const active = contexts.get(activeId)?.path ?? resolvedPrimary;
     const open = recent.filter((path) => normalizeForCompare(path) !== primaryNorm).slice(-REMEMBERED);
     try {
-      writeFileAtomic(options.stateFile, JSON.stringify({ ...readMemory(), [primaryNorm]: { active, open } }));
+      atomicWriteFile(options.stateFile, JSON.stringify({ ...readMemory(), [primaryNorm]: { active, open } }));
     } catch {
       // remembering is a convenience: it never blocks switching projects
     }

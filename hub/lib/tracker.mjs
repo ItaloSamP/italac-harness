@@ -30,7 +30,7 @@ const MAX_FILES_PER_EVENT = 40;
 const MAX_WORKTREES = 12;
 const MAX_NEW_COMMITS = 50;
 const MERGE_WINDOW_MS = 10 * 60_000;
-const AGENT_TTL_MS = 6 * 3600_000;
+export const AGENT_TTL_MS = 6 * 3600_000;
 const DISPATCH_TTL_MS = 10 * 60_000; // a dispatch that never started was refused
 const FRESH_DISPATCH_MS = 60_000; // a start takes a recent dispatch before an older one that may never start
 const COPY_WINDOW_MS = 10_000; // between a late answer and the line the hook wrote to the spool instead
@@ -44,7 +44,7 @@ const MAX_COMMITS_KEPT = 10_000; // two entries for each commit
 const CLOCK_SLACK_MS = 60_000; // git dates have no milliseconds, and clocks drift
 export const DRAFT_LABEL = 'rascunho';
 
-const AGENT_RE = /^@?[a-z0-9][a-z0-9-]{0,60}$/;
+export const AGENT_RE = /^@?[a-z0-9][a-z0-9-]{0,60}$/;
 const HANDOFF_STATUSES = new Set(['DONE', 'DONE_WITH_CONCERNS', 'NEEDS_HELP', 'BLOCKED']);
 const ACTIVE = new Set(['IN_PROGRESS', 'IN_REVIEW', 'READY_TO_COMMIT', 'BLOCKED']);
 const REVIEWERS = new Set([...READ_ONLY_AGENTS, '@qa-engineer']);

@@ -130,6 +130,7 @@ export const ENGINES = [
 export const ENVIRONMENTS = [
   { id: 'work', label: 'Trabalho' },
   { id: 'company', label: 'Empresa' },
+  { id: 'study', label: 'Estudo' },
   { id: 'personal', label: 'Pessoal' },
 ];
 
@@ -2014,6 +2015,13 @@ export function renderGithubPreviewModal(iss, { imported = false, disabled = fal
    View 4: Fila de Demanda
    ========================================================================== */
 
+/** Why the server would refuse to run this card, or '' (also while the engine list is not loaded). */
+function engineBlockReason(state, ui, task) {
+  const engine = task?.meta?.aiEngine || state.config?.defaultEngine || 'mock';
+  if (ui.engines?.find((e) => e.id === engine)?.approved !== false) return '';
+  return `IA ${engine} não aprovada: execuções com IA real exigem aprovação explícita do usuário.`;
+}
+
 export function renderQueueView(state, ui) {
   if (ui.projectScope === 'all') return `<div class="all-toolbar">${renderScopeSelects(state, ui)}</div>${renderAllProjects(state, ui)}`;
   const queue = state.queue || { eligible: [], ineligible: [] };
@@ -2092,6 +2100,7 @@ export function renderQueueView(state, ui) {
                         const isFirstForAgent = Boolean(item.isNext) || (Boolean(agent) && !seenAgentFirst.has(agent));
                         if (agent) seenAgentFirst.add(agent);
                         const schedDay = item.scheduleDay || item.scheduledDay;
+                        const blockReason = dType === 'commit' ? '' : engineBlockReason(state, ui, taskOf(state, item.taskId));
                         const typeBadge =
                           dType === 'commit'
                             ? `<span class="badge badge-pass">${icon('lock', 11)} Comitar</span>`
@@ -2109,6 +2118,7 @@ export function renderQueueView(state, ui) {
                             ${renderOriginTag(taskOf(state, item.taskId) || {})}
                             <div style="font-weight:600;">${escapeHtml(item.title || item.taskId)}</div>
                             ${keeperOf(state, item.taskId) ? `<div class="queue-why">${escapeHtml(keeperOf(state, item.taskId).why)}</div>` : ''}
+                            ${blockReason ? `<div class="queue-why">${escapeHtml(blockReason)}</div>` : ''}
                             <div style="display:flex;gap:5px;margin-top:3px;">
                               <span class="badge ${prioClass(item.priority)} mono">${escapeHtml(item.priority || 'P2')}</span>
                               <span class="badge badge-neutral mono">${escapeHtml(item.tier || 'T2')}</span>
@@ -2123,7 +2133,7 @@ export function renderQueueView(state, ui) {
                             ${
                               dType === 'commit'
                                 ? `<button type="button" class="btn btn-primary btn-sm" data-action="commit-task-now" data-task-id="${escapeHtml(item.taskId)}" ${ui.disconnected ? 'disabled' : ''}>${icon('git-commit', 12)} Comitar</button>`
-                                : `<button type="button" class="btn btn-primary btn-sm" data-action="run-task-now" data-task-id="${escapeHtml(item.taskId)}" data-agent="${escapeHtml(agent || '')}" ${ui.disconnected ? 'disabled' : ''}>${icon('play', 12)} Executar</button>`
+                                : `<button type="button" class="btn btn-primary btn-sm" data-action="run-task-now" data-task-id="${escapeHtml(item.taskId)}" data-agent="${escapeHtml(agent || '')}" ${blockReason ? `disabled title="${escapeHtml(blockReason)}"` : ui.disconnected ? 'disabled' : ''}>${icon('play', 12)} Executar</button>`
                             }
                           </td>
                         </tr>`;
@@ -2811,6 +2821,8 @@ export function renderTaskDrawer(task, state, ui) {
   const acDisabled = writeDisabled || isClosed || task.status === 'READY_TO_COMMIT' ? 'disabled' : '';
   const inReview = task.status === 'IN_REVIEW';
   const cannotApprove = inReview ? approvalBlock(task) : '';
+  const canRun = !isClosed && !isBlocked && task.status !== 'READY_TO_COMMIT';
+  const blockReason = canRun ? engineBlockReason(state, ui, task) : '';
   const cliCmd = `node scripts/hub.mjs claim ${task.id} --agent ${m.assignee || '@developer'} --engine ${m.aiEngine || 'claude'}`;
 
   return `
@@ -3044,6 +3056,7 @@ export function renderTaskDrawer(task, state, ui) {
 
     <div class="drawer-footer">
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        ${blockReason ? `<div class="queue-why">${escapeHtml(blockReason)}</div>` : ''}
         ${
           task.status === 'READY_TO_COMMIT'
             ? `<button type="button" class="btn btn-primary btn-sm" data-action="commit-task-now" data-task-id="${escapeHtml(task.id)}" ${writeDisabled}>${icon('git-commit', 13)} Comitar (@committer)</button>`
@@ -3052,8 +3065,8 @@ export function renderTaskDrawer(task, state, ui) {
               : ''
         }
         ${
-          !isClosed && !isBlocked && task.status !== 'READY_TO_COMMIT'
-            ? `<button type="button" class="btn ${inReview ? 'btn-secondary' : 'btn-primary'} btn-sm" data-action="run-task-now" data-task-id="${escapeHtml(task.id)}" ${task.filesPending ? 'disabled title="Preencha os arquivos em escopo antes"' : writeDisabled}>${icon('play', 13)} Executar agora</button>`
+          canRun
+            ? `<button type="button" class="btn ${inReview ? 'btn-secondary' : 'btn-primary'} btn-sm" data-action="run-task-now" data-task-id="${escapeHtml(task.id)}" ${task.filesPending ? 'disabled title="Preencha os arquivos em escopo antes"' : blockReason ? `disabled title="${escapeHtml(blockReason)}"` : writeDisabled}>${icon('play', 13)} Executar agora</button>`
             : ''
         }
         ${
@@ -3654,12 +3667,14 @@ export function renderCommandPalette(state, ui) {
    View 8: Privado — Calendário & Rotina
    ========================================================================== */
 
+const WORKSPACE_ICONS = { work: 'briefcase', company: 'folder', study: 'book-open', personal: 'user' };
+
 export const CALENDAR_WORKSPACES = [
   { id: 'all', label: 'Todos', iconName: 'sliders' },
-  { id: 'work', label: 'Trabalho', iconName: 'briefcase' },
-  { id: 'study', label: 'Faculdade', iconName: 'book-open' },
-  { id: 'personal', label: 'Pessoal', iconName: 'user' },
+  ...ENVIRONMENTS.map((e) => ({ ...e, iconName: WORKSPACE_ICONS[e.id] })),
 ];
+
+const workspaceOptions = (selected) => ENVIRONMENTS.map((e) => `<option value="${e.id}" ${selected === e.id ? 'selected' : ''}>${escapeHtml(e.label)}</option>`).join('');
 
 export const CALENDAR_KINDS = [
   { id: 'deadline', label: 'Prazo', iconName: 'flag' },
@@ -4099,9 +4114,7 @@ export function renderCalendarView(state, ui) {
             />
             <div class="cal-form-row-2">
               <select name="workspace" class="select" aria-label="Ambiente" ${writeDisabled}>
-                <option value="work" ${activeWorkspace === 'work' ? 'selected' : ''}>Trabalho</option>
-                <option value="study" ${activeWorkspace === 'study' ? 'selected' : ''}>Faculdade</option>
-                <option value="personal" ${activeWorkspace === 'personal' || activeWorkspace === 'all' ? 'selected' : ''}>Pessoal</option>
+                ${workspaceOptions(activeWorkspace === 'all' ? 'personal' : activeWorkspace)}
               </select>
               <select name="kind" class="select" aria-label="Tipo" ${writeDisabled}>
                 ${CALENDAR_KINDS.map((k) => `<option value="${k.id}">${escapeHtml(k.label)}</option>`).join('')}
@@ -4187,9 +4200,7 @@ export function renderCalendarEventModal(ui) {
           <div class="field">
             <label class="field-label" for="cal-m-ws">Ambiente</label>
             <select id="cal-m-ws" name="workspace" class="select">
-              <option value="work" ${defaultWs === 'work' ? 'selected' : ''}>Trabalho</option>
-              <option value="study" ${defaultWs === 'study' ? 'selected' : ''}>Faculdade</option>
-              <option value="personal" ${defaultWs === 'personal' ? 'selected' : ''}>Pessoal</option>
+              ${workspaceOptions(defaultWs)}
             </select>
           </div>
           <div class="field">

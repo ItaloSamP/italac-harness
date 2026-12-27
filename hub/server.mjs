@@ -7,9 +7,11 @@ import { execFile } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
+import { homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import './lib/no-cwd-exec.mjs';
+import { createActivity } from './lib/activity.mjs';
 import { getAdaptersStatus, syncAdapters } from './lib/adapters.mjs';
 import { loadAgentToken } from './lib/agent-token.mjs';
 import { createCalendarStore, validateEventId } from './lib/calendar.mjs';
@@ -25,7 +27,9 @@ import {
 } from './lib/mcp.mjs';
 import { assertClosable, createImprovementCard, isImprovement, listImprovements } from './lib/improvements.mjs';
 import { diagnose } from './lib/keeper.mjs';
+import { listLive } from './lib/live.mjs';
 import { applyReconciliation, detectDivergence, undoReconciliation } from './lib/reconcile.mjs';
+import { createRunHistory } from './lib/run-history.mjs';
 import { createSseHub } from './lib/sse.mjs';
 import { FILES_PENDING_MESSAGE, READ_ONLY_AGENTS, TYPES } from './lib/state-machine.mjs';
 import { StoreError, createStore, validateTaskId } from './lib/store.mjs';
@@ -223,6 +227,7 @@ function hasTraversalAttempt(rawUrlPath, decodedPath) {
  *   engineNow?: () => number,
  *   isEngineApproved?: (engine: string, ctx?: object) => boolean,
  *   mockStepDelayMs?: number,
+ *   runsDir?: string,
  *   heartbeatMs?: number,
  *   tracking?: boolean,
  *   trackIntervalMs?: number,
@@ -278,6 +283,7 @@ export function createServer(options = {}) {
     sse,
     mockStepDelayMs: options.mockStepDelayMs ?? 200,
     ...(typeof options.isEngineApproved === 'function' ? { isEngineApproved: options.isEngineApproved } : {}),
+    ...(options.runsDir ? { runHistory: createRunHistory({ dir: options.runsDir }) } : {}),
     onRunUpdate(run, ctx) {
       if (run.status === 'completed' || run.status === 'failed' || run.status === 'stopped') {
         try {
@@ -384,6 +390,7 @@ export function createServer(options = {}) {
 
   // One tracker per opened project; it keeps working when another project is the active one.
   const trackers = new Map();
+  const activity = createActivity();
   function getTracker(ctx) {
     let tracker = trackers.get(ctx.path);
     if (!tracker) {
@@ -570,6 +577,18 @@ export function createServer(options = {}) {
         return { ...project, isActive: w.id === workspaceManager.activeId, tasks };
       })
       .filter((p) => p.tasks.length);
+  }
+
+  /** What runs now in every listed project. Opens none of them. */
+  function liveInAllProjects() {
+    const open = workspaceManager.openContexts();
+    return listLive({
+      activity: activity.snapshot(),
+      projects: workspaceManager.listWorkspaces().workspaces.map((w) => ({
+        id: w.id, name: w.name, path: w.path, ownBoard: hasOwnBoard(w.path),
+        runs: open.find((c) => c.path === w.path)?.runner.listRuns(),
+      })),
+    });
   }
 
   function serveStatic(req, res, rawPathname, decodedPath) {
@@ -835,8 +854,18 @@ export function createServer(options = {}) {
         // A network path would make Windows authenticate against that server.
         const local = (p) => (typeof p === 'string' && isAbsolute(p) && !/^[\\/]{2}/.test(p) ? p : null);
         const projectDir = local(body.root);
-        const main = projectDir && local(mainCheckoutOf(resolve(projectDir)));
-        const own = (main && workspaceManager.getContextByPath(main)) || (projectDir && workspaceManager.getContextByPath(projectDir)) || null;
+        const ownProject = () => {
+          const main = projectDir && local(mainCheckoutOf(resolve(projectDir)));
+          return (main && workspaceManager.getContextByPath(main)) || (projectDir && workspaceManager.getContextByPath(projectDir)) || null;
+        };
+        if (body.event === 'tool') {
+          const projectId = projectDir && activity.projectOf(projectDir, () => ownProject()?.id ?? null);
+          if (!projectId) throw new StoreError('UNKNOWN_PROJECT', 'Projeto não listado no Hub.', 404);
+          activity.record(body, projectId);
+          sendJson(res, 202, { ok: true });
+          return;
+        }
+        const own = ownProject();
         const ctx = projectOfAgentEvent(body, own);
         if (!ctx) throw new StoreError('UNKNOWN_PROJECT', 'Projeto não listado no Hub.', 404);
         const recorded = getTracker(ctx).ingestAgentEvent(body);
@@ -918,6 +947,11 @@ export function createServer(options = {}) {
       // ---- All projects, read-only ----
       if (method === 'GET' && pathname === '/api/board') {
         sendJson(res, 200, { ok: true, projects: boardOfAllProjects() });
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/api/live') {
+        sendJson(res, 200, { ok: true, ...liveInAllProjects() });
         return;
       }
 
@@ -1353,6 +1387,11 @@ export function createServer(options = {}) {
       // ---- Runs ----
       if (method === 'GET' && pathname === '/api/runs') {
         sendJson(res, 200, { ok: true, runs: runner.listRuns() });
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/api/runs/history') {
+        sendJson(res, 200, { ok: true, runs: runner.listHistory({ taskId: parsedUrl.searchParams.get('taskId') || undefined }) });
         return;
       }
 
@@ -2041,7 +2080,7 @@ if (isDirectRun) {
     else if (argv[i] === '--root' && argv[i + 1]) rootDir = resolve(argv[++i]);
     else if (argv[i] === '--workspaces-dir' && argv[i + 1]) workspacesDir = resolve(argv[++i]);
   }
-  const hub = createServer({ rootDir, workspacesDir, port, agentToken: loadAgentToken() });
+  const hub = createServer({ rootDir, workspacesDir, port, agentToken: loadAgentToken(), runsDir: join(homedir(), '.harness-hub', 'runs') });
   const info = await hub.start();
   console.log(`Harness Hub rodando em ${info.url} (root: ${resolve(rootDir || resolve(__dirname, '..'))})`);
 

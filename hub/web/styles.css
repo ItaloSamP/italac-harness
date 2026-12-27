@@ -1798,6 +1798,7 @@ a:hover {
   cursor: pointer;
   transition: border-color var(--dur-fast), background var(--dur-fast), transform var(--dur-fast), opacity var(--dur-fast);
   overflow: hidden;
+  flex-shrink: 0; /* overflow hidden drops the min height: without this a full column squeezes every card */
 }
 
 .task-card:hover {
@@ -6005,6 +6006,7 @@ button.fnav-crumb:hover { background: var(--bg-subtle); color: var(--text-primar
 .queue-row .live-row-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .queue-toolbar .select { width: auto; }
 .queue-why { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+.drawer-footer .queue-why { flex-basis: 100%; }
 .all-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: var(--space-4); }
 .all-toolbar .select { width: auto; }
 .all-project { margin-bottom: var(--space-4); }

@@ -84,6 +84,10 @@ export const api = {
     return request('/api/state');
   },
 
+  getEngines() {
+    return request('/api/engines');
+  },
+
   createTask(payload) {
     return request('/api/tasks', { method: 'POST', body: payload });
   },

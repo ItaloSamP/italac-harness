@@ -1,0 +1,179 @@
+// What is running now in every listed project: agents the trackers saw start, runs of this hub or of another one, and cards
+// claimed from a terminal. Reads files only, so a project nobody opened, or one tracked by another hub process, counts too.
+// Only checked fields leave here: no path but the file of a tool, relative to its project; no session id, no text of an event.
+// Zero dependencies — Node.js v24 native ESM.
+
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { findUnmetDependencies } from './state-machine.mjs';
+import { TASK_ID_RE, createStore } from './store.mjs';
+import { AGENT_RE, AGENT_TTL_MS } from './tracker.mjs';
+
+export const QUIET_MS = 30 * 60_000; // without a sign for this long, nobody can say it is working
+const CLOCK_SLACK_MS = 60_000; // a date further ahead than this is not believed
+const MAX_AGENTS = 200;
+const MAX_CARDS = 5; // the same as the tracker keeps for an agent
+const SIGNAL_SOURCES = new Set(['files', 'git', 'gate']); // an agent event on a card may be of another agent
+const ID_RE = /^[\w.:-]{1,120}$/;
+
+const agentName = (v) => (typeof v === 'string' && AGENT_RE.test(v) ? `@${v.replace(/^@/, '')}` : null);
+const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+/** Agents that started and did not finish. A missing file means none; an unreadable one throws. */
+function startedAgents(root) {
+  let text;
+  try {
+    text = readFileSync(join(root, '.specs', 'logs', 'hub', 'tracker-state.json'), 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  }
+  const agents = JSON.parse(text)?.agents;
+  return Object.entries(isObject(agents) ? agents : {})
+    .filter(([, a]) => isObject(a))
+    .slice(-MAX_AGENTS) // the newest are the last ones written
+    .map(([key, a]) => ({ key, agent: a.agent, taskIds: Array.isArray(a.taskIds) ? [...new Set(a.taskIds)].slice(0, MAX_CARDS) : [], startedAt: a.startedAt }));
+}
+
+function isAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === 'EPERM';
+  }
+}
+
+/** Cards claimed with no run of this hub behind them: from a terminal, or by a run of another hub that is still alive. */
+function otherClaims(store, runs, now) {
+  if (!existsSync(store.locksDir)) return [];
+  return readdirSync(store.locksDir)
+    .filter((f) => f.endsWith('.lock') && TASK_ID_RE.test(f.slice(0, -5)))
+    .map((f) => ({ taskId: f.slice(0, -5), lock: store.getLock(f.slice(0, -5)) }))
+    .filter(({ lock }) => isObject(lock) && (!lock.runId || (!runs.some((r) => r.runId === lock.runId) && isAlive(lock.pid))) && !(lock.ttlMs > 0 && now - Date.parse(lock.acquiredAt) > lock.ttlMs))
+    .map(({ taskId, lock }) => ({ agent: lock.agent, taskIds: [taskId], startedAt: lock.acquiredAt, alive: Boolean(lock.runId) }));
+}
+
+/** Card id -> when the hub last saw its work change. */
+function lastSignals(root, now) {
+  const byId = new Map(); // a later line with the same id replaces the earlier one
+  let text = '';
+  try {
+    text = readFileSync(join(root, '.specs', 'logs', 'hub', 'events.jsonl'), 'utf8');
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err; // no events yet
+  }
+  for (const line of text.split('\n')) {
+    try {
+      const e = JSON.parse(line);
+      if (e?.id) byId.set(e.id, e);
+    } catch {
+      // a torn line never hides the others
+    }
+  }
+  const signals = new Map();
+  for (const e of byId.values()) {
+    const at = Date.parse(e.ts);
+    if (e.taskId && !e.undoneAt && SIGNAL_SOURCES.has(e.source) && at <= now + CLOCK_SLACK_MS && at > (signals.get(e.taskId) ?? 0)) signals.set(e.taskId, at);
+  }
+  return signals;
+}
+
+/** Reads each card once, however many agents and cards name it. */
+function once(read) {
+  const seen = new Map();
+  return (id) => {
+    if (!seen.has(id)) seen.set(id, read(id));
+    return seen.get(id);
+  };
+}
+
+function waitingFor(task, getTask) {
+  if (task.status === 'BLOCKED') return { who: task.meta.blockedNeedsUser ? 'user' : 'other', reason: task.blockedReason || null, cards: [] };
+  const known = task.meta.dependsOn.filter((id) => TASK_ID_RE.test(id)).map(getTask);
+  const cards = findUnmetDependencies(task, known).map((d) => ({ id: d.taskId, title: d.title, status: d.status }));
+  return cards.length ? { who: 'card', reason: null, cards } : null;
+}
+
+function describeCard(id, getTask) {
+  const task = typeof id === 'string' && TASK_ID_RE.test(id) ? getTask(id) : null;
+  if (!task) return null;
+  const open = task.acceptanceCriteria.filter((a) => !a.done);
+  return {
+    id: task.id,
+    title: task.title,
+    status: task.status,
+    acDone: task.acceptanceCriteria.length - open.length,
+    acTotal: task.acceptanceCriteria.length,
+    missing: open.map((a) => a.text),
+    waitingFor: waitingFor(task, getTask),
+  };
+}
+
+function runningIn({ id, name, path, runs = [], ownBoard = true }, now, activity) {
+  const store = createStore(path);
+  const getTask = once((taskId) => store.getTask(taskId));
+  const cardOf = once((taskId) => describeCard(taskId, getTask));
+  const agents = ownBoard ? startedAgents(path) : [];
+  const claims = (ownBoard ? otherClaims(store, runs, now) : [])
+    .filter((c) => !agents.some((a) => agentName(a.agent) === agentName(c.agent) && a.taskIds.includes(c.taskIds[0])));
+  const found = [
+    ...runs.filter((r) => r.status === 'running').map((r) => ({ id: `run:${r.runId}`, runId: r.runId, agent: r.agent, taskIds: [r.taskId], startedAt: r.startedAt })),
+    ...agents.map((a, i) => ({ ...a, id: `agent:${ID_RE.test(a.key) ? a.key : i}` })),
+    ...claims.map((c) => ({ ...c, id: `claim:${c.taskIds[0]}` })),
+  ];
+  if (!found.length) return [];
+  const signals = lastSignals(path, now);
+  return found.flatMap((f) => {
+    const agent = agentName(f.agent);
+    const started = Date.parse(f.startedAt);
+    if (!agent || !Number.isFinite(started) || started > now + CLOCK_SLACK_MS) return [];
+    const used = activity?.agents.get(f.id) ?? null;
+    // The process of a run is a child of this hub, or was just found alive.
+    const last = f.runId || f.alive ? now : Math.max(started, used ? Date.parse(used.at) : 0, ...f.taskIds.map((t) => signals.get(t) ?? 0));
+    if (!f.runId && now - started >= AGENT_TTL_MS) return []; // same limit as the board: its end was never reported
+    return [{
+      id: f.id,
+      project: { id, name },
+      agent,
+      origin: f.runId ? 'hub' : 'terminal', // the hub can only stop what it started
+      runId: f.runId ?? null,
+      startedAt: new Date(started).toISOString(),
+      lastSignalAt: new Date(last).toISOString(),
+      state: now - last >= QUIET_MS ? 'no_signal' : 'working',
+      activity: used,
+      cards: f.taskIds.map(cardOf).filter(Boolean),
+    }];
+  });
+}
+
+/** Tool use of the sessions and the latest of everyone, only of listed projects. */
+function toolUse(projects, activity, now) {
+  const names = new Map(projects.map((p) => [p.id, { id: p.id, name: p.name }]));
+  const listed = (entries = []) => entries.filter((e) => names.has(e.projectId));
+  return {
+    sessions: listed(activity?.sessions)
+      .filter((s) => now - Date.parse(s.activity.at) < AGENT_TTL_MS)
+      .map((s) => ({ id: s.id, project: names.get(s.projectId), state: now - Date.parse(s.activity.at) >= QUIET_MS ? 'no_signal' : 'working', activity: s.activity })),
+    recent: listed(activity?.recent).map((r) => ({ id: r.id, project: names.get(r.projectId), agent: r.agent, ...r.activity })),
+  };
+}
+
+/**
+ * @param {{ projects: { id: string, name: string, path: string, runs?: object[], ownBoard?: boolean }[], activity?: object, now?: number }} options
+ *   `ownBoard: false` for a linked worktree, whose cards and events are those of its main checkout.
+ */
+export function listLive({ projects, activity = null, now = Date.now() }) {
+  const running = [];
+  const unreadable = [];
+  for (const p of projects) {
+    try {
+      running.push(...runningIn(p, now, activity));
+    } catch {
+      unreadable.push({ id: p.id, name: p.name }); // said, never taken for "nobody working"
+    }
+  }
+  running.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  return { running, unreadable, ...toolUse(projects, activity, now) };
+}

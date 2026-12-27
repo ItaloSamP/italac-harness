@@ -168,7 +168,7 @@ describe('Prompt Builder & Secret Redaction (hub/lib/runner.mjs)', () => {
     const claudeImpl = buildEngineCommand('claude', 'impl', 'hello');
     assert.equal(claudeImpl.binary, 'claude');
     assert.deepEqual(claudeImpl.args, ['-p', 'hello', '--output-format', 'text']);
-    assert.deepEqual(claudeImpl.stripEnvKeys, ['CLAUDECODE']);
+    assert.deepEqual(buildEngineCommand('claude', 'impl', 'hello', { model: 'fake-model-1' }).args.slice(-2), ['--model', 'fake-model-1']);
 
     const codexVerify = buildEngineCommand('codex', 'verify', 'hello');
     assert.equal(codexVerify.binary, 'codex');
@@ -180,7 +180,7 @@ describe('Prompt Builder & Secret Redaction (hub/lib/runner.mjs)', () => {
     assert.deepEqual(buildEngineCommand('cursor', 'verify', 'hello').args, ['-p', '--mode', 'plan', 'hello']);
 
     const agyImpl = buildEngineCommand('antigravity', 'impl', 'hello');
-    assert.deepEqual(agyImpl.args, ['-p', 'hello', '--mode', 'accept-edits', '--sandbox', '--output-format', 'text']);
+    assert.deepEqual(agyImpl.args, ['-p', 'hello', '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json']);
 
     const agyVerify = buildEngineCommand('antigravity', 'verify', 'hello');
     assert.equal(agyVerify.binary, 'agy');
@@ -191,7 +191,7 @@ describe('Prompt Builder & Secret Redaction (hub/lib/runner.mjs)', () => {
       'plan',
       '--sandbox',
       '--output-format',
-      'text',
+      'stream-json',
     ]);
   });
 });
@@ -213,9 +213,15 @@ it('redacts NAME=value, JSON values, provider keys and key blocks', () => {
     [`AIza${'x'.repeat(35)}`, 'xxxxx'], ['xoxb-000000000000-falso', '000000'],
     ['-----BEGIN PRIVATE KEY-----\nfalso5\n-----END PRIVATE KEY-----', 'falso5'], ['postgres://u:falso6@host/db', 'falso6'], ['CPF 000.000.000-00', '000.000'],
   ];
-  for (const [text, leak] of samples) assert.ok(!redactSecrets(text).includes(leak), text);
+  for (const [text, leak] of samples) {
+    const once = JSON.stringify(text);
+    for (const form of [text, once, JSON.stringify(once), JSON.stringify({ a: JSON.stringify({ b: text }) })]) assert.ok(!redactSecrets(form).includes(leak), form);
+  }
+  assert.ok(redactSecrets(JSON.stringify(JSON.stringify({ password: 'a "b" c', other: 'fica' }))).includes('fica'), 'what follows the secret stays');
+  assert.ok(!redactSecrets(JSON.stringify({ password: 'x "y" falso7' })).includes('falso7'), 'a quote inside the value does not end it');
   const at = Date.now();
   redactSecrets('a'.repeat(300_000));
+  redactSecrets('password=\\"x '.repeat(20_000));
   assert.ok(Date.now() - at < 2000, 'a long line stays fast');
 });
 
@@ -413,7 +419,7 @@ describe('Auto-Execute Runner (hub/lib/runner.mjs)', () => {
     assert.equal(spawnCalls.length, 0);
 
     // Test-only override to exercise low-level CLI spawn mechanics
-    const runner = createRunner({ rootDir, spawnImpl: fakeSpawn, isEngineApproved: () => true });
+    const runner = createRunner({ rootDir, spawnImpl: fakeSpawn, isEngineApproved: () => true, resolveBinaryImpl: async (binary) => ({ found: true, binary, prefixArgs: [] }) });
     const run = runner.startRun({
       task: { id: 'task-cli-missing', title: 'CLI ausente' },
       engine: 'claude',
@@ -465,7 +471,6 @@ describe('Auto-Execute Runner (hub/lib/runner.mjs)', () => {
           args: badArgs,
           useStdin: false,
           stdinPayload: null,
-          stripEnvKeys: [],
         }),
         lockManager: {
           acquireLock() {
@@ -501,7 +506,6 @@ describe('Auto-Execute Runner (hub/lib/runner.mjs)', () => {
       args: ['-p', 'safe'],
       useStdin: false,
       stdinPayload: null,
-      stripEnvKeys: [],
     };
     const defenseRunner = createRunner({
       rootDir,

@@ -3174,3 +3174,8 @@ fetchState().then(reopenCard);
 loadWorkspaces({ silent: true });
 loadGithubIssues();
 loadCalendar({ silent: true });
+// Which engines are approved, so a run the server would refuse is shown disabled. Unknown on failure: the server still refuses.
+api.getEngines().then(({ engines }) => {
+  ui.engines = engines;
+  if (ui.view === 'queue' || ui.activeTaskId) renderView();
+}).catch(() => {});

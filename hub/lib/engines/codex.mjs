@@ -50,6 +50,7 @@ export const codexEngine = Object.freeze({
     const res = await runExecFile(resolved.binary, [...resolved.prefixArgs, '--version'], {
       execFileImpl: ctx.execFileImpl,
       baseEnv: ctx.baseEnv,
+      rootDir: ctx.rootDir,
       timeoutMs: ctx.timeoutMs ?? 5_000,
     });
 

@@ -221,6 +221,7 @@ export const agyEngine = Object.freeze({
     const res = await runExecFile(resolved.binary, [...resolved.prefixArgs, '--version'], {
       execFileImpl: ctx.execFileImpl,
       baseEnv: ctx.baseEnv,
+      rootDir: ctx.rootDir,
       timeoutMs: ctx.timeoutMs ?? 5_000,
     });
 
@@ -252,6 +253,7 @@ export const agyEngine = Object.freeze({
     const res = await runExecFile(resolved.binary, [...resolved.prefixArgs, 'models'], {
       execFileImpl: ctx.execFileImpl,
       baseEnv: ctx.baseEnv,
+      rootDir: ctx.rootDir,
       timeoutMs: ctx.timeoutMs ?? 8_000,
     });
 
@@ -298,6 +300,7 @@ export const agyEngine = Object.freeze({
     const res = await runExecFile(resolved.binary, [...resolved.prefixArgs, 'usage', '--json'], {
       execFileImpl: ctx.execFileImpl,
       baseEnv: ctx.baseEnv,
+      rootDir: ctx.rootDir,
       timeoutMs: ctx.timeoutMs ?? 8_000,
     });
 

@@ -13,6 +13,8 @@ import {
 } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { assertSafeArgs, checkEngineApproval } from './engines/index.mjs';
+import { createOutcomeReader } from './engines/outcome.mjs';
+import { buildEngineEnv, isValidModelId, resolveBinary } from './engines/probe.mjs';
 
 export const SUPPORTED_ENGINES = Object.freeze([
   'mock',
@@ -25,7 +27,14 @@ export const SUPPORTED_ENGINES = Object.freeze([
 const TASK_ID_RE = /^[a-z0-9][a-z0-9-]{0,120}$/;
 const AGENT_NAME_RE = /^@?[a-z0-9][a-z0-9-]{0,60}$/;
 const WINDOWS_ARG_LIMIT_BYTES = 24 * 1024;
+export const DEFAULT_RUN_TIMEOUT_MS = 20 * 60 * 1000;
 
+const MAX_BUFFERED_LINE = 256 * 1024;
+const MAX_LOG_LINE = 16 * 1024;
+const MAX_LOG_CHARS = 5 * 1024 * 1024;
+const MAX_KEY_BLOCK_LINES = 200; // a block that never closes must not swallow the rest of the log
+
+const SECRET_NAME_RE = /password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|credential/i;
 const SECRET_PATTERNS = [
   /ghp_[A-Za-z0-9_]{20,}/g,
   /github_pat_[A-Za-z0-9_]{20,}/g,
@@ -38,7 +47,8 @@ const SECRET_PATTERNS = [
   /\b(?:AIza[0-9A-Za-z_-]{30,}|xox[abposr]-[0-9A-Za-z-]{10,}|AKIA[0-9A-Z]{16})/g,
   /(:\/\/[^/\s:@]{1,80}:)[^/\s@]+(?=@)/g,
   // NAME=value and "name": "value", with the name bounded so a long line stays linear
-  /([A-Za-z0-9_.-]{0,40}(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|credential)[A-Za-z0-9_.-]{0,40}["']?\s{0,3}[:=]\s{0,3})(?:"[^"\n]*"|'[^'\n]*'|[^\s,;]+)/gi,
+  // Quotes may be escaped, once or more, when the text is JSON inside JSON: the value ends at a quote escaped as many times.
+  /([A-Za-z0-9_.-]{0,40}(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|credential)[A-Za-z0-9_.-]{0,40}\\{0,7}["']?\s{0,3}[:=]\s{0,3})(?:(\\{1,7})(["'])[^\n]*?(?:(?<!\\)\2\3|(?=\n|$))|"(?:\\.|[^"\\\n])*(?:"|(?=\n|$))|'(?:\\.|[^'\\\n])*(?:'|(?=\n|$))|[^\s,;]+)/gi,
   /\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g,
 ];
 
@@ -72,6 +82,43 @@ export function redactSecrets(input, extraSecrets = []) {
   }
 
   return out;
+}
+
+function redactJson(value, secret = false) {
+  if (typeof value === 'string') return secret && value ? '[REDACTED]' : redactSecrets(value);
+  if (Array.isArray(value)) return value.map((item) => redactJson(item, secret));
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => {
+    const named = SECRET_NAME_RE.test(key);
+    // "input_tokens": 123 is a count; any other number under such a name is taken as a secret
+    if (named && typeof item === 'number' && !/tokens$/i.test(key)) return [key, '[REDACTED]'];
+    return [redactSecrets(key), redactJson(item, secret || named)];
+  }));
+}
+
+/** One line of a JSON stream: each value is redacted by itself, where escaping cannot hide it. */
+function redactStreamLine(line) {
+  try {
+    const value = JSON.parse(line);
+    if (value && typeof value === 'object') return JSON.stringify(redactJson(value));
+  } catch {
+    // not JSON, or nested too deep: treated as text
+  }
+  return redactSecrets(line);
+}
+
+/** Text line by line, remembering a private key block that started in an earlier line of the same stream. */
+function redactTextLine(record, stream, line) {
+  let text = line;
+  if (record.keyLines[stream] > 0) {
+    const end = /-----END [A-Z ]*PRIVATE KEY-----/.exec(text);
+    record.keyLines[stream] -= 1;
+    if (!end) return '[REDACTED]';
+    record.keyLines[stream] = 0;
+    text = `[REDACTED]${text.slice(end.index + end[0].length)}`;
+  }
+  if (/-----BEGIN [A-Z ]*PRIVATE KEY-----(?![\s\S]*-----END )/.test(text)) record.keyLines[stream] = MAX_KEY_BLOCK_LINES;
+  return redactSecrets(text);
 }
 
 function assertSafeTaskId(taskId) {
@@ -250,15 +297,15 @@ export function buildExecutionPrompt(task, options = {}) {
 }
 
 /**
- * Resolves the CLI binary, explicit argument array (for `shell: false`),
- * and child environment adjustments for each supported AI engine.
+ * Resolves the CLI binary and explicit argument array (for `shell: false`) of each supported AI engine.
  *
  * @param {string} engine
  * @param {'impl'|'verify'} mode
  * @param {string} prompt
- * @returns {{ binary: string, args: string[], useStdin: boolean, stdinPayload: string|null, stripEnvKeys: string[] }}
+ * @param {{ model?: string|null }} [options]
+ * @returns {{ binary: string, args: string[], useStdin: boolean, stdinPayload: string|null, stream?: boolean }} `stream`: answers in JSON lines
  */
-export function buildEngineCommand(engine, mode, prompt) {
+export function buildEngineCommand(engine, mode, prompt, { model = null } = {}) {
   const isVerify = mode === 'verify';
   const useStdin =
     process.platform === 'win32' &&
@@ -267,17 +314,23 @@ export function buildEngineCommand(engine, mode, prompt) {
     ? 'Execute the full instructions provided via standard input (stdin).'
     : prompt;
   const stdinPayload = useStdin ? prompt : null;
+  if (model !== null && (!isValidModelId(model) || model.startsWith('-'))) {
+    throw Object.assign(new Error('Modelo inválido.'), { code: 'INVALID_MODEL', statusCode: 400 });
+  }
+  const modelArgs = model === null ? [] : ['--model', model];
+  if (model !== null && (engine === 'codex' || engine === 'cursor')) {
+    throw Object.assign(new Error(`A escolha de modelo ainda não foi verificada para a engine "${engine}".`), { code: 'MODEL_NOT_SUPPORTED', statusCode: 400 });
+  }
 
   switch (engine) {
     case 'claude':
       return {
         binary: 'claude',
         args: isVerify
-          ? ['-p', promptArg, '--allowedTools', 'Read,Glob,Grep', '--output-format', 'text']
-          : ['-p', promptArg, '--output-format', 'text'],
+          ? ['-p', promptArg, '--allowedTools', 'Read,Glob,Grep', '--output-format', 'text', ...modelArgs]
+          : ['-p', promptArg, '--output-format', 'text', ...modelArgs],
         useStdin,
         stdinPayload,
-        stripEnvKeys: ['CLAUDECODE'],
       };
     case 'codex':
       return {
@@ -287,7 +340,6 @@ export function buildEngineCommand(engine, mode, prompt) {
           : ['exec', '--sandbox', 'workspace-write', promptArg],
         useStdin,
         stdinPayload,
-        stripEnvKeys: [],
       };
     case 'cursor':
       return {
@@ -296,17 +348,15 @@ export function buildEngineCommand(engine, mode, prompt) {
         args: isVerify ? ['-p', '--mode', 'plan', promptArg] : ['-p', promptArg],
         useStdin,
         stdinPayload,
-        stripEnvKeys: [],
       };
     case 'antigravity':
       return {
         binary: 'agy',
-        args: isVerify
-          ? ['-p', promptArg, '--mode', 'plan', '--sandbox', '--output-format', 'text']
-          : ['-p', promptArg, '--mode', 'accept-edits', '--sandbox', '--output-format', 'text'],
+        // JSON lines: in plain text a run with every action refused looks like a finished one.
+        args: ['-p', promptArg, '--mode', isVerify ? 'plan' : 'accept-edits', '--sandbox', '--output-format', 'stream-json', ...modelArgs],
         useStdin,
         stdinPayload,
-        stripEnvKeys: [],
+        stream: true,
       };
     default: {
       const err = new Error(`Unsupported engine: "${String(engine)}"`);
@@ -392,13 +442,14 @@ function sleepAbortable(ms, signal) {
   });
 }
 
-function killProcessTree(pid, child) {
+function killProcessTree(pid, child, env) {
   if (!pid) return;
   if (process.platform === 'win32') {
     try {
       const killer = spawn('taskkill', ['/pid', String(pid), '/T', '/F'], {
         shell: false,
         stdio: 'ignore',
+        env,
       });
       killer.on('error', () => {
         try {
@@ -457,6 +508,10 @@ function killProcessTree(pid, child) {
  *   spawnImpl?: typeof spawn,
  *   buildEngineCommandImpl?: typeof buildEngineCommand,
  *   isEngineApproved?: (engine: string, ctx?: object) => boolean,
+ *   history?: { start: Function, update: Function, list: Function } | null,
+ *   env?: Record<string, string | undefined>,
+ *   runTimeoutMs?: number,
+ *   resolveBinaryImpl?: typeof resolveBinary,
  * }} options
  */
 export function createRunner(options) {
@@ -470,6 +525,10 @@ export function createRunner(options) {
     spawnImpl = spawn,
     buildEngineCommandImpl = buildEngineCommand,
     isEngineApproved = (engine) => engine === 'mock',
+    history = null,
+    env: baseEnv = process.env,
+    runTimeoutMs = DEFAULT_RUN_TIMEOUT_MS,
+    resolveBinaryImpl = resolveBinary,
   } = options || {};
 
   if (!rootDir) {
@@ -477,6 +536,8 @@ export function createRunner(options) {
   }
 
   const logsDir = resolve(rootDir, '.specs', 'logs');
+  // Every process of a run gets this, never the environment of the hub.
+  const childEnv = () => buildEngineEnv({ rootDir, baseEnv });
 
   /** @type {Map<string, any>} */
   const runs = new Map();
@@ -487,8 +548,10 @@ export function createRunner(options) {
       taskId: record.taskId,
       agent: record.agent,
       engine: record.engine,
+      model: record.model,
       mode: record.mode,
       status: record.status,
+      failure: record.failure,
       step: record.step,
       progress: record.progress,
       startedAt: record.startedAt,
@@ -517,8 +580,27 @@ export function createRunner(options) {
     }
   }
 
+  const toHistory = (record) => ({ ...toPublicRun(record), rootDir, denied: record.denied, simulated: record.engine === 'mock' });
+
+  function updateHistory(record) {
+    try {
+      history?.update(toHistory(record));
+    } catch {
+      appendLog(record, 'INFO', 'O registro desta execução não pôde ser atualizado em disco.');
+    }
+  }
+
   function appendLog(record, stream, rawLine) {
-    const cleanLine = redactSecrets(String(rawLine ?? '').replace(/\r?\n$/, ''));
+    const said = stream === 'STDOUT' || stream === 'STDERR';
+    if (said && record.logChars > MAX_LOG_CHARS) return;
+    const text = String(rawLine ?? '').replace(/\r?\n$/, '');
+    let cleanLine = said && record.jsonStream ? redactStreamLine(text) : redactTextLine(record, stream, text);
+    // Cut only after redacting: half a secret would no longer be recognised.
+    if (cleanLine.length > MAX_LOG_LINE) cleanLine = `${cleanLine.slice(0, MAX_LOG_LINE)} [linha cortada]`;
+    if (said) {
+      record.logChars += cleanLine.length;
+      if (record.logChars > MAX_LOG_CHARS) cleanLine = '[limite do log atingido: o restante da saída não foi gravado]';
+    }
     const ts = new Date().toISOString();
     const formatted = `[${ts}] [${stream}] ${cleanLine}`;
     record.lines.push(formatted);
@@ -561,15 +643,21 @@ export function createRunner(options) {
     }
   }
 
-  /** The message plus the last thing the process said, which is usually the reason. */
+  /** The message plus the last thing the validator said. Never for a real AI: `error` reaches board.json, which goes to Git. */
   const withReason = (record, message) => {
     const said = record.lastError || record.lastOutput;
     return said ? `${message}: ${said.slice(0, 300)}` : message;
   };
 
-  function finalizeRun(record, { status, exitCode, error = null, emitEvent = 'run:finished', reason = null }) {
+  function finalizeRun(record, { status, exitCode, error = null, failure = null, emitEvent = 'run:finished', reason = null }) {
     if (record.finalized) return;
     record.finalized = true;
+    clearTimeout(record.timeout);
+    record.failure = failure;
+    if (record.reader) {
+      record.model = record.reader.model ?? record.model;
+      record.denied = record.reader.denied;
+    }
     record.status = status;
     record.exitCode = exitCode;
     record.error = error ? redactSecrets(error) : null;
@@ -583,6 +671,7 @@ export function createRunner(options) {
       appendLog(record, 'EXIT', `code=${exitCode ?? 1} durationMs=${record.durationMs}`);
     }
 
+    updateHistory(record);
     releaseTaskLock(record);
 
     if (emitEvent === 'run:stopped') {
@@ -624,11 +713,12 @@ export function createRunner(options) {
       const child = spawnImpl(process.execPath, [validatorPath, taskFile], {
         cwd: rootDir,
         shell: false,
+        env: childEnv(),
         stdio: ['ignore', 'pipe', 'pipe'],
       });
 
       const onAbort = () => {
-        killProcessTree(child.pid, child);
+        killProcessTree(child.pid, child, childEnv());
         resolveCode(130);
       };
       signal.addEventListener('abort', onAbort, { once: true });
@@ -709,6 +799,7 @@ export function createRunner(options) {
         finalizeRun(record, {
           status: 'failed',
           exitCode: gateExit,
+          failure: 'crash',
           error: withReason(record, `Validação da tarefa retornou código ${gateExit}`),
         });
       }
@@ -719,12 +810,13 @@ export function createRunner(options) {
       finalizeRun(record, {
         status: 'failed',
         exitCode: 1,
+        failure: 'crash',
         error: err?.message || 'Erro inesperado no mock runner',
       });
     }
   }
 
-  function executeCliRun(record, prompt, preparedCmd = null) {
+  async function executeCliRun(record, prompt, cmd) {
     try {
       setStep(record, 'Amplificando Prompt', 15);
       appendLog(
@@ -733,22 +825,32 @@ export function createRunner(options) {
         `Amplified prompt montado (${Buffer.byteLength(prompt, 'utf8')} bytes, 4 partes de 80-prompt-amplifier.md)`
       );
 
-      const cmd = preparedCmd || buildEngineCommandImpl(record.engine, record.mode, prompt);
-      assertSafeArgs(cmd.args);
-      const childEnv = { ...process.env };
-      for (const key of cmd.stripEnvKeys) {
-        delete childEnv[key];
+      const args = [...assertSafeArgs(cmd.args)];
+      const env = childEnv();
+      // Full path, found outside the project: a cloned folder may bring its own `claude`.
+      const program = await resolveBinaryImpl(cmd.binary, { rootDir, baseEnv: env });
+      if (record.finalized) return; // stopped meanwhile
+      if (!program.binary) {
+        const msg = program.reason
+          || `CLI "${cmd.binary}" não encontrada no PATH para a engine "${record.engine}". Instale a ferramenta ou use engine="mock".`;
+        appendLog(record, 'STDERR', msg);
+        finalizeRun(record, { status: 'failed', exitCode: 127, failure: 'not_found', error: msg });
+        return;
       }
+      const reader = createOutcomeReader({ stream: cmd.stream });
+      record.reader = reader;
+      record.jsonStream = Boolean(cmd.stream);
 
       setStep(record, 'Executando Slice', 40);
       appendLog(record, 'INFO', `Iniciando CLI "${cmd.binary}" (shell: false, mode=${record.mode})`);
 
       let child;
       try {
-        child = spawnImpl(cmd.binary, cmd.args, {
+        child = spawnImpl(program.binary, [...program.prefixArgs, ...args], {
           cwd: rootDir,
           shell: false,
-          env: childEnv,
+          windowsHide: true,
+          env,
           detached: process.platform !== 'win32',
           stdio: ['pipe', 'pipe', 'pipe'],
         });
@@ -756,14 +858,24 @@ export function createRunner(options) {
         const msg =
           err?.code === 'ENOENT'
             ? `CLI "${cmd.binary}" não encontrada no PATH para a engine "${record.engine}". Instale a ferramenta ou use engine="mock".`
-            : `Falha ao iniciar CLI "${cmd.binary}": ${err.message}`;
-        appendLog(record, 'STDERR', msg);
-        finalizeRun(record, { status: 'failed', exitCode: 127, error: msg });
+            : `Falha ao iniciar CLI "${cmd.binary}"; o motivo está no log da execução`;
+        appendLog(record, 'STDERR', `${msg} (${err?.message})`);
+        finalizeRun(record, { status: 'failed', exitCode: 127, failure: err?.code === 'ENOENT' ? 'not_found' : 'crash', error: msg });
         return;
       }
 
       record.child = child;
       record.pid = child.pid ?? null;
+      record.timeout = setTimeout(() => {
+        killProcessTree(child.pid, child, env);
+        finalizeRun(record, {
+          status: 'failed',
+          exitCode: null,
+          failure: 'timeout',
+          error: `Tempo limite de ${Math.ceil(runTimeoutMs / 60_000)} min atingido; a execução foi encerrada`,
+        });
+      }, runTimeoutMs);
+      updateHistory(record);
       notifyUpdate(record);
 
       if (cmd.useStdin && cmd.stdinPayload) {
@@ -786,12 +898,14 @@ export function createRunner(options) {
         const text = chunk.toString('utf8');
         const combined = (isStdout ? stdoutBuffer : stderrBuffer) + text;
         const parts = combined.split(/\r?\n/);
-        const remainder = parts.pop() ?? '';
+        const remainder = (parts.pop() ?? '').slice(0, MAX_BUFFERED_LINE);
         if (isStdout) stdoutBuffer = remainder;
         else stderrBuffer = remainder;
 
         for (const line of parts) {
-          if (line.length > 0) appendLog(record, streamName, line);
+          if (line.length === 0) continue;
+          if (isStdout) reader.line(line);
+          appendLog(record, streamName, line);
         }
       };
 
@@ -802,30 +916,34 @@ export function createRunner(options) {
         const msg =
           err?.code === 'ENOENT'
             ? `CLI "${cmd.binary}" não encontrada no PATH para a engine "${record.engine}". Instale a ferramenta ou use engine="mock".`
-            : `Erro no processo "${cmd.binary}": ${err.message}`;
-        appendLog(record, 'STDERR', msg);
-        finalizeRun(record, { status: 'failed', exitCode: 127, error: msg });
+            : `Erro no processo "${cmd.binary}"; o motivo está no log da execução`;
+        appendLog(record, 'STDERR', `${msg} (${err?.message})`);
+        finalizeRun(record, { status: 'failed', exitCode: 127, failure: err?.code === 'ENOENT' ? 'not_found' : 'crash', error: msg });
       });
 
       child.on('close', (code, signal) => {
-        if (stdoutBuffer.trim()) appendLog(record, 'STDOUT', stdoutBuffer);
+        if (stdoutBuffer.trim()) {
+          reader.line(stdoutBuffer);
+          appendLog(record, 'STDOUT', stdoutBuffer);
+        }
         if (stderrBuffer.trim()) appendLog(record, 'STDERR', stderrBuffer);
         if (record.finalized) return;
 
-        if (code === 0) {
+        const { failure, message } = reader.outcome(code);
+        if (!failure) {
           setStep(record, 'Validando Gate', 95);
           finalizeRun(record, { status: 'completed', exitCode: 0 });
         } else {
           const msg = signal
             ? `Processo encerrado por sinal ${signal}`
-            : withReason(record, `Processo "${cmd.binary}" terminou com código ${code}`);
-          finalizeRun(record, { status: 'failed', exitCode: code ?? 1, error: msg });
+            : message || `Processo "${cmd.binary}" terminou com código ${code}; o motivo está no log da execução`;
+          finalizeRun(record, { status: 'failed', exitCode: code ?? 1, failure, error: msg });
         }
       });
     } catch (err) {
-      const msg = err?.message || 'Erro inesperado ao executar CLI';
-      appendLog(record, 'STDERR', msg);
-      finalizeRun(record, { status: 'failed', exitCode: 1, error: msg });
+      const msg = err?.code === 'FORBIDDEN_ENGINE_ARG' ? err.message : 'Erro inesperado ao executar CLI; o motivo está no log da execução';
+      appendLog(record, 'STDERR', err?.message || msg);
+      finalizeRun(record, { status: 'failed', exitCode: 1, failure: 'crash', error: msg });
     }
   }
 
@@ -846,6 +964,7 @@ export function createRunner(options) {
    *   mode?: 'impl'|'verify',
    *   agent?: string,
    *   maxConcurrentRuns?: number,
+   *   model?: string|null,
    * }} params
    */
   function startRun(params) {
@@ -854,6 +973,7 @@ export function createRunner(options) {
       mode = 'impl',
       agent = task?.meta?.assignee || '@developer',
       maxConcurrentRuns: overrideMax = maxConcurrentRuns,
+      model = null,
     } = params || {};
     const hasExplicitEngine = Boolean(
       params && Object.prototype.hasOwnProperty.call(params, 'engine') && params.engine !== undefined && params.engine !== null,
@@ -944,7 +1064,7 @@ export function createRunner(options) {
     // Validate CLI command and arguments synchronously BEFORE acquiring any task lock
     let preparedCmd = null;
     if (engine !== 'mock') {
-      preparedCmd = buildEngineCommandImpl(engine, mode, prompt);
+      preparedCmd = buildEngineCommandImpl(engine, mode, prompt, { model });
       assertSafeArgs(preparedCmd.args);
     }
 
@@ -974,6 +1094,13 @@ export function createRunner(options) {
       taskId: task.id,
       agent: normalizedAgent,
       engine,
+      model: engine === 'mock' ? null : model, // null: the engine's own default, not told
+      failure: null,
+      denied: null, // null: not told
+      reader: null,
+      jsonStream: false,
+      keyLines: {},
+      logChars: 0,
       mode,
       status: 'running',
       step: 'Amplificando Prompt',
@@ -996,6 +1123,18 @@ export function createRunner(options) {
       lockReleased: false,
       prompt,
     };
+
+    try {
+      history?.start(toHistory(record));
+    } catch {
+      if (engine !== 'mock') {
+        releaseTaskLock(record);
+        throw Object.assign(new Error('A execução não começou: não foi possível gravar o registro dela em disco.'), {
+          code: 'RUN_HISTORY_UNAVAILABLE',
+          statusCode: 500,
+        });
+      }
+    }
 
     runs.set(runId, record);
 
@@ -1042,7 +1181,7 @@ export function createRunner(options) {
     if (record.engine === 'mock') {
       record.abortController.abort();
     } else if (record.child) {
-      killProcessTree(record.child.pid, record.child);
+      killProcessTree(record.child.pid, record.child, childEnv());
     }
 
     finalizeRun(record, {
@@ -1060,6 +1199,9 @@ export function createRunner(options) {
       .sort((a, b) => b.startedAtMs - a.startedAtMs)
       .map(toPublicRun);
   }
+
+  /** Runs of this project kept on disk, also from before the hub restarted. */
+  const listHistory = ({ taskId, limit } = {}) => history?.list({ rootDir, taskId, limit }) ?? [];
 
   function getRun(runId) {
     const record = runs.get(runId);
@@ -1102,6 +1244,7 @@ export function createRunner(options) {
     startRun,
     stopRun,
     listRuns,
+    listHistory,
     getRun,
     getRunLogs,
     stopAll,

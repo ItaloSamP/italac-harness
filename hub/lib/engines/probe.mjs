@@ -8,8 +8,8 @@
 
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { posix, win32 } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { delimiter, posix, win32 } from 'node:path';
 import { locatorArgs } from '../no-cwd-exec.mjs';
 import { redactSecrets } from '../runner.mjs';
 
@@ -129,6 +129,24 @@ export function buildCleanEnv(extraEnv = {}, baseEnv = process.env) {
   return out;
 }
 
+/**
+ * Environment of an engine run: the clean one, and a PATH without relative folders or folders of the project.
+ * `npm run` puts node_modules/.bin first on PATH, so a cloned project could bring its own `claude`, `git` or `where`.
+ *
+ * @param {{ rootDir?: string | null, baseEnv?: Record<string, string | undefined> }} [options]
+ * @returns {Record<string, string>}
+ */
+export function buildEngineEnv({ rootDir = null, baseEnv = process.env } = {}) {
+  const env = buildCleanEnv({}, baseEnv);
+  if (env.PATH !== undefined) {
+    env.PATH = env.PATH.split(delimiter)
+      .map((entry) => entry.trim().replace(/^"(.*)"$/, '$1'))
+      .filter((entry) => !isUnsafeBinaryPath(entry, { rootDir }))
+      .join(delimiter);
+  }
+  return env;
+}
+
 function isUncPath(candidate) {
   return /^(?:\\\\|\/\/)/.test(candidate) || /^\\\\\?\\UNC\\/i.test(candidate);
 }
@@ -168,12 +186,14 @@ function tryRealpath(targetPath, realpathSyncImpl) {
  * - empty or contains NUL bytes
  * - UNC network path (\\server\share, //server/share, \\?\UNC\...)
  * - non-absolute path
- * - inside rootDir or process.cwd() (checked both lexically and via realpath when on disk)
+ * - inside rootDir or process.cwd() (checked both lexically and via realpath when on disk); a cwd that is
+ *   the home folder or a drive root does not count, or every CLI installed there would be refused
  *
  * @param {string} candidate
  * @param {{
  *   rootDir?: string | null,
  *   cwd?: string,
+ *   homeDir?: string,
  *   platform?: string,
  *   realpathSyncImpl?: typeof realpathSync,
  * }} [options]
@@ -188,7 +208,8 @@ export function isUnsafeBinaryPath(candidate, options = {}) {
   const platform = options.platform || process.platform;
   if (!isAbsoluteForPlatform(trimmed, platform)) return true;
 
-  const realpathSyncImpl = options.realpathSyncImpl || realpathSync;
+  // native: also resolves Windows short names and substituted drives
+  const realpathSyncImpl = options.realpathSyncImpl || realpathSync.native;
   const realCandidate = tryRealpath(trimmed, realpathSyncImpl);
   if (realCandidate && isUncPath(realCandidate)) return true;
 
@@ -197,7 +218,9 @@ export function isUnsafeBinaryPath(candidate, options = {}) {
     forbiddenBases.push(options.rootDir);
   }
   const cwd = typeof options.cwd === 'string' && options.cwd.trim() ? options.cwd : process.cwd();
-  if (cwd) forbiddenBases.push(cwd);
+  const same = (a, b) => normalizeForPlatform(a, platform) === normalizeForPlatform(b, platform);
+  const driveRoot = (platform === 'win32' ? win32 : posix).parse(cwd).root;
+  if (!same(cwd, options.homeDir || homedir()) && !same(cwd, driveRoot || cwd + '/..')) forbiddenBases.push(cwd);
 
   for (const base of forbiddenBases) {
     if (isPathInsideBase(base, trimmed, platform)) return true;
@@ -231,7 +254,7 @@ export function resolveWindowsNpmShim(shimPath, options = {}) {
   const pathMod = platform === 'win32' ? win32 : posix;
   const readFileSyncImpl = options.readFileSyncImpl || readFileSync;
   const existsSyncImpl = options.existsSyncImpl || existsSync;
-  const realpathSyncImpl = options.realpathSyncImpl || realpathSync;
+  const realpathSyncImpl = options.realpathSyncImpl || realpathSync.native;
   const statSyncImpl = options.statSyncImpl || statSync;
 
   if (isUnsafeBinaryPath(shimPath, { ...options, platform })) {
@@ -369,6 +392,7 @@ function normalizeExecResult(error, stdout, stderr) {
  *   extraEnv?: Record<string, string>,
  *   baseEnv?: Record<string, string | undefined>,
  *   cwd?: string,
+ *   rootDir?: string | null,
  *   execFileImpl?: typeof execFile,
  * }} [options]
  */
@@ -390,7 +414,7 @@ export function runExecFile(file, args, options = {}) {
     maxBuffer,
     encoding: 'utf8',
     cwd: options.cwd || tmpdir(),
-    env: buildCleanEnv(options.extraEnv, options.baseEnv),
+    env: { ...buildEngineEnv({ rootDir: options.rootDir, baseEnv: options.baseEnv }), ...options.extraEnv },
   };
 
   return new Promise((resolvePromise) => {
@@ -473,6 +497,7 @@ export async function resolveBinary(binary, options = {}) {
   const located = await runExecFile(locator, effectiveArgs, {
     execFileImpl: options.execFileImpl,
     baseEnv: options.baseEnv,
+    rootDir: options.rootDir,
     timeoutMs: Math.min(options.timeoutMs ?? 3_000, 5_000),
   });
 

@@ -6,9 +6,10 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { ENVIRONMENTS } from './state-machine.mjs';
 import { atomicWriteFile, StoreError, validateTaskId } from './store.mjs';
 
-export const WORKSPACES = Object.freeze(['work', 'study', 'personal']);
+export const WORKSPACES = ENVIRONMENTS;
 export const EVENT_KINDS = Object.freeze(['deadline', 'study', 'delivery', 'plan', 'reminder']);
 export const EVENT_STATUSES = Object.freeze(['planned', 'done']);
 export const CALENDAR_REL_PATH = '.specs/hub/private-calendar.json';

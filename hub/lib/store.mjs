@@ -182,33 +182,44 @@ function safeJoin(baseDir, fileName) {
   return absTarget;
 }
 
+const RENAME_LOCK_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
+const RENAME_WAITS_MS = [10, 20, 40, 80, 160];
+
+/**
+ * Rename that waits out a transient lock: on Windows, replacing a file that another
+ * reader still has open fails with EPERM until the reader closes it.
+ */
+export function renameWithRetry(from, to, rename = renameSync) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      rename(from, to);
+      return;
+    } catch (err) {
+      if (!RENAME_LOCK_CODES.has(err.code) || attempt === RENAME_WAITS_MS.length) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RENAME_WAITS_MS[attempt]);
+    }
+  }
+}
+
 /**
  * Atomic file write (write temp file in same directory + rename).
- * Includes a bounded retry for transient Windows NTFS rename locks.
  */
 export function atomicWriteFile(targetPath, content) {
   const dir = dirname(targetPath);
   mkdirSync(dir, { recursive: true });
   const suffix = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const tmpPath = `${targetPath}.tmp-${suffix}`;
-  writeFileSync(tmpPath, content, 'utf8');
-
-  let lastErr = null;
-  for (let attempt = 0; attempt < 4; attempt++) {
-    try {
-      renameSync(tmpPath, targetPath);
-      return;
-    } catch (err) {
-      lastErr = err;
-      if (err.code !== 'EPERM' && err.code !== 'EBUSY') break;
-    }
-  }
   try {
-    unlinkSync(tmpPath);
-  } catch {
-    // ignore cleanup error
+    writeFileSync(tmpPath, content, 'utf8');
+    renameWithRetry(tmpPath, targetPath);
+  } catch (err) {
+    try {
+      unlinkSync(tmpPath);
+    } catch {
+      // ignore cleanup error
+    }
+    throw err;
   }
-  throw lastErr;
 }
 
 /**

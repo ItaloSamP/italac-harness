@@ -1,0 +1,211 @@
+// What is running now, across every project the hub lists.
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { loadAgentToken } from '../lib/agent-token.mjs';
+import { listLive } from '../lib/live.mjs';
+import { createStore } from '../lib/store.mjs';
+import { createServer } from '../server.mjs';
+import { cleanups, project, tempDir, write } from './tracker-helpers.mjs';
+
+const NOW = Date.parse('2026-12-26T12:00:00.000Z');
+const ago = (minutes) => new Date(NOW - minutes * 60_000).toISOString();
+const STATE = '.specs/logs/hub/tracker-state.json';
+const EVENTS = '.specs/logs/hub/events.jsonl';
+
+/** A project folder with a store, and a way to say which agents its tracker saw start. */
+function folder(name) {
+  const dir = join(tempDir(), name);
+  write(dir, '.specs/tasks/.gitkeep', '');
+  const store = createStore(dir);
+  return {
+    dir,
+    store,
+    entry: { id: name, name, path: dir },
+    card: (title, extra = {}) => store.createTask({ title, files: [`src/${title}.js`], acceptanceCriteria: ['imprime 1', 'imprime 2'], assignee: '@developer', ...extra }),
+    agents: (agents) => write(dir, STATE, JSON.stringify({ agents })),
+  };
+}
+const live = (...projects) => listLive({ projects, now: NOW });
+
+describe('listLive', () => {
+  it('says project, agent, card, start and what is missing, newest first', () => {
+    const a = folder('alfa');
+    const b = folder('beta');
+    const card = a.card('Um');
+    a.store.toggleAc(card.id, 0, { done: true, evidence: 'ok' });
+    a.agents({ a1: { agent: '@developer', session: 'secret-session', taskIds: [card.id], startedAt: ago(10) } });
+    b.agents({ b1: { agent: '@explorer', session: 's', taskIds: [], startedAt: ago(5) } });
+    const { running, unreadable } = live(a.entry, b.entry);
+    assert.deepEqual(unreadable, []);
+    assert.deepEqual(running.map((r) => [r.project.id, r.agent, r.startedAt]), [['beta', '@explorer', ago(5)], ['alfa', '@developer', ago(10)]]);
+    assert.deepEqual(running[0].cards, []);
+    assert.deepEqual(running[1], {
+      id: 'agent:a1', project: { id: 'alfa', name: 'alfa' }, agent: '@developer', origin: 'terminal', runId: null,
+      startedAt: ago(10), lastSignalAt: ago(10), state: 'working', activity: null,
+      cards: [{ id: card.id, title: 'Um', status: 'PLANNING', acDone: 1, acTotal: 2, missing: ['imprime 2'], waitingFor: null }],
+    });
+  });
+
+  it('an agent that went quiet is never shown as working, and one that never finished leaves the list', () => {
+    const p = folder('alfa');
+    const card = p.card('Um');
+    const other = p.card('Dois');
+    p.agents({
+      active: { agent: '@developer', session: 's', taskIds: [card.id], startedAt: ago(120) },
+      quiet: { agent: '@designer', session: 's', taskIds: [other.id], startedAt: ago(90) },
+      lost: { agent: '@developer', session: 's', taskIds: [], startedAt: ago(361) },
+    });
+    const event = (extra) => JSON.stringify({ id: extra.ts, source: 'files', undoneAt: null, ...extra });
+    write(p.dir, EVENTS, [
+      event({ taskId: card.id, ts: ago(3) }),
+      event({ taskId: other.id, ts: ago(40) }),
+      event({ taskId: other.id, ts: ago(2), source: 'agent' }), // another agent starting is not a sign of this one
+      event({ taskId: other.id, ts: ago(1), undoneAt: ago(1) }),
+      '{torn',
+    ].join('\n'));
+    assert.deepEqual(live(p.entry).running.map((r) => [r.agent, r.state, r.lastSignalAt]), [
+      ['@designer', 'no_signal', ago(40)],
+      ['@developer', 'working', ago(3)],
+    ]);
+  });
+
+  it('tells waiting for the user from waiting for another card', () => {
+    const p = folder('alfa');
+    const first = p.card('Base');
+    const next = p.card('Depois', { dependsOn: [first.id] });
+    const asks = p.card('Pergunta');
+    const stuck = p.card('Parado');
+    p.store.blockTask(asks.id, { reason: 'Qual plano pagar?', blockedNeedsUser: true });
+    p.store.blockTask(stuck.id, { reason: 'Serviço fora do ar' });
+    p.agents({ a: { agent: '@developer', session: 's', taskIds: [next.id, asks.id, stuck.id], startedAt: ago(1) } });
+    assert.deepEqual(live(p.entry).running[0].cards.map((c) => c.waitingFor), [
+      { who: 'card', reason: null, cards: [{ id: first.id, title: 'Base', status: 'PLANNING' }] },
+      { who: 'user', reason: 'Qual plano pagar?', cards: [] },
+      { who: 'other', reason: 'Serviço fora do ar', cards: [] },
+    ]);
+  });
+
+  it('shows runs of the hub and claims made in a terminal, each once', () => {
+    const p = folder('alfa');
+    const ran = p.card('Um');
+    const claimed = p.card('Dois');
+    const both = p.card('Tres');
+    const expired = p.card('Quatro');
+    const at = Date.now();
+    p.store.acquireLock(ran.id, { agent: '@developer', runId: 'run-1' });
+    p.store.acquireLock(claimed.id, { agent: '@qa-engineer' });
+    p.store.acquireLock(both.id, { agent: '@designer' });
+    write(p.dir, `.specs/hub/locks/${expired.id}.lock`, JSON.stringify({ agent: '@developer', ttlMs: 1000, acquiredAt: new Date(at - 5000).toISOString() }));
+    p.agents({ a: { agent: '@designer', session: 's', taskIds: [both.id], startedAt: new Date(at).toISOString() } });
+    const runs = [
+      { runId: 'run-1', taskId: ran.id, agent: '@developer', status: 'running', startedAt: new Date(at - 7200_000).toISOString(), logFile: 'C:/x.log', error: 'free text' },
+      { runId: 'run-0', taskId: ran.id, agent: '@developer', status: 'completed', startedAt: new Date(at).toISOString() },
+    ];
+    const { running } = listLive({ projects: [{ ...p.entry, runs }], now: at + 100 });
+    assert.deepEqual(running.map((r) => [r.origin, r.runId, r.agent, r.state, r.cards[0].id]).sort(), [
+      ['hub', 'run-1', '@developer', 'working', ran.id],
+      ['terminal', null, '@designer', 'working', both.id],
+      ['terminal', null, '@qa-engineer', 'working', claimed.id],
+    ]);
+    assert.doesNotMatch(JSON.stringify(running), /x\.log|free text/);
+  });
+
+  it('a damaged tracker state cannot freeze the hub: repeated ids once, 5 cards an agent, 200 agents', () => {
+    const p = folder('alfa');
+    const ids = Array.from({ length: 7 }, (_, i) => p.card(`C${i}`).id);
+    p.agents({
+      ...Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`x${i}`, { agent: '@developer', session: 's', taskIds: [], startedAt: ago(3) }])),
+      many: { agent: '@designer', session: 's', taskIds: ids, startedAt: ago(1) },
+      repeated: { agent: '@explorer', session: 's', taskIds: Array(500).fill(ids[0]), startedAt: ago(2) },
+    });
+    const { running } = live(p.entry);
+    assert.equal(running.length, 200);
+    assert.deepEqual(running.slice(0, 2).map((r) => r.cards.map((c) => c.id)), [ids.slice(0, 5), [ids[0]]]);
+  });
+
+  it('believes no date from the future', () => {
+    const p = folder('alfa');
+    const card = p.card('Um');
+    p.agents({
+      real: { agent: '@developer', session: 's', taskIds: [card.id], startedAt: ago(60) },
+      future: { agent: '@designer', session: 's', taskIds: [], startedAt: ago(-60) },
+    });
+    write(p.dir, EVENTS, JSON.stringify({ id: 'e', source: 'files', undoneAt: null, taskId: card.id, ts: ago(-60) }));
+    assert.deepEqual(live(p.entry).running.map((r) => [r.agent, r.state, r.lastSignalAt]), [['@developer', 'no_signal', ago(60)]]);
+  });
+
+  it('shows a run of another hub while its process lives', () => {
+    const p = folder('alfa');
+    const lock = (title, extra) => p.store.acquireLock(p.card(title).id, { agent: '@developer', ...extra });
+    lock('Vivo', { runId: 'run-8', pid: process.ppid });
+    lock('Morto', { runId: 'run-9', pid: 2 ** 30 });
+    lock('Acabou aqui', { runId: 'run-7' });
+    const runs = [{ runId: 'run-7', taskId: 'task-x', agent: '@developer', status: 'completed', startedAt: ago(1) }];
+    const { running } = listLive({ projects: [{ ...p.entry, runs }], now: Date.now() + 60 * 60_000 });
+    assert.deepEqual(running.map((r) => [r.cards[0].title, r.origin, r.runId, r.state]), [['Vivo', 'terminal', null, 'working']]);
+  });
+
+  it('events that cannot be read make the project unreadable, never quiet', () => {
+    const p = folder('alfa');
+    p.agents({ a: { agent: '@developer', session: 's', taskIds: [], startedAt: ago(1) } });
+    write(p.dir, `${EVENTS}/x`, ''); // a folder in its place
+    assert.deepEqual(live(p.entry), { running: [], unreadable: [{ id: 'alfa', name: 'alfa' }], sessions: [], recent: [] });
+  });
+
+  it('drops what is not a checked field, and names a project it cannot read', () => {
+    const p = folder('alfa');
+    const broken = folder('beta');
+    write(broken.dir, STATE, '{"agents":');
+    p.agents({
+      ok: { agent: '@developer', session: 's', taskIds: ['../../../etc/passwd', 'task-gone', 7], startedAt: ago(1), note: 'C:/Users/x' },
+      'C:/Users/x': { agent: '@explorer', session: 's', taskIds: 'x', startedAt: ago(2) },
+      badName: { agent: 'rm -rf C:/Users/x', session: 's', taskIds: [], startedAt: ago(1) },
+      badDate: { agent: '@developer', session: 's', taskIds: [], startedAt: 'C:/Users/x' },
+      nothing: null,
+    });
+    const out = live(p.entry, broken.entry);
+    assert.deepEqual(out.running.map((r) => [r.agent, r.cards]), [['@developer', []], ['@explorer', []]]);
+    assert.deepEqual(out.unreadable, [{ id: 'beta', name: 'beta' }]);
+    assert.doesNotMatch(JSON.stringify(out), /Users|passwd/);
+  });
+});
+
+describe('GET /api/live', () => {
+  it('covers the open project and one nobody opened, without paths or folders outside the list', async () => {
+    const p = project();
+    const mine = p.card('Alfa', ['src/a.js']);
+    const agent = (id) => JSON.stringify({ agents: { [id]: { agent: '@developer', session: 's', taskIds: [], startedAt: new Date().toISOString() } } });
+    write(join(p.base, 'other'), STATE, agent('listed'));
+    write(join(p.base, 'deep', 'er'), STATE, agent('hidden'));
+    const agentToken = loadAgentToken(join(tempDir(), 'agent-token'));
+    const hub = createServer({ rootDir: p.dir, workspacesDir: p.base, homeRootDir: p.base, pinnedRoots: [], port: 0, skipCliCheck: true, trackIntervalMs: 3600_000, agentToken });
+    const { port } = await hub.start();
+    cleanups.push(() => hub.stop());
+    const call = (method, path, body) => new Promise((ok, no) => {
+      const req = http.request({ host: '127.0.0.1', port, path, method, headers: { 'Content-Type': 'application/json', 'X-Hub-Token': agentToken } }, (res) => {
+        let text = '';
+        res.setEncoding('utf8').on('data', (c) => (text += c));
+        res.on('end', () => ok({ status: res.statusCode, text }));
+      });
+      req.on('error', no);
+      req.end(body && JSON.stringify(body));
+    });
+    const event = (extra) => call('POST', '/api/agent-events', { root: p.dir, session: 's', agent: 'developer', agentId: 'mine', ...extra });
+    await event({ event: 'start', taskIds: [mine.id] });
+
+    const first = await call('GET', '/api/live');
+    assert.equal(first.status, 200);
+    const body = JSON.parse(first.text);
+    assert.equal(body.ok, true);
+    assert.deepEqual(body.running.map((r) => [r.project.id, r.id, r.cards.map((c) => c.id)]).sort(), [
+      ['app', 'agent:mine', [mine.id]],
+      ['other', 'agent:listed', []],
+    ]);
+    assert.ok(!first.text.includes(JSON.stringify(p.base).slice(1, -1)));
+
+    await event({ event: 'finish', status: 'DONE' });
+    assert.deepEqual(JSON.parse((await call('GET', '/api/live')).text).running.map((r) => r.id), ['agent:listed']);
+  });
+});

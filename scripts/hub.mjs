@@ -2,7 +2,7 @@
 // Unified Agent & Operator CLI for Harness Hub.
 // Usage:
 //   node scripts/hub.mjs serve   [--port 7331] [--open] [--watch] [--root <path>]
-//   node scripts/hub.mjs create  --title <text> [--agent <@agent>] [--priority P0..P3] [--env work|company|personal] [--labels a,b] [--depends-on id1,id2] [--json] [--root <path>]
+//   node scripts/hub.mjs create  --title <text> [--agent <@agent>] [--priority P0..P3] [--env work|company|study|personal] [--labels a,b] [--depends-on id1,id2] [--json] [--root <path>]
 //   node scripts/hub.mjs plan    [--stdin | --file <path>] [--json] [--root <path>]
 //   node scripts/hub.mjs queue     [--agent <@agent>] [--bucket build|review|commit] [--json] [--root <path>]
 //   node scripts/hub.mjs claim     <taskId> --agent <agent> [--ai <engine> | --engine <engine>] [--json] [--root <path>]
@@ -41,7 +41,7 @@ function printHelp() {
       '',
       'Usage:',
       '  node scripts/hub.mjs serve   [--port 7331] [--open] [--watch] [--root <path>]   (--watch: restarts when the hub code changes)',
-      '  node scripts/hub.mjs create  --title <text> [--agent <@agent>] [--reviewer <@agent>] [--priority P0..P3] [--tier T2|T3|Hotfix|Prototype] [--type Feature|Bug|...] [--lane planned|scheduled|to_fix|queued] [--env work|company|personal] [--labels a,b] [--parent <taskId>] [--depends-on id1,id2] [--problem <text>] [--approach <text>] [--proof <oracle>] [--ac <text>] [--file <path>] [--quick] [--ai <engine>] [--json] [--root <path>]',
+      '  node scripts/hub.mjs create  --title <text> [--agent <@agent>] [--reviewer <@agent>] [--priority P0..P3] [--tier T2|T3|Hotfix|Prototype] [--type Feature|Bug|...] [--lane planned|scheduled|to_fix|queued] [--env work|company|study|personal] [--labels a,b] [--parent <taskId>] [--depends-on id1,id2] [--problem <text>] [--approach <text>] [--proof <oracle>] [--ac <text>] [--file <path>] [--quick] [--ai <engine>] [--json] [--root <path>]',
       '  node scripts/hub.mjs plan    [--stdin | --file <jsonPath>] [--json] [--root <path>]',
       '  node scripts/hub.mjs queue   [--agent <@agent>] [--bucket build|review|commit] [--json] [--root <path>]',
       '  node scripts/hub.mjs claim   <taskId> --agent <agent> [--ai <engine>] [--json] [--root <path>]',
@@ -200,7 +200,7 @@ function parseFlags(argv) {
       flags.lane = val.trim();
     } else if (arg === '--env' || arg === '--environment') {
       const val = argv[++i];
-      if (!val) throw new Error(`${arg} requires work|company|personal`);
+      if (!val) throw new Error(`${arg} requires work|company|study|personal`);
       flags.environment = val.trim().toLowerCase();
     } else if (arg === '--labels') {
       const val = argv[++i];
@@ -300,7 +300,7 @@ async function cmdServe(flags) {
   const port = flags.port !== undefined ? flags.port : Number(process.env.PORT || DEFAULT_PORT);
   if (flags.watch) return cmdServeWatch(flags, port);
   const workspaceStateFile = join(homedir(), '.harness-hub', 'workspaces.json');
-  const hub = createServer({ rootDir: flags.root, port, agentToken: loadAgentToken(), workspaceStateFile });
+  const hub = createServer({ rootDir: flags.root, port, agentToken: loadAgentToken(), workspaceStateFile, runsDir: join(homedir(), '.harness-hub', 'runs') });
   const info = await hub.start();
 
   console.log('Harness Hub Server');
