@@ -6,3 +6,4 @@ node_modules/
 .claude/settings.local.json
 .taste-skill/
 .specs/hub/private-calendar.json
+.gstack/
