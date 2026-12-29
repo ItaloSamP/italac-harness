@@ -1,8 +1,61 @@
 # Trama: marca e protótipo do Hub
 
-Dezoito arquivos: Hoje, Sessões, Quadro com backlog, Dividir entre IAs, Execuções, Experimentos, Agenda, Estudo, GitHub, Equipe, Projetos, Ajustes, Cartão e cinco peças. Os dados são de exemplo.
+Dezenove arquivos: Hoje, Sua vez (`Conferir`), Sessões, Quadro com backlog, Dividir entre IAs, Execuções, Experimentos, Agenda, Estudo, GitHub, Equipe, Projetos, Ajustes, Cartão e cinco peças. Os dados são de exemplo.
 
 **Regra desta rodada:** identidade nova, ferramentas preservadas. O Hub é backlog, quadro e monitor. A matriz abaixo diz onde ficou cada coisa.
+
+## Rodada quatro: fluxos de ponta a ponta
+
+As telas já existiam; faltava uma levar à outra. **Passo** é um clique, um atalho ou um campo preenchido. "Antes" é a rodada três, percorrida no navegador com a mesma régua. Avançar a demonstração não conta.
+
+| Jornada | Antes | Agora | O que mudou |
+|---|---|---|---|
+| 1. Delegar em uma frase e abrir o trabalho | 5 | 4 | O aviso traz "Acompanhar". Hoje tem um campo só; "Só perguntar" abre conversa |
+| 1. Aprovar critérios propostos | não fechava | 2 | O agente propõe, você aprova ou muda |
+| 1. Ver 3 provas, aceitar e gravar | 11 | 6 | A prova abre ao lado do critério; setas passam. Depois de gravar, a tela diz o que destravou |
+| 1. Devolver | 1, sem motivo | 3, com motivo | Mais passos de propósito: sem motivo o agente repete o erro |
+| 2. Resolver duas decisões, a partir de Hoje | 2 | 2 no bloco, 3 na fila | A fila traz recomendação e o que acontece sem resposta. Dá para adiar |
+| 3. Pedir algo grande, ver o plano, autorizar e começar | 6 | 6 | Pedido grande sugere a divisão sozinho |
+| 3. Juntar as partes e abrir a prova | sem saída | 3 | Terminava sem botão, e pedido sem critério nunca podia ser aceito |
+| 3. Começar três frentes sem conflito | não existia | 4 | "O que pode ir junto", no Quadro |
+| 4. Guardar uma ideia, de qualquer tela | 4, no projeto errado | 3 | N, frase, Ctrl Enter. Sem projeto reconhecido, fica "Sem projeto" |
+| 4. Transformar a ideia em trabalho | 9 | 7 | Só aparece o que falta; a próxima vem sozinha |
+| 4. Guardar um tema de estudo | não existia | 3 | Vira pedido de material ou horário na Agenda |
+| 5. Trocar de projeto e voltar ao cartão que lia | 3 | 2 | O aviso oferece "Continuar em…" |
+| 5. Trocar de ambiente com projeto filtrado | tela vazia | 1 | Cada ambiente lembra o próprio projeto |
+
+### Regras que valem nas telas
+
+- Toda espera diz o que falta, de quem é a vez e o que fazer. Sem prova, "Aceitar" fica desligado com o motivo.
+- "Não pôde rodar" tem contorno aberto e diz o que faltou. "Falhou" segue em laranja.
+- Nenhuma tecla solta grava, publica, envia ou apaga. Gravar confirma com o foco em "Ainda não".
+- "O que pode ir junto" trata pasta dentro de pasta e `{a,b}/**` como conflito. Cartão em revisão ou pronto segura os arquivos até ser gravado. Cartão sem arquivos não entra.
+- Atalhos: os da especificação, listados em Ajuda. `Espaço`, `1` e `2` só agem dentro da revisão de estudo.
+
+### Dois ajustes pedidos pelo dono
+
+- **Execuções:** agente aberto num terminal não tem mais "Parar". Tem "Onde está", que diz a pasta e permite tirar da lista.
+- **Quadro:** os quatro avisos viraram uma faixa, com "Mais 3" e "Uma por uma". A legenda foi para o pé da tela. As colunas sobem cerca de 115 px em 1440.
+
+### Identidade: o tear como língua do produto
+
+| Onde | O que mostra | Por quê |
+|---|---|---|
+| Sua vez, à esquerda | A fila é o tear. Decisão tomada vira fio liso; só o gravado com prova vira tecido | O desenho não premia clique, só fato provado |
+| Etiqueta da peça | Ao aceitar: uma faixa por critério, no ponto de quem fez, com ponto cruz onde a prova é sua | Cada trabalho ganha uma marca feita dos próprios dados |
+| Tecido do mês | Uma peça por cartão, clicável, no lugar de quadrados iguais | Mostra quem fez o quê e abre a prova |
+| O que pode ir junto | Fios cheios lado a lado; pontilhado com nó para quem está preso | Conflito se vê antes de ler |
+| O dia em ordem | Quatro passadas: decidir, conferir, estudar, começar | A próxima ação fica à vista |
+
+Movimento novo: um só, de meio segundo, quando a peça fecha. "Parar o movimento" o desliga.
+
+### Diferenças para a especificação das jornadas
+
+Feito: os sete itens pedidos para esta rodada. Ainda não:
+
+- Setas para mudar o dia de um compromisso na Agenda.
+- "Desde a última visita" usa hora fixa de exemplo.
+- Os tempos em segundos não foram medidos: o runtime do protótipo não representa o produto.
 
 ## Rodada três: andamento
 
@@ -152,7 +205,7 @@ Tirada do código e do Hub aberto, e conferida contra as 158 linhas da comparaç
 |---|---|---|
 | Cartões de número | fica | Resumo em números; cada um abre a lista |
 | Pipeline por etapa, comitadas e publicadas | fica | Linha de contagens abaixo do resumo |
-| Em execução, Ver log, Parar | fica | Bloco Rodando agora; gaveta Rodando; Execuções |
+| Em execução, Ver log, Parar | fica | Bloco Rodando agora; gaveta Rodando; Execuções. Parar só no que o Hub abriu |
 | Aguardando você | fica | O que espera você |
 | Gates: rodar um, todos, saída do erro | fica | Gaveta Checagens e Ajustes |
 | Incidentes | muda | Contador em Hoje; lista em Equipe |
@@ -301,6 +354,10 @@ Diário por dia, primeira visita e ajuda, que faltavam naquela etapa, estão em 
 | Enviar commits (push) pelo Hub | Não existe rota. A confirmação tem de valer no servidor, com os commits exatos |
 | Pull request | Aparece como "em breve" no Hub. Falta tudo |
 | Resposta livre entregue ao agente | Falta rota |
+| Devolver com motivo | O motivo precisa ser gravado no cartão e entrar no pedido seguinte |
+| O que pode ir junto | A comparação atual usa o texto exato do caminho; precisa entender pasta, curinga e chaves, e contar cartão ainda não gravado |
+| "Não pôde rodar" | A checagem precisa separar falta de programa ou serviço de falha do código |
+| Adiar decisão, temas de estudo | Falta guardar a data e a lista |
 | "Confirmado por você" | Falta guardar quem deu a prova |
 | Compromisso que se repete, prazo sem hora | Falta no calendário |
 | Ambientes iguais | Cartão usa `work/company/personal`; calendário usa `work/study/personal`. Falta ambiente no projeto |
@@ -317,8 +374,9 @@ Em `provas/`, no runtime real do formato (`support-real.js`).
 |---|---|
 | `node telas.cjs 1440` e `node telas.cjs 390` | Telas abrem, sem erro de console, sem rolagem lateral, texto de 13 px ou mais, alvo de 44 px no celular, controles com nome |
 | `node fluxos.cjs` | Fluxos das telas, confirmações, arrastar, teclado, os itens da rodada três, estados vazio e claro, 1024/768/320, movimento reduzido, contraste |
+| `node jornadas.cjs 1440` e `node jornadas.cjs 390` | As cinco jornadas do gatilho ao fim, com a contagem de passos |
 | `node canvas.cjs` | Toda tela está no `canvas.json` |
 
 Se o Playwright estiver em outro lugar, aponte com a variável `PLAYWRIGHT`.
 
-Endereços úteis: `Estudo.dc.html`, `Quadro.dc.html?volume=1`, `Quadro.dc.html?modo=etapas`, `Agenda.dc.html?vista=mes`, `Ajustes.dc.html?s=ias`, `?estado=quebrado`, `?limpo` (recomeça), `?estado=vazio|carregando|caiu`, `?tema=claro`, `?amb=estudo`, `?abre=cartao:telas-entrada`, `Quadro.dc.html?modo=backlog`, `Execucoes.dc.html?agentes=12`, `?passos=1`, `GitHub.dc.html?github=fora`, `Dividir.dc.html?passo=3`, `Dividir.dc.html?prot=falhou`, `Experimentos.dc.html?tipo=prompts`, `Agenda.dc.html?vista=dia`, `Agenda.dc.html?importar=1`, `Hoje.dc.html?primeira=1`. O estado fica em `localStorage`, chave `trama.demo.1`.
+Endereços úteis: `Conferir.dc.html`, `Conferir.dc.html?fila=detalhar`, `Quadro.dc.html?abre=juntos`, `Hoje.dc.html?ia=nenhuma`, `Estudo.dc.html`, `Quadro.dc.html?volume=1`, `Quadro.dc.html?modo=etapas`, `Agenda.dc.html?vista=mes`, `Ajustes.dc.html?s=ias`, `?estado=quebrado`, `?limpo` (recomeça), `?estado=vazio|carregando|caiu`, `?tema=claro`, `?amb=estudo`, `?abre=cartao:telas-entrada`, `Quadro.dc.html?modo=backlog`, `Execucoes.dc.html?agentes=12`, `?passos=1`, `GitHub.dc.html?github=fora`, `Dividir.dc.html?passo=3`, `Dividir.dc.html?prot=falhou`, `Experimentos.dc.html?tipo=prompts`, `Agenda.dc.html?vista=dia`, `Agenda.dc.html?importar=1`, `Hoje.dc.html?primeira=1`. O estado fica em `localStorage`, chave `trama.demo.1`.

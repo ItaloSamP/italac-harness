@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Sua vez · Trama</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+/* Um por um. À esquerda a fila é o tear: cada linha é uma passada. Resolvida vira um fio liso; só o que foi gravado com prova vira tecido */
+.ms{display:grid;grid-template-columns:290px minmax(0,1fr);gap:0 52px;align-items:start}
+.ms .tear{position:sticky;top:88px}
+.ms .tear h2{font-size:24px;margin-bottom:2px}
+.ms .fl0{margin-top:14px;border-left:3px solid var(--linha2);max-height:66vh;overflow:auto}
+.ms .fl0 button{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;width:100%;min-height:54px;align-items:center;text-align:left;background:none;border:0;padding:7px 10px 7px 0;line-height:1.25;font-size:15px;color:var(--algodao2)}
+.ms .fl0 button:hover{background:var(--pano)}.ms .fl0 i{height:14px;border-top:1px solid var(--linha2);border-bottom:1px solid var(--linha2)}
+.ms .fl0 .foi i{border:0;height:4px;background:var(--algodao3);animation:passada .4s var(--sai)}.ms .fl0 .tec i{height:14px;background:color-mix(in srgb,var(--fio) 30%,var(--tear));position:relative}.ms .fl0 .tec i::after{content:"";position:absolute;inset:0;background:var(--fio);-webkit-mask:var(--m) 0 0/14px 14px;mask:var(--m) 0 0/14px 14px}
+.ms .fl0 .dep i{border-style:dashed}
+.ms .fl0 [aria-current=true]{background:var(--pano);color:var(--algodao)}.ms .fl0 [aria-current=true] i{border-color:var(--algodao);border-width:2px}
+.ms .fl0 small{display:block;font-size:14px;color:var(--algodao3)}
+.ms h1{font-size:clamp(34px,3.4vw,50px);max-width:24ch;margin:8px 0 12px}.ms h1:focus{outline:none}
+.ms .cor0{max-width:980px}
+.ms .rq{border-top:1px solid var(--linha);margin:18px 0;max-width:72ch}.ms .rq>div{display:grid;grid-template-columns:170px minmax(0,1fr);gap:4px 16px;padding:10px 0;border-bottom:1px solid var(--linha);line-height:1.4}.ms .rq dt{color:var(--algodao3);font-weight:600}.ms .rq dd{margin:0}
+.ms .bar0{position:sticky;bottom:0;background:var(--tear);border-top:1px solid var(--linha2);padding:12px 0;margin-top:22px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;z-index:5}.ms .bar0 .fim0{margin-left:auto}
+.ms .prv{display:grid;grid-template-columns:minmax(220px,.8fr) minmax(0,1.5fr);gap:0 28px;border-top:1px solid var(--linha2);padding-top:14px}
+.ms .prv ol button{display:grid;grid-template-columns:18px minmax(0,1fr);gap:10px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--linha);padding:10px 8px 10px 6px;line-height:1.35;min-height:48px}.ms .prv ol button:hover{background:var(--pano)}.ms .prv ol [aria-current=true]{background:var(--pano);box-shadow:inset 3px 0 0 var(--fio)}.ms .prv ol .pt{width:16px;height:16px;margin-top:3px;flex:none}
+.ms .leitor{min-width:0}.ms .leitor h2{font-size:26px;margin-bottom:10px}.ms .leitor .saida{max-height:44vh}
+.ms .chq{display:flex;gap:6px 20px;flex-wrap:wrap;margin:16px 0 0;font-size:15px}.ms .chq span{display:inline-flex;gap:8px;align-items:center}.ms .chq .vi{margin-top:0}
+.ms .set7{display:flex;gap:2px;margin:14px 0 20px;max-width:640px}.ms .set7 li{flex:1;min-width:0;border-top:8px solid var(--linha);padding-top:6px;font-size:13px;line-height:1.2;color:var(--algodao3)}.ms .set7 li.ok{border-top-color:var(--fio);color:var(--algodao2)}
+.ms .det{display:flex;flex-direction:column;gap:16px;max-width:680px}
+.ms .dst li{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--linha);max-width:680px}
+.ms .kx{font-size:14px;color:var(--algodao3)}
+@media (max-width:1100px){.ms{grid-template-columns:minmax(0,1fr)}.ms .tear{position:static;margin-bottom:20px}.ms .fl0{display:flex;gap:3px;border-left:0;margin-top:8px;overflow:visible}.ms .fl0 li{flex:1;min-width:0}.ms .fl0 button{display:block;min-height:44px;padding:15px 0}.ms .fl0 button>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.ms .fl0 i{display:block}}
+@media (max-width:760px){.ms .prv{grid-template-columns:minmax(0,1fr);gap:18px}.ms .rq>div{grid-template-columns:1fr}.ms .set7 li span{display:none}.ms .bar0{bottom:68px;padding:10px 0}.ms .bar0 .b{flex:1 1 auto}.ms .bar0 .fim0{margin-left:0}.ms .kx{display:none}.ms .telas{grid-template-columns:minmax(0,1fr) 96px}.ms .dst li{flex-wrap:wrap}}
+</style>
+</helmet>
+<dc-import name="Base" hint-size="0px,0px"></dc-import>
+<sc-if value="{{pronto}}" hint-placeholder-val="{{true}}">
+<div class="tl">
+<dc-import name="Topo" ativo="Hoje" hint-size="100%,67px"></dc-import>
+<main>
+<sc-if value="{{carregando}}" hint-placeholder-val="{{false}}"><div role="status" aria-busy="true"><h1>Lendo o que espera você…</h1><div class="osso" style="height:320px;margin-top:20px"></div></div></sc-if>
+<sc-if value="{{nada}}" hint-placeholder-val="{{false}}"><div style="max-width:720px"><h1>{{nadaT}}</h1><p class="medio" style="margin:12px 0 20px">{{nadaS}}</p><div class="fxs"><sc-for list="{{depois}}" as="a" hint-placeholder-count="3"><button class="{{a.k}}" onClick="{{a.ir}}">{{a.r}}</button></sc-for></div></div></sc-if>
+<sc-if value="{{ha}}" hint-placeholder-val="{{true}}"><div class="ms">
+  <aside class="tear" aria-label="Fila"><h2>{{filaT}}</h2><p class="p medio">{{filaS}}</p>
+    <ol class="fl0"><sc-for list="{{fila}}" as="x" hint-placeholder-count="5"><li><button class="{{x.k}}" aria-current="{{x.cur}}" onClick="{{x.ir}}"><i aria-hidden="true"></i><span>{{x.t}}<small>{{x.s}}</small></span></button></li></sc-for></ol></aside>
+  <div class="{{corpo}}">
+    <sc-if value="{{acabou}}" hint-placeholder-val="{{false}}"><div><h1 id="cfh" tabindex="-1">{{acT}}</h1><p class="medio">{{acS}}</p><div class="fxs" style="margin-top:20px"><sc-for list="{{depois}}" as="a" hint-placeholder-count="3"><button class="{{a.k}}" onClick="{{a.ir}}">{{a.r}}</button></sc-for></div></div></sc-if>
+    <sc-if value="{{um}}" hint-placeholder-val="{{true}}"><div>
+      <span class="tag"><span class="{{mk}}"></span><span>{{de}}</span><span class="amb">{{amb}}</span></span>
+      <h1 id="cfh" tabindex="-1">{{h1}}</h1>
+      <sc-if value="{{recado}}" hint-placeholder-val="{{false}}"><p class="p" style="border-left:3px solid var(--fio);padding-left:12px;margin-bottom:14px"><b>Você tinha pedido:</b> {{recado}}</p></sc-if>
+
+      <sc-if value="{{dec}}" hint-placeholder-val="{{true}}"><div>
+        <p style="max-width:66ch">{{d.d}}</p>
+        <sc-if value="{{d.lista}}" hint-placeholder-val="{{false}}"><ul class="lst" style="margin:14px 0"><sc-for list="{{d.L}}" as="l" hint-placeholder-count="3"><li>{{l}}</li></sc-for></ul></sc-if>
+        <dl class="rq"><sc-if value="{{d.t}}" hint-placeholder-val="{{true}}"><div><dt>Cartão</dt><dd>{{d.t}}</dd></div></sc-if><div><dt>Recomendação</dt><dd>{{d.rec}}</dd></div><div><dt>Se você não decidir</dt><dd>{{d.padrao}}</dd></div></dl>
+        <sc-if value="{{d.livre}}" hint-placeholder-val="{{false}}"><details class="ex" style="max-width:72ch"><summary><b>Responder</b><span>Com suas palavras, ou pedir mais detalhe</span></summary><form onSubmit="{{d.responde}}" style="display:flex;flex-direction:column;gap:8px;align-items:flex-start"><label class="cp" for="cfr" style="width:100%">Resposta para @{{d.ag}}<textarea id="cfr" name="r" class="in" rows="2"></textarea></label><button class="b" type="submit">Responder e continuar</button></form></details></sc-if>
+        <div class="bar0"><button class="b b1" onClick="{{d.sim}}">{{d.a}}</button><button class="b" onClick="{{d.nao}}">{{d.b}}</button><button class="b b0" onClick="{{d.adia}}">Decidir amanhã</button><label class="so" for="cfd">Decidir em outro dia</label><select id="cfd" class="in" style="width:auto;min-height:44px" value="" onChange="{{d.sDia}}"><option value="">Outro dia…</option><sc-for list="{{d.dias}}" as="o" hint-placeholder-count="5"><option value="{{o.v}}">{{o.r}}</option></sc-for></select><button class="b b0" onClick="{{abreC}}">Abrir o cartão</button><span class="kx fim0">← → passam a fila</span></div>
+      </div></sc-if>
+
+      <sc-if value="{{rev}}" hint-placeholder-val="{{false}}"><div>
+        <p class="medio" style="margin-bottom:16px;max-width:66ch">{{r.porque}}</p>
+        <div class="prv"><ol aria-label="Critérios"><sc-for list="{{r.crit}}" as="k" hint-placeholder-count="3"><li><button aria-current="{{k.cur}}" onClick="{{k.ir}}"><span class="{{k.k}}" aria-hidden="true"></span><span>{{k.t}}<br><span class="{{k.sk}}">{{k.s}}</span></span></button></li></sc-for></ol>
+          <section class="leitor" aria-live="polite" aria-label="Prova do critério"><h2>{{r.pt}}</h2>
+            <sc-if value="{{r.tela}}" hint-placeholder-val="{{false}}"><div><div class="sg2" role="group" aria-label="Versão" style="margin-bottom:10px"><button aria-pressed="{{r.dep}}" onClick="{{r.vDep}}">Depois</button><button aria-pressed="{{r.ant}}" onClick="{{r.vAnt}}">Antes</button></div><div class="telas"><figure><div class="{{r.mq}}" role="img" aria-label="Tela larga"><i class="t1"></i><i class="t2"></i><i class="t3"></i><i class="t4"></i><i class="t5"></i></div><figcaption class="p fraco">1440 de largura</figcaption></figure><figure class="cel"><div class="{{r.mq}}" role="img" aria-label="Celular"><i class="t1"></i><i class="t2"></i><i class="t3"></i><i class="t4"></i><i class="t5"></i></div><figcaption class="p fraco">390</figcaption></figure></div></div></sc-if>
+            <sc-if value="{{r.diff}}" hint-placeholder-val="{{false}}"><ol class="dif" tabindex="0" aria-label="Mudança no arquivo"><sc-for list="{{r.L}}" as="l" hint-placeholder-count="5"><li class="{{l.k}}">{{l.t}}</li></sc-for></ol></sc-if>
+            <sc-if value="{{r.saida}}" hint-placeholder-val="{{false}}"><pre class="saida" tabindex="0">{{r.texto}}</pre></sc-if>
+            <sc-if value="{{r.tab}}" hint-placeholder-val="{{false}}"><div style="overflow:auto" tabindex="0"><table class="tbp"><thead><tr><sc-for list="{{r.cab}}" as="c" hint-placeholder-count="3"><th>{{c}}</th></sc-for></tr></thead><tbody><sc-for list="{{r.lin}}" as="q" hint-placeholder-count="3"><tr><sc-for list="{{q.c}}" as="c" hint-placeholder-count="3"><td>{{c}}</td></sc-for></tr></sc-for></tbody></table></div></sc-if>
+            <sc-if value="{{r.sem}}" hint-placeholder-val="{{false}}"><p class="vazio">Ainda sem prova. A vez é de @{{r.quem}}.</p></sc-if>
+            <p class="p medio" style="margin-top:10px">{{r.nota}}</p></section></div>
+        <p class="chq"><b>Checagens</b><sc-for list="{{r.gs}}" as="g" hint-placeholder-count="2"><span><i class="{{g.k}}" aria-hidden="true"></i><b style="font-weight:500">{{g.t}}</b><span class="{{g.vk}}">{{g.v}}</span></span></sc-for></p>
+        <sc-for list="{{r.nr}}" as="g" hint-placeholder-count="0"><p class="p" style="margin-top:8px">{{g.t}} não pôde rodar: {{g.pq}} O código não foi testado por ela. <button class="lk" onClick="{{g.roda}}">Rodar de novo</button></p></sc-for>
+        <sc-if value="{{dv}}" hint-placeholder-val="{{false}}"><form onSubmit="{{r.devolve}}" style="display:flex;flex-direction:column;gap:10px;max-width:680px;margin-top:20px"><label class="cp" for="cfm">O que falta ou está errado<textarea id="cfm" name="m" class="in" rows="2"></textarea></label><label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" name="so" style="width:20px;height:20px;accent-color:var(--fio)"><span>A prova de "{{r.sel}}" não vale mais</span></label><sc-if value="{{erro}}" hint-placeholder-val="{{false}}"><p class="vc" role="alert">{{erro}}</p></sc-if><div class="fxs"><button class="b b1" type="submit">Devolver com este motivo</button><button class="b b0" type="button" onClick="{{r.cancela}}">Voltar</button></div></form></sc-if>
+        <sc-if value="{{ndv}}" hint-placeholder-val="{{true}}"><div class="bar0"><button class="b b1" disabled="{{r.trava}}" onClick="{{r.aceita}}">Aceitar</button><button class="b" onClick="{{r.abreDv}}">Devolver com motivo…</button><button class="b b0" onClick="{{abreC}}">Abrir o cartão</button><span class="p medio">{{r.pq}}</span><span class="kx fim0">← → passam as provas</span></div></sc-if>
+      </div></sc-if>
+
+      <sc-if value="{{gravar}}" hint-placeholder-val="{{false}}"><div>
+        <div class="etq" role="img" aria-label="{{etqL}}"><sc-for list="{{etq}}" as="e" hint-placeholder-count="3"><i class="{{e.k}}"></i></sc-for></div>
+        <p style="margin:14px 0;max-width:66ch"><b>Aceito, {{etqL}}.</b> Falta gravar no Git deste computador. Até lá ele continua segurando os arquivos: <span class="mono">{{arqs}}</span></p>
+        <div class="bar0"><button class="b b1" onClick="{{grava}}">Gravar no Git…</button><button class="b" onClick="{{prox}}">{{proxT}}</button><button class="b b0" onClick="{{abreC}}">Abrir o cartão</button></div></div></sc-if>
+
+      <sc-if value="{{gravado}}" hint-placeholder-val="{{false}}"><div>
+        <div class="etq" role="img" aria-label="{{etqL}}"><sc-for list="{{etq}}" as="e" hint-placeholder-count="3"><i class="{{e.k}}"></i></sc-for></div>
+        <p style="margin:14px 0"><b>Trama fechada.</b> Gravado no Git deste computador, {{etqL}}.</p>
+        <h2 style="font-size:24px;margin:22px 0 4px">{{livrouT}}</h2><ul class="dst"><sc-for list="{{livrou}}" as="x" hint-placeholder-count="2"><li><a href="{{x.href}}">{{x.t}}</a><button class="b" onClick="{{x.ir}}" aria-label="{{x.al}}">{{x.r}}</button></li></sc-for></ul>
+        <div class="bar0"><button class="b b1" onClick="{{prox}}">{{proxT}}</button><button class="b" onClick="{{entende}}">Quero entender isto</button></div></div></sc-if>
+
+      <sc-if value="{{det}}" hint-placeholder-val="{{false}}"><div>
+        <ol class="set7" aria-label="{{t7}}"><sc-for list="{{sete}}" as="s" hint-placeholder-count="7"><li class="{{s.k}}"><span>{{s.r}}</span></li></sc-for></ol>
+        <sc-if value="{{cheio7}}" hint-placeholder-val="{{false}}"><div><p style="margin-bottom:16px"><b>Pronto para começar.</b> Nada falta escrever.</p><div class="bar0"><button class="b b1" onClick="{{comeca}}">Começar</button><button class="b" onClick="{{prox}}">{{proxT}}</button></div></div></sc-if>
+        <sc-if value="{{falta7}}" hint-placeholder-val="{{true}}"><form class="det" id="{{fid}}" onSubmit="{{guarda}}">
+          <sc-if value="{{q.porque}}" hint-placeholder-val="{{true}}"><label class="cp" for="k1">Problema<textarea id="k1" name="porque" class="in" rows="2" placeholder="Não escrito. O que está ruim hoje, e para quem"></textarea></label></sc-if>
+          <sc-if value="{{q.crit}}" hint-placeholder-val="{{true}}"><label class="cp" for="k2">Pronto quando, um critério por linha<textarea id="k2" name="crit" class="in" rows="3" placeholder="Não escrito"></textarea></label></sc-if>
+          <sc-if value="{{q.esperada}}" hint-placeholder-val="{{true}}"><label class="cp" for="k3">Prova esperada<input id="k3" name="esperada" class="in" placeholder="Não escrito. O que você quer ver no fim"></label></sc-if>
+          <sc-if value="{{q.arqs}}" hint-placeholder-val="{{true}}"><label class="cp" for="k4">Arquivos em escopo, um por linha<textarea id="k4" name="arqs" class="in mono" rows="2" placeholder="Não escrito. Sem isto ele não entra em grupo"></textarea></label></sc-if>
+          <sc-if value="{{q.nao}}" hint-placeholder-val="{{true}}"><label class="cp" for="k5">Fora do escopo<input id="k5" name="nao" class="in" placeholder="Não escrito"></label></sc-if>
+          <sc-if value="{{q.tam}}" hint-placeholder-val="{{false}}"><label class="cp" for="k6">Tamanho<select id="k6" name="tam" class="in"><option>Pequeno</option><option selected>Médio</option><option>Grande</option></select></label></sc-if>
+          <sc-if value="{{q.rev}}" hint-placeholder-val="{{false}}"><label class="cp" for="k7">Quem confere<select id="k7" name="rev" class="in"><option value="code-reviewer">@code-reviewer</option><option value="qa-engineer">@qa-engineer</option><option value="security-auditor">@security-auditor</option></select></label></sc-if>
+          <p class="p medio">Prefere não escrever? <button type="button" class="lk" onClick="{{copiaP}}">Copiar o pedido para o Claude detalhar</button></p>
+          <div class="bar0"><button class="b b1" type="submit">{{guardaT}}</button><button class="b" type="button" onClick="{{prox}}">Pular</button><button class="b b0" type="button" onClick="{{abreC}}">Abrir o cartão</button><span class="kx fim0">← → passam a fila</span></div></form></sc-if>
+      </div></sc-if>
+
+      <sc-if value="{{foi}}" hint-placeholder-val="{{false}}"><div><p style="max-width:66ch;margin-bottom:6px"><b>{{foiT}}</b></p><p class="medio">{{foiS}}</p><sc-if value="{{temResp}}" hint-placeholder-val="{{false}}"><p class="p" style="margin-top:12px;max-width:66ch">O Hub ainda não entrega respostas livres. Cole no terminal do agente: <button class="lk" onClick="{{copiaR}}">Copiar resposta</button></p></sc-if><div class="bar0"><button class="b b1" onClick="{{prox}}">{{proxT}}</button><button class="b b0" onClick="{{abreC}}">Abrir o cartão</button></div></div></sc-if>
+    </div></sc-if>
+  </div>
+</div></sc-if>
+</main>
+</div>
+</sc-if>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic{
+state={i:0,ci:0,antes:false,dv:false,erro:'',fim:false};
+componentDidMount(){this.k=(e)=>{if(!['ArrowLeft','ArrowRight'].includes(e.key)||e.ctrlKey||e.altKey||e.metaKey||document.querySelector('.fundo,.gav')||e.target.closest('input,textarea,select'))return;e.preventDefault();const n=e.key==='ArrowRight'?1:-1;this.nc?this.setState((s)=>({ci:Math.max(0,Math.min(this.nc-1,s.ci+n)),antes:false})):this.vai(n);};document.addEventListener('keydown',this.k);}
+componentWillUnmount(){document.removeEventListener('keydown',this.k);window.trama&&window.trama.larga(this);}
+// depois de decidir, a próxima vem sozinha; aceitar e gravar ficam na tela até a pessoa seguir
+componentDidUpdate(){const a=this.ag,b=this.era;this.era=a;if(a&&b&&a.id===b.id&&b.k!==a.k&&['espera','falhou','parado','divisao'].includes(b.k)&&['foi','adiado'].includes(a.k))this.vai(1,true);}
+vai(n,pula){const L=this.ids||[];let i=this.state.i+n;if(pula){const aberto=(x)=>!['foi','feito','adiado'].includes(this.tipo(x));i=-1;for(let q=1;q<=L.length;q++){const j=(this.state.i+q)%L.length;if(j!==this.state.i&&aberto(L[j])){i=j;break;}}if(i<0){this.setState({fim:true});this.foca();return;}}
+if(i<0||i>=L.length)return;this.setState({i,ci:0,antes:false,dv:false,erro:'',fim:false});this.foca();}
+foca(){setTimeout(()=>{const h=document.getElementById('cfh');h&&h.focus({preventScroll:true});scrollTo(0,0);},50);}
+tipo(id){const t=window.trama,c=t.card(id);if(!c)return 'foi';if(this.det)return c.s!=='fila'?'foi':t.prontidao(c).every(p=>p[1])?'cheio':'det';if(t.adiado(id))return 'adiado';if(t.divPede(c))return 'divisao';return c.s==='espera'?'espera':c.s==='fila'&&c.falhou?'falhou':c.s==='andamento'&&c.parado?'parado':c.s==='revisao'?'conferir':c.s==='pronto'?'gravar':c.s==='feito'?'feito':'foi';}
+renderVals(){const t=window.trama;if(!t){(window.tramaEspera=window.tramaEspera||[]).push(this);return {};}t.usar(this);
+const s=this.state,det=this.det=t.q('fila')==='detalhar',chave=t.S.amb+'|'+t.S.pf;
+if(t.estado==='carregando')return {pronto:true,carregando:true};
+// a fila é tirada uma vez, ao abrir: o que você resolve fica à vista como passada fechada
+if(this.chave!==chave){const q=!this.chave&&t.q('id');this.chave=chave;let L=det?t.aDetalhar():t.mesa();if(q&&t.card(q)){if(!L.includes(q))L=[q].concat(L);}this.ids=L;if(q&&L.indexOf(q)>0&&!s.i)s.i=L.indexOf(q);else if(!q)s.i=0;s.fim=false;}
+const ids=this.ids,J=t.juntos().vai.length,rv=t.revisoes(),nm=t.S.pf?' em '+t.S.pf:t.S.amb==='tudo'?'':' em '+t.nomeAmb(t.S.amb).toLowerCase();
+const nd=t.mesa().length,depois=[det&&nd?['b b1','Resolver o que espera você: '+nd,()=>t.ir('Conferir.dc.html')]:null,J?['b'+(det&&nd?'':' b1'),J===1?'Começar o próximo':'Ver '+J+' que podem ir juntos',()=>t.janela('juntos',{})]:null,rv?['b','Rever '+rv+(rv===1?' pergunta':' perguntas'),()=>t.ir('Estudo.dc.html#rvt')]:null,['b b0','Delegar um trabalho',()=>t.delega()]].filter(Boolean).map(a=>({k:a[0],r:a[1],ir:a[2]}));
+const out={pronto:true,carregando:false,depois,nada:!ids.length,nadaT:det?'Nada falta detalhar'+nm:'Nada espera você'+nm,nadaS:det?'Todo cartão da fila já diz o que fazer, como provar e onde mexer.':'A equipe avisa aqui quando precisar de uma decisão ou quando um trabalho ficar pronto para conferir.',ha:!!ids.length,etq:[],livrou:[],sete:[],d:{},r:{},q:{}};
+if(!ids.length){this.nc=0;this.ag=null;return out;}
+const i=Math.min(s.i,ids.length-1),id=ids[i],c=t.card(id),k=this.tipo(id);this.ag={id,k};
+const N={espera:'Decidir',falhou:'Falhou',parado:'Sem sinal',divisao:'Divisão',conferir:'Conferir',gravar:'Gravar',feito:'Gravado',foi:'Resolvido',adiado:'Adiado',det:'Falta detalhar',cheio:'Pronto para começar'},fechou=(x)=>['feito','foi','cheio'].includes(x),res=ids.filter(x=>fechou(this.tipo(x))).length,ad=ids.filter(x=>this.tipo(x)==='adiado').length,abertos=ids.filter(x=>!fechou(this.tipo(x))&&this.tipo(x)!=='adiado');
+const seg=abertos.filter(x=>x!==id),nx=seg.length&&(ids.slice(i+1).find(x=>seg.includes(x))||seg[0]);
+Object.assign(out,{filaT:det?'Detalhar':'Sua vez',filaS:res+' de '+ids.length+(res===1?' fechado':' fechados')+(ad?', '+ad+(ad===1?' adiado':' adiados'):''),fila:ids.map((x,j)=>{const y=t.card(x),z=this.tipo(x);return {t:y.t,s:N[z]+', '+y.proj,k:'m-'+y.ag+' e-'+y.e+(fechou(z)?' foi'+(z==='feito'?' tec':''):z==='adiado'?' dep':''),cur:j===i&&!s.fim?'true':'false',ir:()=>this.vai(j-s.i)};}),
+corpo:'cor0 m-'+c.ag+' e-'+c.e,acabou:s.fim,um:!s.fim,acT:det?'Fila detalhada':'Tudo resolvido por agora',acS:(res?res+(res===1?' fechado.':' fechados.'):'')+(ad?' '+ad+(ad===1?' ficou para depois.':' ficaram para depois.'):'')+' A equipe avisa quando houver mais.',
+mk:'mk m-'+c.ag,de:'@'+c.ag+', '+c.proj,amb:t.nomeAmb(c.e),h1:c.t,recado:k==='conferir'?c.recado||'':'',abreC:()=>t.janela('cartao',{id}),prox:()=>this.vai(1,true),proxT:nx?'Próximo: '+(t.card(nx).t.length>34?t.card(nx).t.slice(0,33)+'…':t.card(nx).t):'Terminar'});
+const dec=['espera','falhou','parado','divisao'].includes(k);out.dec=dec;out.rev=k==='conferir';out.gravar=k==='gravar';out.gravado=k==='feito';out.det=['det','cheio'].includes(k);out.foi=['foi','adiado'].includes(k);
+this.nc=out.rev&&!s.fim?c.c.length:0;
+if(dec){const d=t.tudo(()=>t.decide().find(x=>x.id===id));if(d){out.h1=d.q;out.de=d.de;out.d={d:d.d,t:d.q===c.t?'':c.t,a:d.a+(c.envio?'':''),b:d.b,sim:d.sim,nao:d.nao,ag:c.ag,lista:!!c.propoe,L:c.propoe?c.c.map(x=>x[0]):[],rec:c.rec||(k==='falhou'?'Ver o registro antes de repetir.':k==='divisao'?'Abrir a divisão e conferir as partes.':'Escolher a primeira opção.'),padrao:c.padrao||'O cartão fica parado. Nada mais acontece com ele.',livre:k==='espera',adia:()=>t.adia(id,t.HOJE+1),dias:[2,3,4,5,6,7].map(n=>({v:String(t.HOJE+n),r:t.dia(t.HOJE+n)})),sDia:(e)=>{if(e.target.value)t.adia(id,+e.target.value);},responde:(e)=>{e.preventDefault();const x=e.target.elements.r,w=x.value.trim();if(!w){x.focus();return;}t.move(id,{s:'andamento',resposta:w,propoe:false,sinal:'agora',desde:t.hora(t.AGORA),ini:t.AGORA-.02,fato:'Retomou com a sua resposta',h:[[t.hora(t.AGORA),'Você respondeu: '+w,'visto']].concat(c.h)},'Resposta guardada. @'+c.ag+' ainda não leu.',false,{r:'Copiar resposta',ir:()=>{navigator.clipboard&&navigator.clipboard.writeText(w).catch(()=>{});t.muda({},'Resposta copiada.');}});}};}}
+if(out.rev){const ci=Math.min(s.ci,Math.max(0,c.c.length-1)),x=c.c[ci]||['Nenhum critério',0,''],p=t.prova(c,ci>=0&&c.c.length?ci:0)||{},tem=x[1]>0,tp=tem?p.tipo:'',kk=t.conta(c),ok=t.completo(c),gs=t.checagens(c),L=t.pano(c),fl=kk.n-kk.ok-kk.voce;
+out.ndv=!s.dv;out.dv=s.dv;out.erro=s.erro;
+out.r={porque:c.porque,crit:c.c.map((y,j)=>({t:y[0],k:L[j].k,cur:j===ci?'true':'false',sk:'p '+(y[1]===1?'vc':'medio'),s:y[1]===2?(y[3]==='voce'?'Confirmado por você':'Provado'):y[1]===1?'Só dito, sem prova':'Falta fazer',ir:()=>this.setState({ci:j,antes:false})})),
+pt:tem?p.t:x[0],tela:tp==='tela',diff:tp==='diff',saida:tp==='saida'||tp==='arquivo',tab:tp==='tabela',sem:!tem,quem:c.rev||c.ag,sel:x[0],mq:'mqp'+(s.antes?' ant':''),dep:s.antes?'false':'true',ant:s.antes?'true':'false',vDep:()=>this.setState({antes:false}),vAnt:()=>this.setState({antes:true}),
+L:(p.L||[]).map(l=>({t:l,k:/^\+/.test(l)?'mais':/^-|^  - /.test(l)?'menos':/^@@/.test(l)?'cab':''})),texto:(p.cmd?'$ '+p.cmd+'\n':'')+(tp==='saida'||tp==='arquivo'?(p.L||[]).join('\n'):''),cab:p.cab||[],lin:tp==='tabela'?p.L.map(r=>({c:r})):[],
+nota:!tem?'':p.nota||(x[1]===1?'O agente só disse que fez. Confira antes de aceitar.':x[3]==='voce'?'Você confirmou este critério.':'O Hub viu isto acontecer.'),
+gs:gs.length?gs.map(g=>({t:g.t,k:'vi '+(g.r==='erro'?'erro':g.r==='nr'?'nr':g.r?'':'dito'),vk:g.r==='erro'?'vc':g.r==='nr'?'npr':'medio',v:g.r==='ok'?'passou '+g.q:g.r==='erro'?'falhou '+g.q:g.r==='nr'?'não pôde rodar':'nunca rodou'})):[{t:'Neste projeto',k:'vi dito',vk:'medio',v:'nada para checar'}],
+nr:gs.filter(g=>g.r==='nr').map(g=>({t:g.t,pq:g.porque,roda:g.roda})),trava:!ok,pq:ok?'':fl===1?'Falta 1 critério com prova. A vez é de @'+(c.rev||c.ag)+'.':'Faltam '+fl+' critérios com prova. A vez é de @'+(c.rev||c.ag)+'.',
+aceita:()=>{t.move(id,{s:'pronto'},'Aceito: '+c.t);this.foca();},abreDv:()=>{this.setState({dv:true,erro:''});setTimeout(()=>{const e=document.getElementById('cfm');e&&e.focus();},50);},cancela:()=>this.setState({dv:false,erro:''}),
+devolve:(e)=>{e.preventDefault();const f=e.target.elements,w=f.m.value.trim();if(!w){this.setState({erro:'Escreva o motivo. Sem ele o agente repete o mesmo resultado.'});f.m.focus();return;}t.devolveCom(id,w,f.so.checked?ci:null);this.setState({dv:false,erro:''});this.foca();}};}
+if(out.gravar||out.gravado){const kk=t.conta(c);out.etq=t.etiqueta(c);out.etqL=kk.n+(kk.n===1?' critério com prova':' critérios com prova')+(kk.voce?', '+kk.voce+' por você':'');out.arqs=(c.f||[]).join(', ')||'não declarados';out.grava=()=>t.janela('gravar',{id});
+const lv=t.destrava(id),F=t.cards(true).filter(x=>x.s==='fila'&&!x.espera&&c.f.length&&(x.f||[]).length&&x.proj===c.proj&&t.colide(x.f,c.f)&&!t.segura(x)),T=lv.concat(F.filter(x=>!lv.some(y=>y.id===x.id)));
+out.livrouT=T.length?(T.length===1?'Destravou 1 cartão':'Destravou '+T.length+' cartões'):'Nenhum outro cartão esperava este';out.livrou=T.map(x=>{const cheio=!!x.c.length;return {t:x.t,href:t.url('Cartao',{id:x.id}),r:cheio?'Começar':'Detalhar',al:(cheio?'Começar ':'Detalhar ')+x.t,ir:()=>cheio?t.comeca(x.id):t.ir(t.url('Conferir',{fila:'detalhar',id:x.id}))};});
+out.entende=()=>t.guardaTema(c.t,c.e==='estudo'?c.proj:'',id);}
+if(out.det){const P=t.prontidao(c),K=['porque','crit','esperada','arqs','nao','tam','rev'],nf=P.filter(p=>!p[1]).length;out.sete=P.map(p=>({r:p[0],k:p[1]?'ok':''}));out.t7=(7-nf)+' de 7 escritos';out.falta7=nf>0;out.cheio7=!nf;K.forEach((q,j)=>{out.q[q]=!P[j][1];});out.fid='fd-'+id;out.guardaT=nx?'Guardar e ir para o próximo':'Guardar';
+out.comeca=()=>{t.comeca(id);};
+out.copiaP=()=>{const txt='Detalhe este cartão sem começar o trabalho.\n\n# '+c.t+'\nProjeto: '+c.proj+'\nCartão: '+id+'\nFalta escrever: '+P.filter(p=>!p[1]).map(p=>p[0].toLowerCase()).join(', ')+'\n\nEscreva no arquivo do cartão. O que não der para saber, diga que não sabe.';navigator.clipboard&&navigator.clipboard.writeText(txt).catch(()=>{});t.muda({},'Pedido copiado. O que voltar aparece aqui para você revisar.');};
+out.guarda=(e)=>{e.preventDefault();const f=e.target.elements,g=(q)=>f[q]?f[q].value.trim():'',ln=(v)=>v.split('\n').map(y=>y.trim()).filter(Boolean),p={};['porque','esperada','nao'].forEach(q=>{if(g(q))p[q]=g(q);});if(g('crit'))p.c=c.c.concat(ln(g('crit')).map(y=>[y,0,'']));if(g('arqs'))p.f=ln(g('arqs'));if(f.tam)p.tam=g('tam');if(f.rev)p.rev=g('rev');if(c.tam&&!c.tipo||f.tam)p.tipo=c.tipo||'Construir';
+if(!Object.keys(p).length){const a=e.target.querySelector('textarea,input,select');a&&a.focus();t.muda({},'Escreva ao menos um item, ou use Pular.');return;}
+const falta=t.prontidao({...c,...p}).filter(y=>!y[1]).length;t.move(id,p,falta?'Guardado. '+(falta===1?'Falta 1 item em ':'Faltam '+falta+' itens em ')+'"'+c.t+'".':'Pronto para começar: '+c.t);nx?this.vai(ids.indexOf(nx)-i):this.foca();};}
+if(out.foi){const ff={andamento:'O trabalho seguiu com @'+c.ag+'.',fila:'Voltou para "A seguir".',canc:'Cancelado.',arq:'Arquivado.',bloq:'Bloqueado: '+c.motivo}[c.s]||'Resolvido.';const dA=(t.S.adia||{})[id];out.temResp=k==='foi'&&!!c.resposta&&c.s==='andamento';out.copiaR=()=>{navigator.clipboard&&navigator.clipboard.writeText(c.resposta).catch(()=>{});t.muda({},'Resposta copiada.');};out.foiT=k==='adiado'?'Fica para '+t.dia(dA):ff;out.foiS=k==='adiado'?'Volta para esta fila sozinho.':(c.h[0]||['',''])[1];}
+return out;}
+}
+</script>
+</body>
+</html>

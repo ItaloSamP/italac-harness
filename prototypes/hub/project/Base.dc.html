@@ -110,6 +110,16 @@ label.cp{display:flex;flex-direction:column;gap:5px;font-weight:600;font-size:15
 .dlg::before{content:"";display:block;height:3px;background:var(--fio)}
 .dlg>div{padding:22px 24px 24px;display:flex;flex-direction:column;gap:16px}
 @keyframes sobe{from{transform:translateY(14px);opacity:0}}
+/* etiqueta: a peça pronta. Uma faixa por critério, no ponto de quem fez; ponto cruz onde a prova é sua. Só nasce de fato provado */
+.etq{display:flex;height:56px;border-top:3px solid var(--fio);border-bottom:3px solid var(--fio);gap:2px;max-width:420px}
+.etq i{flex:1;position:relative;background:color-mix(in srgb,var(--fio) 26%,var(--tear));animation:passada .5s var(--sai) backwards}
+.etq i::after{content:"";position:absolute;inset:0;background:var(--fio);-webkit-mask:var(--m) 0 0/16px 16px;mask:var(--m) 0 0/16px 16px}
+.etq i.voce::after{-webkit-mask:var(--cruz) center/18px 18px;mask:var(--cruz) center/18px 18px}
+.etq i:nth-child(2){animation-delay:.09s}.etq i:nth-child(3){animation-delay:.18s}.etq i:nth-child(4){animation-delay:.27s}.etq i:nth-child(n+5){animation-delay:.36s}
+@keyframes passada{from{clip-path:inset(0 100% 0 0)}}
+/* não pôde rodar é diferente de falhou: contorno aberto, sem laranja */
+.vi.nr{background:none;border:2px solid var(--algodao2);border-right-color:transparent}
+.npr{font-weight:600;color:var(--algodao);border-bottom:1px dashed var(--algodao2)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.lc{left:60%}}
 @media (max-width:760px){.ep .b{min-height:44px}.gav{border-left:0;border-top:8px solid var(--fio)}.gav>header{padding-left:16px}.gav>div{padding:18px 16px 24px}.gav>footer{padding:12px 16px}.gav>footer .b{flex:1 1 auto}.ch,.sg2 button{min-height:44px}.cb2>.dir{margin-left:0;width:100%}.pop>div{left:0;right:auto}.tl{padding-left:0;padding-bottom:140px}.tl>main,main.mn{padding:20px 16px 30px}.b{min-height:44px}h1{font-size:42px}h2{font-size:28px}}
 </style>
@@ -183,7 +193,13 @@ const EXTRA={
 'previsao-demanda':{frente:'Previsão',tags:['modelo'],esperada:'Erro menor que o da média de 4 semanas',nao:'Não publica nada no painel ainda'},
 'limpeza-repo':{frente:'Base do projeto'},'espec-tecnica':{frente:'Versão 2'},'links-envio':{frente:'Fluxo de entrada',tags:['envio']},'medidas-margem':{frente:'Painel'},'publicar-docs':{frente:'Versão 2'},'tipos-sem-aviso':{frente:'Base do projeto'},
 'carga-lojas':{frente:'Painel',tags:['carga'],esperada:'Painel com as vendas de ontem às 6h10'},'comparar-modelos':{frente:'Previsão'},'sazonalidade':{frente:'Previsão'},'relatorio-semanal':{frente:'Painel'},'avisos-app':{frente:'Fluxo de entrada',conflito:'Um critério novo apareceu no arquivo às 15h02, escrito por fora. Aqui ainda está a versão antiga.',conflitoDiff:['  - [ ] Aviso chega em 1 minuto','  - [ ] Pode ser silenciado','+ - [ ] Aviso chega mesmo com o aplicativo fechado']},'busca':{frente:'Fluxo de entrada'},'testes-limpeza':{frente:'Base do projeto'}};
-CARDS.forEach(c=>Object.assign(c,EXTRA[c.id]||{}));
+// arquivos, recomendação e o que acontece sem resposta
+const MAIS1={'lista-3':{f:['estudo/sintatica/']},'chave-clima':{f:['config/clima.toml']},
+'publicar-docs':{rec:'Enviar. A varredura não achou segredo e o guia foi testado do zero.',padrao:'Os 3 commits ficam só neste computador.'},
+'card-duplicado':{rec:'Manter o completo. Ele já tem critérios escritos.',padrao:'Os dois ficam parados.'},
+'carga-lojas':{rec:'Ver o registro antes. Ela já falhou ontem pelo mesmo motivo.',padrao:'O painel segue sem as vendas de ontem.'},
+'limpeza-repo':{rec:'Devolver. Cinco horas sem sinal costuma ser terminal fechado.',padrao:'Ele continua segurando apps/ e docs/, e ninguém mais mexe ali.'}};
+CARDS.forEach(c=>Object.assign(c,EXTRA[c.id]||{},MAIS1[c.id]||{}));
 // quadro no volume de uso real: cartões gerados, só quando a pessoa pede o quadro cheio
 const FR={'Portal de envios':['Fluxo de entrada','Versão 2','Base do projeto','Segurança'],'Painel de vendas':['Painel','Previsão','Cargas'],'Estatística II':['Listas','Prova'],'Compiladores':['Listas','Trabalho final']};
 const VERB=['Revisar','Criar','Corrigir','Medir','Documentar','Testar','Resumir','Ligar','Separar','Conferir'],OBJ={'Portal de envios':['a tela de envio','o limite de tamanho','a fila de retidos','o registro de erros','a página de ajuda','o convite por link','a exportação em CSV','a contagem de arquivos'],'Painel de vendas':['o filtro de período','a carga de produtos','a medida de ticket médio','o mapa por região','a tabela de metas','o alerta de queda','a exportação para Excel','o cache das consultas'],'Estatística II':['o capítulo de testes de hipótese','a lista de regressão','as notas de aula','o resumo de probabilidade'],'Compiladores':['o analisador léxico','a tabela LL(1)','a árvore sintática','os casos de teste']};
@@ -235,7 +251,7 @@ const EXECS=[
 // Entregas por dia nos últimos 14 dias [trabalho, estudo, pessoal]
 const SERIE=[[1,0,2],[2,1,1],[0,0,3],[0,1,0],[2,0,1],[3,1,2],[1,0,1],[2,2,0],[1,0,4],[0,0,2],[0,1,1],[2,1,3],[1,1,1],[1,1,0]];
 const PROJS=[
-{id:'portal-envios',n:'Portal de envios',e:'pessoal',pasta:'projetos/portal-envios',ramo:'main',repo:'voce/portal-envios',pub:true,copia:'2 arquivos atrasados',gates:[['Tipos','npm run typecheck','ok','14h31','18 s'],['Testes','npm test','ok','14h31','1 min 12'],['Construção','npm run build','','nunca','']],rec:3},
+{id:'portal-envios',n:'Portal de envios',e:'pessoal',pasta:'projetos/portal-envios',ramo:'main',repo:'voce/portal-envios',pub:true,copia:'2 arquivos atrasados',gates:[['Tipos','npm run typecheck','ok','14h31','18 s'],['Testes','npm test','ok','14h31','1 min 12'],['Construção','npm run build','nr','15h02','','O Docker não está aberto neste computador.']],rec:3},
 {id:'painel-vendas',n:'Painel de vendas',e:'trabalho',pasta:'projetos/painel-vendas',ramo:'main',repo:'voce/painel-vendas',pub:false,copia:'igual',gates:[['Testes','pytest -q','erro','14h40','9 s'],['Dados','python checks/dados.py','ok','ontem','4 s']],rec:0},
 {id:'estatistica-2',n:'Estatística II',e:'estudo',pasta:'projetos/estatistica-2',ramo:'main',repo:'',pub:false,copia:'igual',gates:[],rec:0},
 {id:'compiladores',n:'Compiladores',e:'estudo',pasta:'projetos/compiladores',ramo:'main',repo:'voce/compiladores',pub:false,copia:'sem a equipe',gates:[['Testes','make test','ok','8/12','6 s']],rec:0}];
@@ -243,7 +259,7 @@ const ISSUES=[
 {n:15,resp:'',proj:'Portal de envios',k:'issue',t:'Links de envio sem conta',de:'voce',q:'há 5 dias',tags:['melhoria'],corpo:'Quem recebe o link envia sem criar conta.',crit:[],jaE:'links-envio'},
 {n:14,resp:'',proj:'Portal de envios',k:'issue',t:'Arquivo de 0 byte trava a fila',de:'marina-dev',q:'há 40 min',tags:['bug'],corpo:'Mandei um arquivo vazio e a fila parou até reiniciar.',crit:['Arquivo vazio é recusado com mensagem','A fila continua andando']},
 {n:13,resp:'voce',proj:'Portal de envios',k:'issue',t:'Mostrar o tamanho máximo antes de escolher o arquivo',de:'voce',q:'ontem',tags:['melhoria'],corpo:'Hoje só descubro o limite depois do erro.',crit:['O limite aparece ao lado do botão']},
-{n:43,resp:'',proj:'Painel de vendas',k:'issue',t:'Filtro de loja não limpa',de:'time-comercial',q:'há 2 h',tags:['bug'],corpo:'Depois de escolher uma loja, voltar para todas não funciona.',crit:['Voltar para todas as lojas mostra o total']},
+{n:43,resp:'',proj:'Painel de vendas',k:'issue',t:'Filtro de loja não limpa',de:'time-comercial',q:'há 2 h',tags:['bug'],f:['painel/'],corpo:'Depois de escolher uma loja, voltar para todas não funciona.',crit:['Voltar para todas as lojas mostra o total']},
 {n:42,proj:'Painel de vendas',k:'pr',t:'Atualiza a biblioteca de gráficos',de:'voce',q:'há 3 h',tags:['dependência'],corpo:'Pede a sua revisão antes de juntar.',crit:[]}];
 const IAS=[{n:'Claude',c:'claude',ok:true,v:'pronto',par:'é a fonte'},{n:'Codex',c:'codex',ok:false,v:'com defeito',par:'igual'},{n:'Gemini',c:'agy',ok:true,v:'pronto',par:'igual'},{n:'Cursor',c:'agent',ok:false,v:'não instalado',par:'3 arquivos atrasados'}];
 const MCPS=[['duckdb','DuckDB','Consulta arquivos CSV e Parquet na hora',true,''],['context7','Context7','Documentação de bibliotecas na versão certa',true,''],['mslearn','Microsoft Learn','Documentação oficial da Microsoft',false,''],['pbi','Power BI Modeling','Lê e ajusta o modelo do painel',false,''],['sql','SQL só leitura','Consulta o banco sem poder alterar',false,'SQL_READONLY_URL'],['playwright','Playwright','Abre e testa telas no navegador',true,'']];
@@ -277,15 +293,15 @@ if(q('tema'))S.tema=q('tema');if(q('amb'))S.amb=q('amb');if(q('volume'))S.cheio=
 const t=window.trama={PAPEL,AMB,AGORA:15.67,HOJE:3,S,q,pinta,desfazer:null,aviso:'',
 estado:q('estado'),
 usar(c){vivos.add(c);},larga(c){vivos.delete(c);},
-muda(p,aviso,desfaz){Object.assign(S,p);if(aviso){t.aviso=aviso;t.desfazer=desfaz||null;clearTimeout(t._t);t._t=setTimeout(()=>{t.aviso='';pinta();},7000);}pinta();},
+muda(p,aviso,desfaz,prox){Object.assign(S,p);if(aviso){t.aviso=aviso;t.desfazer=desfaz||null;t.prox=prox||null;clearTimeout(t._t);t._t=setTimeout(()=>{t.aviso='';pinta();},7000);}pinta();},
 nomeAmb:(e)=>(AMB.find(a=>a[0]===e)||['',''])[1],
 // cartões do quadro, mais as issues dos projetos em que "trazer do GitHub" está ligado
 todos(){return S.novos.concat(t.daqui(),CARDS,S.cheio?volume():[]);},
-cards(todos){if(t.estado==='vazio'||t.estado==='carregando')return [];const L=t.todos().map(c=>({...c,...(S.mov[c.id]||{})}));return todos?L:L.filter(c=>(S.amb==='tudo'||c.e===S.amb)&&(!S.pf||c.proj===S.pf));},
+cards(todos){if(t.estado==='vazio'||t.estado==='carregando')return [];const L=t.todos().map(c=>t.solto({...c,...(S.mov[c.id]||{})}));return todos?L:L.filter(c=>(S.amb==='tudo'||c.e===S.amb)&&(!S.pf||c.proj===S.pf));},
 // roda uma leitura sem o corte de ambiente e de projeto
 tudo(fn){const a=S.amb,p=S.pf;S.amb='tudo';S.pf='';try{return fn();}finally{S.amb=a;S.pf=p;}},
 frentes(){return [...new Set(t.todos().map(c=>(S.mov[c.id]||{}).frente??c.frente).filter(Boolean))].sort();},
-checagens(c){const p=t.proj(c.proj);return (p.gates||[]).map(g=>{const ok=(S.gate||{})[p.id+g[0]],r=ok?'ok':g[2];return {t:g[0],cmd:g[1],r,q:ok?'às 15h40':g[3]==='nunca'?'':(g[3].includes('h')?'às ':'em ')+g[3],saida:r==='erro'?GATE_OUT[p.id+g[0]]||'A checagem terminou com erro.':'',roda:()=>t.muda({gate:{...S.gate,[p.id+g[0]]:true}},g[0]+' passou em '+p.n+'.')};});},
+checagens(c){const p=t.proj(c.proj);return (p.gates||[]).map(g=>{const ok=(S.gate||{})[p.id+g[0]],r=ok?'ok':g[2];return {t:g[0],cmd:g[1],r,porque:r==='nr'?g[5]:'',q:ok?'às 15h40':g[3]==='nunca'?'':(g[3].includes('h')?'às ':'em ')+g[3],saida:r==='erro'?GATE_OUT[p.id+g[0]]||'A checagem terminou com erro.':'',roda:()=>t.muda({gate:{...S.gate,[p.id+g[0]]:true}},g[0]+' passou em '+p.n+'.')};});},
 etapas(c){const R=['Pedido','Critérios','Execução','Checagens','Revisão','Gravado'],i={fila:!c.c.length?1:2,andamento:2,revisao:4,espera:4,pronto:5,feito:6,bloq:2,canc:2,arq:5}[c.s]??2;return R.map((r,n)=>({r,k:n<i?'feito':n===i?'agora':'',cur:n===i?'step':'false'}));},
 falta(c){const k=t.conta(c),sem=k.n-k.ok-k.voce,cr=(n)=>n===1?'1 critério com prova':n+' critérios com prova',R=(falta,age)=>({falta,age});
 if(c.s==='espera')return R('sua resposta','você');if(c.s==='bloq')return R('desbloquear','você');if(['canc','arq','feito'].includes(c.s))return R('nada','ninguém');
@@ -301,10 +317,53 @@ diff(a){return ['@@ '+a+' @@','  # trecho de demonstração','- linhas = ler("da
 prova(c,i){const x=c.c[i],p=(PROVAS[c.id]||{})[i];return p||{tipo:'saida',t:x[0],cmd:'',L:[x[2]||'Sem texto de prova.']};},
 uso(x){return x.fim==='vivo'?'Claude, consumo ao terminar':USO[x.id]||'Claude, tokens não informados';},
 volta(id){const a=(S.antes||{})[id];if(!a)return;const n={...S.antes};delete n[id];t.muda({mov:{...S.mov,[id]:a},antes:n},'Desfeito.');},
-daqui(){return ISSUES.filter(x=>x.k==='issue'&&!x.jaE&&(t.gh(x.proj).traz||(S.ghc||[]).includes(x.n))).map(x=>{const p=PROJS.find(y=>y.n===x.proj);return {id:'gh-'+x.n,t:x.t,proj:x.proj,e:p.e,ag:'developer',rev:'code-reviewer',s:'fila',pr:x.tags.includes('bug')?'Alta':'Normal',ia:'Claude',tipo:x.tags.includes('bug')?'Correção':'Construir',gh:{n:x.n},veio:x.de+', '+x.q,porque:x.corpo,c:x.crit.map(k=>[k,0,'']),f:[],h:[['hoje','Chegou do GitHub, nº '+x.n,'visto']]};});},
-esperam(todos){return t.cards(todos).filter(c=>c.s==='espera'||(c.s==='andamento'&&c.parado)||(c.s==='fila'&&c.falhou)||t.divPede(c));},
-card(id){const c=t.todos().find(x=>x.id===id);return c&&{...c,...(S.mov[id]||{})};},
-move(id,p,aviso,semVolta){const antes=S.mov[id];if(aviso)S.antes={...S.antes,[id]:antes||{}};const c0=t.card(id),fecha=p.s==='pronto'&&c0&&c0.s!=='pronto';t.muda({mov:{...S.mov,[id]:{...antes,...p}}},fecha?'Trama fechada. '+aviso:aviso,semVolta?null:()=>t.muda({mov:{...S.mov,[id]:antes}},'Desfeito.'));},
+daqui(){return ISSUES.filter(x=>x.k==='issue'&&!x.jaE&&(t.gh(x.proj).traz||(S.ghc||[]).includes(x.n))).map(x=>{const p=PROJS.find(y=>y.n===x.proj);return {id:'gh-'+x.n,t:x.t,proj:x.proj,e:p.e,ag:'developer',rev:'code-reviewer',s:'fila',pr:x.tags.includes('bug')?'Alta':'Normal',ia:'Claude',tipo:x.tags.includes('bug')?'Correção':'Construir',gh:{n:x.n},veio:x.de+', '+x.q,porque:x.corpo,c:x.crit.map(k=>[k,0,'']),f:x.f||[],h:[['hoje','Chegou do GitHub, nº '+x.n,'visto']]};});},
+esperam(todos){return t.cards(todos).filter(c=>!t.adiado(c.id)&&(c.s==='espera'||(c.s==='andamento'&&c.parado)||(c.s==='fila'&&c.falhou)||t.divPede(c)));},
+card(id){const c=t.todos().find(x=>x.id===id);return c&&t.solto({...c,...(S.mov[id]||{})});},
+// quem esperava um cartão fica livre quando ele é gravado
+solto(c){if(!c.espera)return c;const x=t.todos().find(y=>y.t===c.espera);return x&&((S.mov[x.id]||{}).s||x.s)==='feito'?{...c,espera:undefined,destravou:c.espera}:c;},
+destrava(id){const c=t.card(id);return t.cards(true).filter(x=>x.destravou===c.t&&x.s==='fila');},
+// o que pode ir junto: caminho dentro de outro também é conflito, e {a,b}/** é entendido
+abreCam(g){const m=g.match(/\{([^{}]*)\}/);if(m)return m[1].split(',').flatMap(x=>t.abreCam(g.replace(m[0],x.trim())));let p=g.trim().replace(/^\.\//,'');if(p.includes('*')){p=p.slice(0,p.indexOf('*'));p=p.slice(0,p.lastIndexOf('/')+1);}return [p.replace(/\/+$/,'')];},
+colide(a,b){for(const x of a)for(const y of b)for(const p of t.abreCam(x))for(const q of t.abreCam(y))if(!p||!q||p===q||p.startsWith(q+'/')||q.startsWith(p+'/'))return x.length>y.length?x:y;return '';},
+// cartão em revisão ou pronto, ainda não gravado, continua segurando os arquivos dele
+segura(c){let o='';const x=t.cards(true).find(y=>y.id!==c.id&&y.proj===c.proj&&['andamento','espera','revisao','pronto'].includes(y.s)&&(o=t.colide(y.f||[],c.f||[])));return x?{x,o}:null;},
+vagas(){return Math.max(0,S.cfg.max-t.vivos(true).filter(v=>v.org==='hub').length);},
+juntos(antes){const PR={Urgente:0,Alta:1,Normal:2,Baixa:3},vai=[],fica=[],F=t.cards().filter(c=>c.s==='fila'&&!c.vez).sort((a,b)=>((antes||[]).includes(b.id)-(antes||[]).includes(a.id))||PR[a.pr||'Normal']-PR[b.pr||'Normal']);
+F.forEach(c=>{const n=(q,r,a,ir)=>fica.push({c,q,r,a,ir}),det=()=>t.ir(t.url('Conferir',{fila:'detalhar',id:c.id}));let h;
+if(c.falhou)return n('decidir','Parou com erro. Decida antes de repetir.','Decidir',()=>t.ir(t.url('Conferir',{id:c.id})));
+if(c.espera)return n('espera','Entra quando "'+c.espera+'" for gravado.');
+if(!c.c.length)return n('detalhar','Falta dizer quando está pronto.','Detalhar',det);
+if(!(c.f||[]).length)return n('detalhar','Falta dizer em que arquivos mexe.','Detalhar',det);
+if(c.agenda&&c.agenda.rep!=='nunca')return n('agenda','Começa sozinho: '+t.quandoAg(c.agenda)+'.');
+if(h=t.segura(c))return n('preso','"'+h.x.t+'" está com '+h.o+' e ainda não foi gravado.','Ver quem segura',()=>t.janela('cartao',{id:h.x.id}));
+if(c.ia==='Claude'&&t.travada(c.proj))return n('trava','O Claude não está autorizado em '+c.proj+'.','Autorizar',()=>t.autorizaClaude(c.proj));
+const b=vai.find(y=>y.proj===c.proj&&(h=t.colide(y.f,c.f)));if(b)return n('troca','Mexe em '+h+', como "'+b.t+'".','Trocar por este');
+vai.push(c);});return {vai,fica};},
+comecaJuntos(ids){const v=t.vagas(),a=S.mov,M={...S.mov};ids.forEach((id,i)=>{const c=t.card(id);M[id]={...M[id],...(i<v?{s:'andamento',sinal:'agora',desde:t.hora(t.AGORA),ini:t.AGORA-.02,fato:'Começou agora',parado:false,agenda:undefined,vez:false}:{vez:true})};});const n=Math.min(v,ids.length),r=ids.length-n;t.muda({mov:M},(n===1?'1 frente começou.':n+' frentes começaram.')+(r?' '+(r===1?'1 entra':r+' entram')+' quando abrir vaga.':''),()=>t.muda({mov:a},'Desfeito.'),{r:'Acompanhar',ir:()=>t.janela('rodando',{})});},
+// só na demonstração: um passo de um agente sozinho, com o Hub vendo a prova
+anda(id){const c=t.card(id);if(!c||c.s!=='andamento')return;const N=t.hora(t.AGORA),conf={r:'Conferir agora',ir:()=>t.ir(t.url('Conferir',{id}))};
+if(!c.c.length)return t.move(id,{s:'espera',propoe:true,sinal:'agora',pergunta:'Estes critérios provam que ficou pronto?',detalhe:'O @product-manager leu o pedido e propôs 3. Depois do seu sim, @'+(c.depois||'developer')+' começa.',rec:'Aprovar, ou trocar os que não servem.',padrao:'Ninguém começa.',op:['Aprovar e começar','Mudar os critérios'],c:[['O pedido funciona do começo ao fim',0,''],['As checagens do projeto passam',0,''],['Nada fora do pedido mudou',0,'']],h:[[N,'@product-manager propôs 3 critérios','visto']].concat(c.h)},'Critérios propostos. Falta o seu sim.',true,{r:'Ver os critérios',ir:conf.ir});
+const i=c.c.findIndex(x=>x[1]<2),C=c.c.map((x,j)=>j===i?[x[0],2,'exemplo: a checagem passou às '+N]:x),fim=C.every(x=>x[1]===2);
+t.move(id,{c:C,sinal:'agora',parado:false,fato:'Critério com prova',h:[[N,i<0?'Mandou para revisão':'Critério com prova: '+c.c[i][0],'visto']].concat(c.h),...(fim?{s:'revisao',falta:'Revisão feita. Pode aprovar.'}:{})},fim?'Pronto para você conferir: '+c.t:'Mais um critério com prova.',true,fim?conf:null);
+if(fim){const p=t.cards(true).find(x=>x.vez&&x.s==='fila');if(p&&t.vagas())S.mov={...S.mov,[p.id]:{...S.mov[p.id],s:'andamento',vez:false,agenda:undefined,ini:t.AGORA-.02,sinal:'agora',desde:N,fato:'Entrou na vaga que abriu'}};pinta();}},
+// devolver sempre leva o motivo; o agente o recebe junto do pedido
+devolveCom(id,motivo,i){const c=t.card(id),N=t.hora(t.AGORA);t.move(id,{s:'andamento',parado:false,falhou:'',sinal:'agora',desde:N,ini:t.AGORA-.02,fato:'Refazendo o que você apontou',recado:motivo,c:i==null?c.c:c.c.map((y,j)=>j===i?[y[0],0,'']:y),h:[[N,'Você devolveu: '+motivo,'visto']].concat(c.h)},'Devolvido a @'+c.ag+' com o motivo.',false,{r:'Acompanhar',ir:()=>t.janela('cartao',{id})});},
+adia(id,d){const a=S.adia||{};t.muda({adia:{...a,[id]:d}},'Fica para '+t.dia(d)+'.',()=>t.muda({adia:a},'Desfeito.'));},
+adiado:(id)=>((S.adia||{})[id]||0)>t.HOJE,
+// tudo em que a vez é da pessoa, na ordem em que se resolve: decidir, conferir, gravar
+mesa(){const D=t.decide().map(d=>d.id),C=t.cards();return D.concat(C.filter(c=>c.s==='revisao'&&t.completo(c)).map(c=>c.id),C.filter(c=>c.s==='pronto').map(c=>c.id));},
+completo(c){const k=t.conta(c);return k.n>0&&k.ok+k.voce===k.n;},
+aDetalhar(){const PR={Urgente:0,Alta:1,Normal:2,Baixa:3};return t.cards().filter(c=>c.s==='fila'&&!c.espera&&t.prontidao(c).some(p=>!p[1])).sort((a,b)=>PR[a.pr||'Normal']-PR[b.pr||'Normal']).map(c=>c.id);},
+revisoes(){const p=(S.estudo||{}).perg;return p?p.filter(x=>x.d<=0).length:4;},
+temas(){return (S.estudo||{}).temas||[];},
+guardaTema(v,mat,card){const a=S.estudo||{};t.muda({estudo:{...a,temas:[{id:'t'+Date.now(),t:v,m:mat||'',card:card||''}].concat(a.temas||[])}},'Guardado para estudar: '+v,()=>t.muda({estudo:a},'Desfeito.'),{r:'Ver em Estudo',ir:()=>t.ir('Estudo.dc.html#temas')});},
+etiqueta(c){return c.c.map(x=>({k:x[3]==='voce'?'voce':'ok'}));},
+// cada ambiente lembra o projeto que estava filtrado; cada projeto lembra a última tela
+ambiente(a){const A={...S.pfA,[S.amb]:S.pf},p=A[a]||'';t.muda({amb:a,pfA:A,pf:p},p?t.nomeAmb(a)+', ainda só '+p+'.':'',null,p?{r:'Ver todos',ir:()=>t.muda({pf:''},'Mostrando todos os projetos.')}:null);},
+aqui(r,u){return {r,u:u||location.pathname.split('/').pop()};},
+projeto(v){const p=v&&t.proj(v),l=v&&(S.lugar||{})[v],a={pf:S.pf,amb:S.amb};t.muda({pf:v,amb:p&&S.amb!=='tudo'?p.e:S.amb},v?'Mostrando só '+v+'.':'Mostrando todos os projetos.',()=>t.muda(a,'Desfeito.'),l&&l.u!==location.pathname.split('/').pop()?{r:'Continuar em '+(l.r.length>26?l.r.slice(0,25)+'…':l.r),ir:()=>t.ir(l.u)}:null);},
+move(id,p,aviso,semVolta,prox){const antes=S.mov[id];if(aviso)S.antes={...S.antes,[id]:antes||{}};const c0=t.card(id),fecha=p.s==='pronto'&&c0&&c0.s!=='pronto';t.muda({mov:{...S.mov,[id]:{...antes,...p}}},fecha?'Trama fechada. '+aviso:aviso,semVolta?null:()=>t.muda({mov:{...S.mov,[id]:antes}},'Desfeito.'),prox);},
 // prende o Tab numa gaveta da própria tela
 prende(e,sel){if(e.key!=='Tab')return;const R=document.querySelector(sel);if(!R)return;const F=[...R.querySelectorAll('a,button,input,select,textarea,summary')].filter(x=>!x.disabled&&x.getClientRects().length),a=document.activeElement;if(!R.contains(a)){e.preventDefault();F[0].focus();}else if(e.shiftKey&&a===F[0]){e.preventDefault();F.at(-1).focus();}else if(!e.shiftKey&&a===F.at(-1)){e.preventDefault();F[0].focus();}},
 MODS,ESF,COTA,
@@ -342,12 +401,13 @@ divPede(c){const d=t.div(c.id);if(!d||!['fila','andamento'].includes(c.s))return
 janela(j,d){window.dispatchEvent(new CustomEvent('trama:janela',{detail:{j,...d}}));},
 delega(d){window.dispatchEvent(new CustomEvent('trama:delegar',{detail:d||{}}));},
 // ações que valem em qualquer tela. As sem volta abrem confirmação antes
-comeca(id){const c=t.card(id),sem=!c.c.length;if(c.ia==='Claude'&&t.travada(c.proj))return t.autorizaClaude(c.proj,()=>t.comeca(id));t.move(id,{s:'andamento',ag:sem?'product-manager':c.ag,depois:sem?c.ag:'',sinal:'agora',desde:t.hora(t.AGORA),ini:t.AGORA-.02,fato:sem?'Começou a propor os critérios':'Começou agora',parado:false,falhou:'',espera:undefined},'@'+(sem?'product-manager':c.ag)+' começou: '+c.t);},
+comeca(id){const c=t.card(id),sem=!c.c.length;if(c.ia==='Claude'&&t.travada(c.proj))return t.autorizaClaude(c.proj,()=>t.comeca(id));t.move(id,{s:'andamento',ag:sem?'product-manager':c.ag,depois:sem?c.ag:'',sinal:'agora',desde:t.hora(t.AGORA),ini:t.AGORA-.02,fato:sem?'Começou a propor os critérios':'Começou agora',parado:false,falhou:'',espera:undefined,vez:false},'@'+(sem?'product-manager':c.ag)+' começou: '+c.t,false,{r:'Acompanhar',ir:()=>t.janela('cartao',{id})});},
 devolve(id){t.move(id,{s:'fila',parado:false,espera:undefined},'Voltou para "A seguir": '+t.card(id).t);},
 revisa(id){const c=t.card(id),k=t.conta(c);if(k.ok+k.voce<k.n)return t.janela('revisar',{id});t.move(id,{s:'revisao',falta:'Esperando @'+(c.rev||'code-reviewer')+' começar'},'Em revisão: '+c.t);},
-responde(c,i){if(c.envio&&i===0)return t.janela('enviar',{id:c.id});if(i===0)return t.move(c.id,{s:c.id==='card-duplicado'?'sumiu':'andamento',ini:t.AGORA-.02,fato:'Retomou com a sua resposta',sinal:'agora'},'Respondido: '+c.op[0]);t.move(c.id,{s:'fila'},'Respondido: '+c.op[1]);},
+responde(c,i){if(c.propoe){if(i)return t.delega({edita:c.id});return t.move(c.id,{s:'andamento',propoe:false,ag:c.depois||'developer',ini:t.AGORA-.02,desde:t.hora(t.AGORA),fato:'Começou com os critérios aprovados',sinal:'agora'},'@'+(c.depois||'developer')+' começou: '+c.t,false,{r:'Acompanhar',ir:()=>t.janela('cartao',{id:c.id})});}
+if(c.envio&&i===0)return t.janela('enviar',{id:c.id});if(i===0)return t.move(c.id,{s:c.id==='card-duplicado'?'sumiu':'andamento',ini:t.AGORA-.02,fato:'Retomou com a sua resposta',sinal:'agora'},'Respondido: '+c.op[0]);t.move(c.id,{s:'fila'},'Respondido: '+c.op[1]);},
 // o que espera a pessoa: a mesma lista em Hoje, no Quadro e no selo
-decide(){const C=t.cards(),b=(c)=>({id:c.id,c,mk:'mk m-'+c.ag+' e-'+c.e,href:t.url('Cartao',{id:c.id})});return C.filter(c=>c.s==='espera').map(c=>({...b(c),de:'@'+c.ag+' parou '+c.sinal+' · '+c.proj,q:c.pergunta,d:c.detalhe,a:c.op[0],b:c.op[1],sim:()=>t.responde(c,0),nao:()=>t.responde(c,1)}))
+decide(){const C=t.cards().filter(c=>!t.adiado(c.id)),b=(c)=>({id:c.id,c,mk:'mk m-'+c.ag+' e-'+c.e,href:t.url('Cartao',{id:c.id})});return C.filter(c=>c.s==='espera').map(c=>({...b(c),de:'@'+c.ag+' parou '+c.sinal+' · '+c.proj,q:c.pergunta,d:c.detalhe,a:c.op[0],b:c.op[1],sim:()=>t.responde(c,0),nao:()=>t.responde(c,1)}))
 .concat(C.filter(c=>c.s==='fila'&&c.falhou).map(c=>({...b(c),de:'@'+c.ag+' falhou '+c.sinal+' · '+c.proj,q:c.t+' parou com erro',d:c.falhou,a:'Tentar de novo',b:'Ver o registro',sim:()=>t.comeca(c.id),nao:()=>t.janela('exec',{id:c.exec})})))
 .concat(C.filter(c=>c.s==='andamento'&&c.parado).map(c=>({...b(c),de:'@'+c.ag+' sem sinal '+c.sinal+' · '+c.proj,q:'Devolvo para a fila?',d:c.t+'. O que ele mudou continua na pasta.',a:'Devolver para a fila',b:'Esperar mais',sim:()=>t.devolve(c.id),nao:()=>t.move(c.id,{parado:false,ini:8.17,fato:'Esperando sinal'},'Certo. Aviso de novo em 2 horas.')})))
 .concat(C.filter(c=>t.divPede(c)).map(c=>{const f=t.div(c.id).fase;return {...b(c),de:'Claude coordena · '+c.proj,q:t.divPede(c),d:c.t+(f==='plano'?'. Nada roda antes de você aprovar.':f==='juntar'?'. O Claude aprovou todas.':'. As outras continuam.'),a:f==='plano'?'Ver a divisão':f==='juntar'?'Ver e juntar':'Ver o que houve',b:'Abrir cartão',sim:()=>t.divide(c.id),nao:()=>t.janela('cartao',{id:c.id})};}));},
