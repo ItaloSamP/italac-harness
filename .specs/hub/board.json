@@ -532,7 +532,7 @@
       "labels": [],
       "parentTaskId": null,
       "dependsOn": [],
-      "boardLane": "in_review",
+      "boardLane": "closed",
       "assignee": "@qa-engineer",
       "reviewer": "@product-manager",
       "reviewersApproved": [],
@@ -671,7 +671,7 @@
       "labels": [],
       "parentTaskId": null,
       "dependsOn": [],
-      "boardLane": "in_review",
+      "boardLane": "closed",
       "assignee": "@designer",
       "reviewer": "@product-manager",
       "reviewersApproved": [],
@@ -937,9 +937,180 @@
       "githubIssue": null,
       "lastRun": null,
       "createdAt": "2026-12-29T02:49:59.751Z"
+    },
+    "task-hub-trama-t3a-regra-real-de-colisao-de-arquivos-entre-cards": {
+      "priority": "P0",
+      "tier": "T2",
+      "type": "Feature",
+      "environment": "work",
+      "labels": [],
+      "parentTaskId": null,
+      "dependsOn": [],
+      "boardLane": "ready",
+      "assignee": "@developer",
+      "reviewer": null,
+      "reviewersApproved": [
+        "@code-reviewer"
+      ],
+      "sensitiveSurface": false,
+      "userFacing": false,
+      "aiEngine": "mock",
+      "order": 250,
+      "blockedNeedsUser": false,
+      "blockedFrom": null,
+      "archived": false,
+      "archivedAt": null,
+      "expiresAt": null,
+      "schedule": null,
+      "githubIssue": null,
+      "lastRun": null,
+      "createdAt": "2026-12-29T03:13:00.222Z"
+    },
+    "task-hub-um-cartao-principal-com-as-subtarefas-dentro": {
+      "priority": "P0",
+      "tier": "T2",
+      "type": "Feature",
+      "environment": "work",
+      "labels": [],
+      "parentTaskId": null,
+      "dependsOn": [],
+      "boardLane": "in_progress",
+      "assignee": "@designer",
+      "reviewer": null,
+      "reviewersApproved": [],
+      "sensitiveSurface": false,
+      "userFacing": false,
+      "aiEngine": "mock",
+      "order": 260,
+      "blockedNeedsUser": false,
+      "blockedFrom": null,
+      "archived": false,
+      "archivedAt": null,
+      "expiresAt": null,
+      "schedule": null,
+      "githubIssue": null,
+      "lastRun": null,
+      "createdAt": "2026-12-29T03:28:17.439Z"
     }
   },
   "activity": [
+    {
+      "id": "evt-1798515859937-f6gd",
+      "ts": "2026-12-29T03:44:19.937Z",
+      "actor": "user",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-hub-trama-t3a-regra-real-de-colisao-de-arquivos-entre-cards",
+      "message": "IN_REVIEW → READY_TO_COMMIT"
+    },
+    {
+      "id": "evt-1798515859552-udyb",
+      "ts": "2026-12-29T03:44:19.552Z",
+      "actor": "user",
+      "engine": null,
+      "type": "task_updated",
+      "taskId": "task-hub-trama-t3a-regra-real-de-colisao-de-arquivos-entre-cards",
+      "message": "Tarefa atualizada (hub trama t3a regra real de colisao de arquivos entre cards)"
+    },
+    {
+      "id": "evt-1798515697092-i8b8",
+      "ts": "2026-12-29T03:41:37.092Z",
+      "actor": "user",
+      "engine": null,
+      "type": "task_updated",
+      "taskId": "task-hub-trama-t3a-regra-real-de-colisao-de-arquivos-entre-cards",
+      "message": "Tarefa atualizada (hub trama t3a regra real de colisao de arquivos entre cards)"
+    },
+    {
+      "id": "evt-1798514952696-n3ui",
+      "ts": "2026-12-29T03:29:12.696Z",
+      "actor": "user",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-hub-trama-t3a-regra-real-de-colisao-de-arquivos-entre-cards",
+      "message": "IN_PROGRESS → IN_REVIEW"
+    },
+    {
+      "id": "evt-1798514952593-xnsm",
+      "ts": "2026-12-29T03:29:12.593Z",
+      "actor": "user",
+      "engine": null,
+      "type": "ac_updated",
+      "taskId": "task-hub-trama-t3a-regra-real-de-colisao-de-arquivos-entre-cards",
+      "message": "AC #1 concluído"
+    },
+    {
+      "id": "evt-1798514945883-q17n",
+      "ts": "2026-12-29T03:29:05.883Z",
+      "actor": "user",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-hub-um-cartao-principal-com-as-subtarefas-dentro",
+      "message": "PLANNING → IN_PROGRESS"
+    },
+    {
+      "id": "evt-1798514945747-8tyt",
+      "ts": "2026-12-29T03:29:05.747Z",
+      "actor": "user",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-hub-trama-rodada-tres-sobriedade-e-nenhum-recurso-perdido",
+      "message": "IN_REVIEW → SUPERSEDED (task-hub-trama-rodada-quatro-fluxos-de-ponta-a-ponta-e-identidade)"
+    },
+    {
+      "id": "evt-1798514945676-l7wg",
+      "ts": "2026-12-29T03:29:05.676Z",
+      "actor": "user",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-hub-comparar-desenho-novo-com-o-atual-pelo-perfil-do-dono",
+      "message": "IN_REVIEW → SUPERSEDED (task-hub-trama-rodada-quatro-fluxos-de-ponta-a-ponta-e-identidade)"
+    },
+    {
+      "id": "evt-1798514921273-b8qv",
+      "ts": "2026-12-29T03:28:41.273Z",
+      "actor": "user",
+      "engine": null,
+      "type": "task_updated",
+      "taskId": "task-hub-um-cartao-principal-com-as-subtarefas-dentro",
+      "message": "Tarefa atualizada (hub um cartao principal com as subtarefas dentro)"
+    },
+    {
+      "id": "evt-1798514897628-j3ne",
+      "ts": "2026-12-29T03:28:17.628Z",
+      "actor": "user",
+      "engine": null,
+      "type": "ac_updated",
+      "taskId": "task-hub-um-cartao-principal-com-as-subtarefas-dentro",
+      "message": "AC #1 concluído"
+    },
+    {
+      "id": "evt-1798514897441-8h9u",
+      "ts": "2026-12-29T03:28:17.441Z",
+      "actor": "user",
+      "engine": null,
+      "type": "task_created",
+      "taskId": "task-hub-um-cartao-principal-com-as-subtarefas-dentro",
+      "message": "Tarefa criada: hub um cartao principal com as subtarefas dentro"
+    },
+    {
+      "id": "evt-1798513980478-c8w7",
+      "ts": "2026-12-29T03:13:00.478Z",
+      "actor": "user",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-hub-trama-t3a-regra-real-de-colisao-de-arquivos-entre-cards",
+      "message": "PLANNING → IN_PROGRESS"
+    },
+    {
+      "id": "evt-1798513980223-f3ls",
+      "ts": "2026-12-29T03:13:00.223Z",
+      "actor": "user",
+      "engine": null,
+      "type": "task_created",
+      "taskId": "task-hub-trama-t3a-regra-real-de-colisao-de-arquivos-entre-cards",
+      "message": "Tarefa criada: hub trama t3a regra real de colisao de arquivos entre cards"
+    },
     {
       "id": "evt-1798513712964-1r7v",
       "ts": "2026-12-29T03:08:32.964Z",

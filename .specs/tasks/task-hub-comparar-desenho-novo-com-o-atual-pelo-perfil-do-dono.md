@@ -1,6 +1,6 @@
 # Task: hub comparar desenho novo com o atual pelo perfil do dono
 
-## Status: IN_REVIEW
+## Status: SUPERSEDED: task-hub-trama-rodada-quatro-fluxos-de-ponta-a-ponta-e-identidade
 <!-- PLANNING → IN_PROGRESS → IN_REVIEW → READY_TO_COMMIT → COMMITTED → SHIPPED | BLOCKED(<previous>): <reason> | CANCELLED | SUPERSEDED: <task file> -->
 
 ## Source
@@ -53,3 +53,4 @@ none
 - 2026-12-26 — user — tarefa criada
 - 2026-12-26 — @qa-engineer — PLANNING → IN_PROGRESS
 - 2026-12-26 — @qa-engineer — IN_PROGRESS → IN_REVIEW
+- 2026-12-29 — user — IN_REVIEW → SUPERSEDED (task-hub-trama-rodada-quatro-fluxos-de-ponta-a-ponta-e-identidade)

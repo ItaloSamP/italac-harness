@@ -26,6 +26,7 @@ import {
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { ENGINE_IDS } from './engines/index.mjs';
 import { FILES_TBD, TEXT_TBD, explainError } from './keeper.mjs';
+import { planParallel } from './parallel.mjs';
 import { redactSecrets } from './runner.mjs';
 import {
   FILES_PENDING_MESSAGE,
@@ -2591,6 +2592,11 @@ export function createStore(rootDir) {
     return computeQueue(tasks, { agent, today });
   }
 
+  /** Which planned cards can start together (J4). */
+  function getParallel({ today = null } = {}) {
+    return planParallel(listTasks(), { today });
+  }
+
   function getState() {
     const board = readBoard();
     const tasks = listTasks();
@@ -2713,6 +2719,7 @@ export function createStore(rootDir) {
     readIncidents,
     readGates,
     getQueue,
+    getParallel,
     getState,
     watch,
   };

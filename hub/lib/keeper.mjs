@@ -135,7 +135,11 @@ export function diagnose({ tasks, tracking = new Map(), today = localDay(), file
         else if (READ_ONLY_AGENTS.has(agent) || agent === '@committer') add('wrong_agent', 'ask', `${agent} não constrói.`, 'Um agente que escreve', 'Você ou @tech-lead', 'Trocar o agente');
       }
       const clash = findFileOverlaps(task, tasks)[0];
-      if (clash) add('file_conflict', 'wait', `Usa os mesmos arquivos que "${clash.title}", em andamento.`, 'O outro card terminar', byId.get(clash.taskId)?.meta?.assignee || clash.taskId, 'Nenhuma: libera sozinho');
+      if (clash) {
+        const holder = byId.get(clash.taskId);
+        const running = holder?.status === 'IN_PROGRESS';
+        add('file_conflict', 'wait', `Usa os mesmos arquivos que "${clash.title}", que ainda não foi gravado.`, 'O outro card ser gravado', holder?.meta?.assignee || clash.taskId, running ? 'Nenhuma: libera quando ele for gravado' : `Revisar ou gravar "${clash.title}"`);
+      }
       const waiting = findUnmetDependencies(task, tasks).filter((u) => !['MISSING', 'CANCELLED', 'SUPERSEDED'].includes(u.status));
       if (waiting.length) {
         const first = byId.get(waiting[0].taskId);

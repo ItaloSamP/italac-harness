@@ -21,6 +21,7 @@ describe('what a card may commit', () => {
       const t = ready(p, `Card ${i}`, [scope]);
       assert.throws(() => commit(p, t), { code: 'SCOPE_TOO_BROAD' }, scope);
       assert.equal(status(p, t), 'READY_TO_COMMIT');
+      p.store.moveTask(t.id, { toStatus: 'CANCELLED' }); // a ready card holds its files
     }
     assert.equal(git(p.dir, 'rev-parse', 'HEAD'), head);
     assert.equal(git(p.dir, 'diff', '--cached', '--name-only'), '');
@@ -113,7 +114,9 @@ describe('staged states a card may not commit', () => {
     write(p.dir, 'src/gone.js');
     git(p.dir, 'add', 'src/gone.js');
     rmSync(join(p.dir, 'src/gone.js'));
-    refusedUntouched(p, ready(p, 'So o apagado', ['src/gone.js']), 'FILES_NOT_FOUND');
+    const gone = ready(p, 'So o apagado', ['src/gone.js']);
+    refusedUntouched(p, gone, 'FILES_NOT_FOUND');
+    p.store.moveTask(gone.id, { toStatus: 'CANCELLED' }); // a ready card holds its files
     write(p.dir, 'src/a.js');
     const r = commit(p, ready(p, 'Alfa', ['src/**']));
     assert.deepEqual(r.skippedFiles, ['src/gone.js']);

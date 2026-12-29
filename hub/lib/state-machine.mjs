@@ -1,6 +1,8 @@
 // Dual-Board state machine, harness invariants (RN-01..08), required reviewers, and demand queue.
 // Zero dependencies — Node.js v24 native ESM.
 
+import { collidingFiles } from './scope.mjs';
+
 export const STATUSES = Object.freeze([
   'PLANNING',
   'IN_PROGRESS',
@@ -21,6 +23,9 @@ export const BLOCKABLE_PREV_STATUSES = new Set([
   'IN_REVIEW',
   'READY_TO_COMMIT',
 ]);
+
+/** The work of these cards is in the working tree and not committed yet, so they hold their files. */
+export const HOLDING_STATUSES = new Set(['IN_PROGRESS', 'IN_REVIEW', 'READY_TO_COMMIT']);
 
 export const PLANNING_LANES = Object.freeze(['planned', 'scheduled', 'to_fix', 'queued']);
 export const EXECUTION_LANES = Object.freeze([
@@ -372,30 +377,18 @@ export function findUnmetDependencies(task, allTasks = []) {
 }
 
 /**
- * Finds RN-05 file overlaps between `task` and any other task currently `IN_PROGRESS`.
+ * Finds RN-05 file overlaps between `task` and any other card that holds files (HOLDING_STATUSES).
+ * A parent card only groups its children, so the two never hold each other.
  */
 export function findFileOverlaps(task, allTasks = []) {
-  const myFiles = new Set(
-    (task.files || []).map(normalizeFilePath).filter(Boolean),
-  );
-  if (myFiles.size === 0) return [];
-
   const overlaps = [];
   for (const other of allTasks) {
     if (!other || other.id === task.id) continue;
-    if (other.status !== 'IN_PROGRESS') continue;
-    const shared = [];
-    for (const f of other.files || []) {
-      const norm = normalizeFilePath(f);
-      if (norm && myFiles.has(norm)) shared.push(norm);
-    }
-    if (shared.length > 0) {
-      overlaps.push({
-        taskId: other.id,
-        title: other.title || other.id,
-        files: [...new Set(shared)],
-      });
-    }
+    // An archived card is off the board: holding files from there would block with something nobody sees.
+    if (!HOLDING_STATUSES.has(other.status) || other.meta?.archived) continue;
+    if (other.meta?.parentTaskId === task.id || task.meta?.parentTaskId === other.id) continue;
+    const files = collidingFiles(task.files, other.files);
+    if (files.length > 0) overlaps.push({ taskId: other.id, title: other.title || other.id, files });
   }
   return overlaps;
 }
@@ -557,7 +550,7 @@ export function validateTransition(task, options = {}, context = {}) {
         details: { expectedPrev, requested: targetStatus },
       };
     }
-    if (targetStatus === 'IN_PROGRESS') {
+    if (HOLDING_STATUSES.has(targetStatus)) {
       const overlaps = findFileOverlaps(task, allTasks);
       if (overlaps.length > 0) {
         return {
