@@ -1,6 +1,6 @@
 # Task: hub trama t1a rodando agora no servidor com saude do rastreio
 
-## Status: READY_TO_COMMIT
+## Status: SHIPPED
 <!-- PLANNING → IN_PROGRESS → IN_REVIEW → READY_TO_COMMIT → COMMITTED → SHIPPED | BLOCKED(<previous>): <reason> | CANCELLED | SUPERSEDED: <task file> -->
 
 ## Source
@@ -58,3 +58,4 @@ none
 - 2026-12-28 — user — PLANNING → IN_PROGRESS
 - 2026-12-28 — user — IN_PROGRESS → IN_REVIEW
 - 2026-12-29 — user — IN_REVIEW → READY_TO_COMMIT
+- 2026-12-29 — @committer — READY_TO_COMMIT → SHIPPED: merged into master @5904804 and pushed
