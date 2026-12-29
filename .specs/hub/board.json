@@ -749,10 +749,12 @@
       "labels": [],
       "parentTaskId": null,
       "dependsOn": [],
-      "boardLane": "in_progress",
+      "boardLane": "in_review",
       "assignee": "@designer",
       "reviewer": "@product-manager",
-      "reviewersApproved": [],
+      "reviewersApproved": [
+        "user"
+      ],
       "sensitiveSurface": false,
       "userFacing": false,
       "aiEngine": "mock",
@@ -764,6 +766,7 @@
       "expiresAt": null,
       "schedule": null,
       "githubIssue": null,
+      "lastRun": null,
       "createdAt": "2026-12-27T01:07:01.164Z"
     },
     "task-hub-rodando-agora-de-todos-os-projetos-lado-de-leitura": {
@@ -831,10 +834,12 @@
       "labels": [],
       "parentTaskId": null,
       "dependsOn": [],
-      "boardLane": "in_progress",
+      "boardLane": "ready",
       "assignee": "@developer",
       "reviewer": "@code-reviewer",
-      "reviewersApproved": [],
+      "reviewersApproved": [
+        "@code-reviewer"
+      ],
       "sensitiveSurface": false,
       "userFacing": false,
       "aiEngine": "mock",
@@ -846,10 +851,165 @@
       "expiresAt": null,
       "schedule": null,
       "githubIssue": null,
+      "lastRun": null,
       "createdAt": "2026-12-27T01:50:31.608Z"
+    },
+    "task-hub-trava-antiga-do-rastreador-nao-pode-deixar-o-hub-passivo": {
+      "priority": "P0",
+      "tier": "T2",
+      "type": "Feature",
+      "environment": "work",
+      "labels": [],
+      "parentTaskId": null,
+      "dependsOn": [],
+      "boardLane": "ready",
+      "assignee": "@developer",
+      "reviewer": null,
+      "reviewersApproved": [
+        "@code-reviewer"
+      ],
+      "sensitiveSurface": false,
+      "userFacing": false,
+      "aiEngine": "mock",
+      "order": 220,
+      "blockedNeedsUser": false,
+      "blockedFrom": null,
+      "archived": false,
+      "archivedAt": null,
+      "expiresAt": null,
+      "schedule": null,
+      "githubIssue": null,
+      "lastRun": null,
+      "createdAt": "2026-12-29T02:29:30.343Z"
     }
   },
   "activity": [
+    {
+      "id": "evt-1798512150146-dhn3",
+      "ts": "2026-12-29T02:42:30.146Z",
+      "actor": "user",
+      "engine": null,
+      "type": "task_updated",
+      "taskId": "task-hub-trama-rodada-quatro-fluxos-de-ponta-a-ponta-e-identidade",
+      "message": "Tarefa atualizada (hub trama rodada quatro fluxos de ponta a ponta e identidade)"
+    },
+    {
+      "id": "evt-1798512150092-umbx",
+      "ts": "2026-12-29T02:42:30.092Z",
+      "actor": "user",
+      "engine": null,
+      "type": "ac_updated",
+      "taskId": "task-hub-trama-rodada-quatro-fluxos-de-ponta-a-ponta-e-identidade",
+      "message": "AC #2 concluído"
+    },
+    {
+      "id": "evt-1798512103210-xiqq",
+      "ts": "2026-12-29T02:41:43.210Z",
+      "actor": "user",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-hub-trama-rodada-quatro-fluxos-de-ponta-a-ponta-e-identidade",
+      "message": "IN_PROGRESS → IN_REVIEW"
+    },
+    {
+      "id": "evt-1798511873710-inpk",
+      "ts": "2026-12-29T02:37:53.710Z",
+      "actor": "user",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-hub-trava-antiga-do-rastreador-nao-pode-deixar-o-hub-passivo",
+      "message": "IN_REVIEW → READY_TO_COMMIT"
+    },
+    {
+      "id": "evt-1798511873666-z2kn",
+      "ts": "2026-12-29T02:37:53.666Z",
+      "actor": "user",
+      "engine": null,
+      "type": "task_updated",
+      "taskId": "task-hub-trava-antiga-do-rastreador-nao-pode-deixar-o-hub-passivo",
+      "message": "Tarefa atualizada (hub trava antiga do rastreador nao pode deixar o Hub passivo)"
+    },
+    {
+      "id": "evt-1798511873613-cpd8",
+      "ts": "2026-12-29T02:37:53.613Z",
+      "actor": "user",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-hub-agente-parado-por-limite-de-uso-nao-pode-aparecer-trabal",
+      "message": "IN_REVIEW → READY_TO_COMMIT"
+    },
+    {
+      "id": "evt-1798511873549-suhb",
+      "ts": "2026-12-29T02:37:53.549Z",
+      "actor": "user",
+      "engine": null,
+      "type": "task_updated",
+      "taskId": "task-hub-agente-parado-por-limite-de-uso-nao-pode-aparecer-trabal",
+      "message": "Tarefa atualizada (hub agente parado por limite de uso nao pode aparecer trabalhando)"
+    },
+    {
+      "id": "evt-1798511370876-sbqe",
+      "ts": "2026-12-29T02:29:30.876Z",
+      "actor": "user",
+      "engine": null,
+      "type": "task_updated",
+      "taskId": "task-hub-agente-parado-por-limite-de-uso-nao-pode-aparecer-trabal",
+      "message": "Tarefa atualizada (hub agente parado por limite de uso nao pode aparecer trabalhando)"
+    },
+    {
+      "id": "evt-1798511370837-1lyc",
+      "ts": "2026-12-29T02:29:30.837Z",
+      "actor": "user",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-hub-trava-antiga-do-rastreador-nao-pode-deixar-o-hub-passivo",
+      "message": "IN_PROGRESS → IN_REVIEW"
+    },
+    {
+      "id": "evt-1798511370668-darv",
+      "ts": "2026-12-29T02:29:30.668Z",
+      "actor": "user",
+      "engine": null,
+      "type": "ac_updated",
+      "taskId": "task-hub-trava-antiga-do-rastreador-nao-pode-deixar-o-hub-passivo",
+      "message": "AC #1 concluído"
+    },
+    {
+      "id": "evt-1798511370613-2jsr",
+      "ts": "2026-12-29T02:29:30.613Z",
+      "actor": "user",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-hub-trava-antiga-do-rastreador-nao-pode-deixar-o-hub-passivo",
+      "message": "PLANNING → IN_PROGRESS"
+    },
+    {
+      "id": "evt-1798511370345-m6lz",
+      "ts": "2026-12-29T02:29:30.345Z",
+      "actor": "user",
+      "engine": null,
+      "type": "task_created",
+      "taskId": "task-hub-trava-antiga-do-rastreador-nao-pode-deixar-o-hub-passivo",
+      "message": "Tarefa criada: hub trava antiga do rastreador nao pode deixar o Hub passivo"
+    },
+    {
+      "id": "evt-1798511156644-bhik",
+      "ts": "2026-12-29T02:25:56.645Z",
+      "actor": "user",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-hub-agente-parado-por-limite-de-uso-nao-pode-aparecer-trabal",
+      "message": "IN_PROGRESS → IN_REVIEW"
+    },
+    {
+      "id": "evt-1798511156545-bzv0",
+      "ts": "2026-12-29T02:25:56.545Z",
+      "actor": "user",
+      "engine": null,
+      "type": "ac_updated",
+      "taskId": "task-hub-agente-parado-por-limite-de-uso-nao-pode-aparecer-trabal",
+      "message": "AC #1 concluído"
+    },
     {
       "id": "evt-1798336419089-flb9",
       "ts": "2026-12-27T01:53:39.089Z",

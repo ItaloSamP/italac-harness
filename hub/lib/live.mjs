@@ -125,14 +125,20 @@ function runningIn({ id, name, path, runs = [], ownBoard = true }, now, activity
   ];
   if (!found.length) return [];
   const signals = lastSignals(path, now);
+  // Empty after a restart, and in a project without the hook: card changes are then the only sign there is.
+  const toolsReported = Boolean(activity?.reporting?.has(id));
   return found.flatMap((f) => {
     const agent = agentName(f.agent);
     const started = Date.parse(f.startedAt);
     if (!agent || !Number.isFinite(started) || started > now + CLOCK_SLACK_MS) return [];
     const used = activity?.agents.get(f.id) ?? null;
     // The process of a run is a child of this hub, or was just found alive.
-    const last = f.runId || f.alive ? now : Math.max(started, used ? Date.parse(used.at) : 0, ...f.taskIds.map((t) => signals.get(t) ?? 0));
-    if (!f.runId && now - started >= AGENT_TTL_MS) return []; // same limit as the board: its end was never reported
+    const seen = Math.max(started, used ? Date.parse(used.at) : 0);
+    // Where tool use is reported, only it says an agent is alive: others change the same card.
+    const others = used || (toolsReported && f.id.startsWith('agent:')) ? [] : f.taskIds.map((t) => signals.get(t) ?? 0);
+    const last = f.runId || f.alive ? now : Math.max(seen, ...others);
+    // Counted from its own last sign, not its start: an agent cut by a usage limit can be sent back to work days later.
+    if (!f.runId && now - seen >= AGENT_TTL_MS) return []; // its end was never reported (the board counts from the start)
     return [{
       id: f.id,
       project: { id, name },

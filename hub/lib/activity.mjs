@@ -24,6 +24,7 @@ export function createActivity({ now = Date.now } = {}) {
   const roots = new Map();
   let recent = []; // newest first
   let sessions = 0;
+  const reporting = new Set(); // projects that ever reported a tool; the limits below never forget them
 
   return {
     /** Project id of a folder. Looking it up reads every listed project, too slow for each tool call, so it is remembered. */
@@ -48,6 +49,7 @@ export function createActivity({ now = Date.now } = {}) {
       const id = isAgent ? mapKey : actors.get(mapKey)?.id ?? `session:${(sessions += 1)}`;
       const agent = isAgent && typeof input.agent === 'string' && AGENT_RE.test(input.agent) ? `@${input.agent.replace(/^@/, '')}` : null;
       const entry = { id, projectId, agent, activity: { tool: input.tool, path: insidePath(input.path), at: new Date(now()).toISOString() } };
+      if (projectId) reporting.add(projectId);
       actors.delete(mapKey);
       actors.set(mapKey, entry);
       if (actors.size > MAX_ACTORS) actors.delete(actors.keys().next().value);
@@ -60,6 +62,7 @@ export function createActivity({ now = Date.now } = {}) {
         agents: new Map(all.filter((a) => a.id.startsWith('agent:')).map((a) => [a.id, a.activity])),
         sessions: all.filter((a) => a.id.startsWith('session:')),
         recent,
+        reporting: new Set(reporting),
       };
     },
   };

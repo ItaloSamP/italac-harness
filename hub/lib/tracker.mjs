@@ -37,6 +37,8 @@ const COPY_WINDOW_MS = 10_000; // between a late answer and the line the hook wr
 const MAX_DISPATCH_IDS = 200;
 const CLOSED_RE = /^(COMMITTED|SHIPPED|CANCELLED|SUPERSEDED)/;
 const MAX_SPOOL_BYTES = 1024 * 1024;
+const LOCK_STALE_MS = 120_000; // the holder rewrites its lock on every scan; its PID alone may be another program by now
+const LOCK_LOST = Symbol('lock lost');
 const MAX_AGENTS = 200;
 const MAX_SEEN = 5000;
 const SEEN_TTL_MS = 24 * 3600_000;
@@ -500,6 +502,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
         if (now() - last >= staleAfterMs) why = `nada mais a comitar em ${where}`;
       } else if (branches.main && await landed(where, branches.main, state.drafts[t.id]?.paths || [])) why = `${where} já está em ${branches.main}`;
       if (!why) continue;
+      assertMine();
       store.archiveTask(t.id, { actor: 'hub' });
       state.closedDrafts = [...state.closedDrafts, t.id].slice(-500);
       delete state.drafts[t.id];
@@ -518,6 +521,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     const isNew = (c) => !state.commits.includes(c.hash) && !state.undoneCommits.includes(c.hash);
     const unseen = parseGitLog(commitsOut).filter(isNew);
     const ids = await patchIds(wt.path, unseen.map((c) => c.hash));
+    assertMine();
     for (const c of unseen) c.patchId = ids.get(c.hash) || null; // merge and empty commits have none; they carry no files, so they move nothing
     store.assertBoardReadable(); // before the baseline moves: the next scan sees the same changes again
     const files = {};
@@ -566,10 +570,19 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
   };
 
   async function doScan() {
-    if (!holdsLock && !acquire()) {
+    if (!keepLock()) {
       load(); // another hub writes; this one only shows
       return;
     }
+    try {
+      await trackChanges();
+    } catch (err) {
+      if (err !== LOCK_LOST) throw err;
+      load(); // taken over in the middle: what was read here is dropped, the other hub reads it again
+    }
+  }
+
+  async function trackChanges() {
     const size = events.size;
     const mark = appended;
     let worktrees;
@@ -580,6 +593,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
       reason = 'Pasta sem git: só eventos de agentes são acompanhados.';
       worktrees = [];
     }
+    assertMine();
     if (store.boardProblem()) return; // status() says why; nothing is consumed, so nothing is lost
     ingestSpool();
     const claims = state.claims; // one that arrives during this scan waits for the next: its files may be read already
@@ -590,11 +604,13 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
       try {
         await scanWorktree(wt);
       } catch (err) {
+        if (err === LOCK_LOST) throw err;
         allRead = false;
         reason = `Worktree não lido: ${basename(wt.path)} (${err?.code || 'git'})`;
       }
     }
     if (allRead && !store.boardProblem()) await closeDrafts(worktrees, branches);
+    assertMine();
     if (store.boardProblem()) state.claims = [...claims, ...state.claims];
     else for (const claim of claims) settleClaim(claim, worktrees);
     state.seen = Object.fromEntries(Object.entries(state.seen).filter(([, at]) => now() - at < SEEN_TTL_MS).slice(-MAX_SEEN));
@@ -698,6 +714,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
 
   function ingestAgentEvent(input, { ts = null } = {}) {
     if (!state) load();
+    if (holdsLock) keepLock();
     if (!ts) readQueued(); // a direct event may be the second half of one that waits in the spool
     const kind = input?.event;
     const agentRaw = String(input?.agent || '').trim();
@@ -827,6 +844,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
 
   // ---- undo ----
   function undo(eventId, { actor = 'user' } = {}) {
+    if (holdsLock) keepLock();
     if (mode === 'passive') throw new StoreError('TRACKER_PASSIVE', 'Outro processo do Hub acompanha este projeto.', 409);
     if (!state) load();
     const event = events.get(String(eventId));
@@ -913,11 +931,41 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
   }
 
   // ---- lifecycle ----
+  const lockLine = () => JSON.stringify({ pid: process.pid, at: new Date(now()).toISOString() });
+
+  /** Renews the lock this hub holds. False once another hub has taken it over: nothing more may be written. */
+  function stillMine() {
+    if (!holdsLock) return false;
+    try {
+      const holder = JSON.parse(readFileSync(lockPath, 'utf8'));
+      if (holder?.pid && holder.pid !== process.pid) {
+        holdsLock = false;
+        mode = 'passive';
+        return false;
+      }
+    } catch {
+      // gone or half written: written again below
+    }
+    try {
+      writeFileSync(lockPath, lockLine());
+    } catch {
+      // tried again at the next step
+    }
+    return true;
+  }
+
+  const keepLock = () => stillMine() || acquire();
+
+  /** Called after every wait of a scan: the computer may have slept, or git hung, for longer than the lock lasts. */
+  function assertMine() {
+    if (!stillMine()) throw LOCK_LOST;
+  }
+
   function acquire() {
     mkdirSync(dir, { recursive: true });
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        writeFileSync(lockPath, JSON.stringify({ pid: process.pid, at: new Date(now()).toISOString() }), { flag: 'wx' });
+        writeFileSync(lockPath, lockLine(), { flag: 'wx' });
         holdsLock = true;
         mode = 'active';
         load();
@@ -930,7 +978,9 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
         } catch {
           holder = null;
         }
-        if (holder?.pid && holder.pid !== process.pid && isAlive(holder.pid)) {
+        const age = now() - Date.parse(holder?.at); // without a date both tests are false: the PID is then all there is
+        const silent = age > LOCK_STALE_MS || age < -CLOCK_SLACK_MS; // a date ahead of this clock proves nothing
+        if (holder?.pid && holder.pid !== process.pid && isAlive(holder.pid) && !silent) {
           mode = 'passive';
           return false;
         }
@@ -971,7 +1021,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
       holdsLock = false;
       mode = 'idle';
       try {
-        unlinkSync(lockPath);
+        if (JSON.parse(readFileSync(lockPath, 'utf8'))?.pid === process.pid) unlinkSync(lockPath);
       } catch {
         // already gone
       }

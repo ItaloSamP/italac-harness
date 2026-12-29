@@ -207,6 +207,57 @@ describe('self-tracking from git', () => {
   });
 });
 
+describe('the tracker lock', () => {
+  const LOCK = '.specs/logs/hub/tracker.lock';
+  const lock = (p) => JSON.parse(readFileSync(join(p.dir, LOCK), 'utf8'));
+  const ago = (ms) => new Date(Date.now() - ms).toISOString();
+
+  it('is taken from a live PID that stopped rewriting it: the number can belong to another program', async () => {
+    const p = project();
+    write(p.dir, LOCK, JSON.stringify({ pid: process.ppid, at: ago(3600_000) }));
+    await p.tracker.scan();
+    assert.equal(p.tracker.status().mode, 'active');
+    assert.equal(lock(p).pid, process.pid);
+  });
+
+  it('is left alone while fresh, is rewritten by its holder and is given up to a newer holder', async () => {
+    const p = project();
+    await p.tracker.scan();
+    write(p.dir, LOCK, JSON.stringify({ pid: process.pid, at: ago(3600_000) }));
+    await p.tracker.scan();
+    assert.ok(Date.now() - Date.parse(lock(p).at) < 60_000);
+
+    write(p.dir, LOCK, JSON.stringify({ pid: process.ppid, at: ago(1000) }));
+    await p.tracker.scan();
+    assert.equal(p.tracker.status().mode, 'passive');
+    assert.equal(lock(p).pid, process.ppid);
+  });
+
+  it('lost in the middle of a scan, nothing more is written and the lock of the other hub stays', async () => {
+    const p = project();
+    const card = p.card('Alfa', ['src/a.js']);
+    await p.tracker.scan();
+    write(p.dir, 'src/a.js');
+    const running = p.tracker.scan(); // waiting on git from here on
+    const state = '.specs/logs/hub/tracker-state.json';
+    const theirs = readFileSync(join(p.dir, state), 'utf8');
+    write(p.dir, LOCK, JSON.stringify({ pid: process.ppid, at: ago(1000) }));
+    await running;
+    assert.equal(p.tracker.status().mode, 'passive');
+    assert.equal(readFileSync(join(p.dir, state), 'utf8'), theirs);
+    assert.equal(status(p, card), 'PLANNING');
+    await p.tracker.stop();
+    assert.equal(lock(p).pid, process.ppid);
+  });
+
+  it('a lock dated ahead of this clock does not keep the hub passive', async () => {
+    const p = project();
+    write(p.dir, LOCK, JSON.stringify({ pid: process.ppid, at: ago(-3600_000) }));
+    await p.tracker.scan();
+    assert.equal(p.tracker.status().mode, 'active');
+  });
+});
+
 describe('agent dispatches', () => {
   it('start moves to IN_PROGRESS; finish is a claim, and the hub looks at git before IN_REVIEW', async () => {
     const p = project();

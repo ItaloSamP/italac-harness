@@ -4,6 +4,7 @@ import http from 'node:http';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { loadAgentToken } from '../lib/agent-token.mjs';
+import { createActivity } from '../lib/activity.mjs';
 import { listLive } from '../lib/live.mjs';
 import { createStore } from '../lib/store.mjs';
 import { createServer } from '../server.mjs';
@@ -69,6 +70,52 @@ describe('listLive', () => {
       ['@designer', 'no_signal', ago(40)],
       ['@developer', 'working', ago(3)],
     ]);
+  });
+
+  it('where tool use is reported, only it says an agent is alive: a resumed one returns, a stopped one is quiet', () => {
+    const p = folder('alfa');
+    const card = p.card('Um');
+    const started = (agent, minutes) => ({ agent, session: 's', taskIds: [card.id], startedAt: ago(minutes) });
+    p.agents({
+      resumed: started('@designer', 2000), // cut by a usage limit, never reported its end, sent back to work
+      stopped: started('@developer', 90),
+      silent: started('@explorer', 60),
+    });
+    write(p.dir, EVENTS, JSON.stringify({ id: 'e', source: 'files', undoneAt: null, taskId: card.id, ts: ago(1) })); // someone else
+    const used = (minutes) => ({ tool: 'Read', path: null, at: ago(minutes) });
+    const agents = new Map([['agent:resumed', used(2)], ['agent:stopped', used(50)]]);
+    const activity = { agents, sessions: [], recent: [], reporting: new Set(['alfa']) };
+    const { running } = listLive({ projects: [p.entry], activity, now: NOW });
+    assert.deepEqual(running.map((r) => [r.agent, r.state, r.lastSignalAt]), [
+      ['@explorer', 'no_signal', ago(60)],
+      ['@developer', 'no_signal', ago(50)],
+      ['@designer', 'working', ago(2)],
+    ]);
+  });
+
+  it('a busy second project never brings a stopped agent back, and the 6 h count from its last tool use', () => {
+    const p = folder('alfa');
+    const card = p.card('Um');
+    let clock = NOW - 50 * 60_000;
+    const activity = createActivity({ now: () => clock });
+    activity.record({ tool: 'Read', agentId: 'stopped', agent: 'developer' }, 'alfa');
+    clock = NOW - 361 * 60_000;
+    activity.record({ tool: 'Read', agentId: 'gone', agent: 'designer' }, 'alfa');
+    clock = NOW;
+    for (let i = 0; i < 250; i += 1) activity.record({ tool: 'Read', agentId: `busy${i}`, agent: 'developer' }, 'beta');
+    const started = (agent, minutes) => ({ agent, session: 's', taskIds: [card.id], startedAt: ago(minutes) });
+    p.agents({ stopped: started('@developer', 90), gone: started('@designer', 400), silent: started('@explorer', 60) });
+    write(p.dir, EVENTS, JSON.stringify({ id: 'e', source: 'files', undoneAt: null, taskId: card.id, ts: ago(1) }));
+    const { running } = listLive({ projects: [p.entry], activity: activity.snapshot(), now: NOW });
+    assert.deepEqual(running.map((r) => [r.agent, r.state]), [['@explorer', 'no_signal'], ['@developer', 'no_signal']]);
+  });
+
+  it('an agent whose last tool use is older than 6 h leaves the list', () => {
+    const p = folder('alfa');
+    const activity = createActivity({ now: () => NOW - 361 * 60_000 });
+    activity.record({ tool: 'Read', agentId: 'gone', agent: 'designer' }, 'alfa');
+    p.agents({ gone: { agent: '@designer', session: 's', taskIds: [], startedAt: ago(400) } });
+    assert.deepEqual(listLive({ projects: [p.entry], activity: activity.snapshot(), now: NOW }).running, []);
   });
 
   it('tells waiting for the user from waiting for another card', () => {
