@@ -4,7 +4,7 @@
 // Zero dependencies — Node.js v24 native ESM.
 
 import { StoreError } from './store.mjs';
-import { AGENT_RE } from './tracker.mjs';
+import { AGENT_RE, QUIET_MS } from './tracker.mjs';
 
 const MAX_ACTORS = 200;
 const MAX_RECENT = 30;
@@ -46,9 +46,12 @@ export function createActivity({ now = Date.now } = {}) {
       }
       const mapKey = `${isAgent ? 'agent' : 'session'}:${key}`;
       // The page receives a number, never the session.
-      const id = isAgent ? mapKey : actors.get(mapKey)?.id ?? `session:${(sessions += 1)}`;
+      const before = actors.get(mapKey);
+      const id = isAgent ? mapKey : before?.id ?? `session:${(sessions += 1)}`;
       const agent = isAgent && typeof input.agent === 'string' && AGENT_RE.test(input.agent) ? `@${input.agent.replace(/^@/, '')}` : null;
-      const entry = { id, projectId, agent, activity: { tool: input.tool, path: insidePath(input.path), at: new Date(now()).toISOString() } };
+      const at = new Date(now()).toISOString();
+      const cameBack = before && Date.parse(at) - Date.parse(before.activity.at) >= QUIET_MS;
+      const entry = { id, projectId, agent, resumedAt: cameBack ? at : before?.resumedAt ?? null, activity: { tool: input.tool, path: insidePath(input.path), at } };
       if (projectId) reporting.add(projectId);
       actors.delete(mapKey);
       actors.set(mapKey, entry);
@@ -60,6 +63,7 @@ export function createActivity({ now = Date.now } = {}) {
       const all = [...actors.values()].reverse();
       return {
         agents: new Map(all.filter((a) => a.id.startsWith('agent:')).map((a) => [a.id, a.activity])),
+        resumed: new Map(all.filter((a) => a.id.startsWith('agent:') && a.resumedAt).map((a) => [a.id, a.resumedAt])),
         sessions: all.filter((a) => a.id.startsWith('session:')),
         recent,
         reporting: new Set(reporting),

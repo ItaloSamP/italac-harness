@@ -84,6 +84,10 @@ export const api = {
     return request('/api/state');
   },
 
+  getLive() {
+    return request('/api/live', { signal: AbortSignal.timeout(20_000) }); // a request that hangs would silence the warning
+  },
+
   getEngines() {
     return request('/api/engines');
   },

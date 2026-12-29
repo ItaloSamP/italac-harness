@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -255,6 +255,169 @@ describe('the tracker lock', () => {
     write(p.dir, LOCK, JSON.stringify({ pid: process.ppid, at: ago(-3600_000) }));
     await p.tracker.scan();
     assert.equal(p.tracker.status().mode, 'active');
+  });
+});
+
+describe('tracking health', () => {
+  const LOCK = '.specs/logs/hub/tracker.lock';
+  const NOW = Date.parse('2026-12-28T12:00:00.000Z');
+  const iso = (ms) => new Date(ms).toISOString();
+  /** A tracker with a clock of its own, whose timer never fires during the test. */
+  function watched(p, clock, intervalMs = 60_000) {
+    const tracker = createTracker({ store: p.store, now: () => clock.now });
+    cleanups.push(() => tracker.stop());
+    return { tracker, start: () => tracker.start(intervalMs), told: () => { const { health, since } = tracker.status(); return [health, since]; } };
+  }
+
+  it('off, then starting, then ok', async () => {
+    const p = project();
+    const { tracker, start, told } = watched(p, { now: NOW });
+    assert.deepEqual(told(), ['off', null]);
+    start();
+    assert.deepEqual(told(), ['starting', null]);
+    await tracker.scan();
+    assert.deepEqual(told(), ['ok', null]);
+    await tracker.stop();
+    assert.deepEqual(told(), ['off', null]);
+  });
+
+  it('another process that keeps the lock: passive since the first time, and a full wait again after taking over', async () => {
+    const p = project();
+    const clock = { now: NOW };
+    const { tracker, start, told } = watched(p, clock);
+    const renew = () => write(p.dir, LOCK, JSON.stringify({ pid: process.ppid, at: iso(clock.now) }));
+    renew();
+    start();
+    await tracker.scan();
+    assert.deepEqual(told(), ['passive', iso(NOW)]);
+    clock.now += 10 * 60_000;
+    renew();
+    await tracker.scan();
+    assert.deepEqual(told(), ['passive', iso(NOW)]);
+
+    clock.now += 10 * 60_000; // the other one died
+    const scan = tracker.scan();
+    assert.deepEqual(told(), ['starting', null], 'not stopped: it was not its turn until now');
+    await scan;
+    assert.deepEqual(told(), ['ok', null]);
+    clock.now += 60_000;
+    renew();
+    await tracker.scan();
+    assert.deepEqual(told(), ['passive', iso(clock.now)], 'a new date when it happens again');
+  });
+
+  it('a scan that always fails is stopped, although the mode stays active', async () => {
+    const p = project();
+    const clock = { now: NOW };
+    const { tracker, start, told } = watched(p, clock);
+    start();
+    await tracker.scan();
+    clock.now += 60_000;
+    const last = clock.now;
+    await tracker.scan();
+    rmSync(join(p.dir, '.specs/logs/hub/tracker-state.json'));
+    mkdirSync(join(p.dir, '.specs/logs/hub/tracker-state.json')); // a folder in its place: it cannot be saved
+    clock.now = last + 5 * 60_000;
+    await assert.rejects(tracker.scan());
+    assert.deepEqual(told(), ['ok', null]);
+    clock.now += 1;
+    await assert.rejects(tracker.scan());
+    assert.deepEqual(told(), ['stopped', iso(last)]);
+    assert.equal(tracker.status().mode, 'active');
+  });
+
+  it('without any scan it counts from the start, and a long interval waits for 4 of them', async () => {
+    const p = project();
+    mkdirSync(join(p.dir, '.specs/logs/hub/tracker-state.json'), { recursive: true });
+    const clock = { now: NOW };
+    const { tracker, start, told } = watched(p, clock, 10 * 60_000);
+    start();
+    await assert.rejects(tracker.scan());
+    clock.now += 40 * 60_000;
+    assert.deepEqual(told(), ['starting', null]);
+    clock.now += 1;
+    assert.deepEqual(told(), ['stopped', iso(NOW)]);
+  });
+
+  it('an unreadable board is board_problem, never stopped, not even right after the repair', async () => {
+    const p = project();
+    p.card('Alfa', ['src/a.js']);
+    const clock = { now: NOW };
+    const { tracker, start, told } = watched(p, clock);
+    start();
+    await tracker.scan();
+    const boardFile = join(p.dir, '.specs/hub/board.json');
+    const good = readFileSync(boardFile);
+    writeFileSync(boardFile, '<<<<<<< HEAD');
+    clock.now += 60 * 60_000;
+    await tracker.scan();
+    assert.deepEqual(told(), ['board_problem', null]);
+    writeFileSync(boardFile, good);
+    assert.deepEqual(told(), ['ok', null]);
+  });
+
+  it('a folder without cards, or the worktree of another checkout, is unavailable even with tracking off', () => {
+    const p = project();
+    const bare = join(tempDir(), 'bare');
+    mkdirSync(bare);
+    write(p.v2, '.specs/tasks/.gitkeep', '');
+    for (const dir of [bare, p.v2]) {
+      const { start, told } = watched({ store: createStore(dir) }, { now: NOW });
+      assert.deepEqual(told(), ['unavailable', null]);
+      start();
+      assert.deepEqual(told(), ['unavailable', null]);
+    }
+  });
+});
+
+describe('an agent that came back', () => {
+  const NOW = Date.parse('2026-12-28T12:00:00.000Z');
+  const iso = (ms) => new Date(ms).toISOString();
+  const saved = (p, id) => JSON.parse(readFileSync(join(p.dir, '.specs/logs/hub/tracker-state.json'), 'utf8')).agents[id];
+  function setup() {
+    const p = project();
+    const clock = { now: NOW };
+    const tracker = createTracker({ store: p.store, now: () => clock.now });
+    const t = p.card('Alfa', ['src/a.js']);
+    const send = (event, extra = {}) => tracker.ingestAgentEvent({ event, agent: 'developer', session: 's', agentId: 'a1', taskIds: [t.id], ...extra });
+    return { p, clock, tracker, t, send };
+  }
+
+  it('after its finish: the first start has no return date, the second has one', () => {
+    const { p, clock, send } = setup();
+    send('start');
+    assert.equal(saved(p, 'a1').resumedAt, undefined);
+    clock.now += 60_000;
+    send('finish', { status: 'DONE' });
+    clock.now += 60_000;
+    send('start');
+    assert.deepEqual([saved(p, 'a1').startedAt, saved(p, 'a1').resumedAt], [iso(clock.now), iso(clock.now)]);
+  });
+
+  it('cut off without a finish: a start 30 min later only leaves the date; a copy of a start leaves nothing', () => {
+    const { p, clock, tracker, t, send } = setup();
+    send('start');
+    p.store.moveTask(t.id, { toStatus: 'PLANNING' });
+    const events = tracker.list().length;
+    const nothing = (message) => assert.deepEqual([saved(p, 'a1').startedAt, saved(p, 'a1').resumedAt], [iso(NOW), undefined], message);
+    clock.now += 3000;
+    send('start');
+    nothing('a copy seconds later');
+    clock.now = NOW + 30 * 60_000 - 1;
+    send('start');
+    nothing('just under 30 min');
+    tracker.ingestAgentEvent({ event: 'start', agent: 'developer', agentId: 'a1' }, { ts: iso(NOW + 24 * 3600_000) });
+    nothing('a date from the future');
+
+    clock.now = NOW + 40 * 60_000;
+    assert.deepEqual(send('start'), []);
+    const back = iso(clock.now);
+    assert.deepEqual([saved(p, 'a1').startedAt, saved(p, 'a1').resumedAt], [iso(NOW), back]);
+    clock.now += 3000;
+    send('start');
+    assert.equal(saved(p, 'a1').resumedAt, back, 'a copy of the return');
+    assert.equal(tracker.list().length, events);
+    assert.equal(status(p, t), 'PLANNING');
   });
 });
 

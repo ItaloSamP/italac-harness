@@ -31,6 +31,8 @@ const MAX_WORKTREES = 12;
 const MAX_NEW_COMMITS = 50;
 const MERGE_WINDOW_MS = 10 * 60_000;
 export const AGENT_TTL_MS = 6 * 3600_000;
+export const QUIET_MS = 30 * 60_000; // without a sign for this long, nobody can say it is working
+const STOPPED_MIN_MS = 5 * 60_000; // no complete scan for this long, or for 4 intervals if longer: tracking stopped
 const DISPATCH_TTL_MS = 10 * 60_000; // a dispatch that never started was refused
 const FRESH_DISPATCH_MS = 60_000; // a start takes a recent dispatch before an older one that may never start
 const COPY_WINDOW_MS = 10_000; // between a late answer and the line the hook wrote to the spool instead
@@ -166,6 +168,9 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
   let mode = 'idle'; // idle | active | passive | unavailable
   let reason = null;
   let lastScanAt = null;
+  let scanEveryMs = 0;
+  let watchingSince = null; // from here on a complete scan is expected
+  let passiveSince = null;
 
   // ---- persistence ----
   function load() {
@@ -594,7 +599,10 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
       worktrees = [];
     }
     assertMine();
-    if (store.boardProblem()) return; // status() says why; nothing is consumed, so nothing is lost
+    if (store.boardProblem()) {
+      watchingSince = now(); // after the repair, the time it could not be read does not count as stopped
+      return; // status() says why; nothing is consumed, so nothing is lost
+    }
     ingestSpool();
     const claims = state.claims; // one that arrives during this scan waits for the next: its files may be read already
     state.claims = [];
@@ -615,8 +623,8 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     else for (const claim of claims) settleClaim(claim, worktrees);
     state.seen = Object.fromEntries(Object.entries(state.seen).filter(([, at]) => now() - at < SEEN_TTL_MS).slice(-MAX_SEEN));
     tidy();
-    lastScanAt = new Date(now()).toISOString();
     saveState();
+    lastScanAt = new Date(now()).toISOString(); // only now: one that could not be saved is not complete
     if (events.size !== size || appended !== mark) onChange('tracking');
   }
 
@@ -712,6 +720,16 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     });
   }
 
+  /** A start long after the last one, with no finish between: an agent that was cut off came back. Only the date is kept. */
+  function noteReturn(agentId, at) {
+    const running = Object.hasOwn(state.agents, agentId) ? state.agents[agentId] : null;
+    const started = Date.parse(at);
+    if (!running || started > now() + CLOCK_SLACK_MS || !(started - Date.parse(running.resumedAt ?? running.startedAt) >= QUIET_MS)) return;
+    running.resumedAt = at;
+    saveState();
+    onChange('agent');
+  }
+
   function ingestAgentEvent(input, { ts = null } = {}) {
     if (!state) load();
     if (holdsLock) keepLock();
@@ -746,7 +764,10 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     if (kind !== 'dispatch' && agentId) {
       const type = `agent_${kind}`;
       const own = [...events.values()].filter((e) => e.source === 'agent' && e.evidence.agentId === agentId);
-      if (own.at(-1)?.type === type || own.some((e) => e.type === type && Math.abs(Date.parse(e.ts) - Date.parse(at)) < 5000)) return out;
+      if (own.at(-1)?.type === type || own.some((e) => e.type === type && Math.abs(Date.parse(e.ts) - Date.parse(at)) < 5000)) {
+        if (kind === 'start') noteReturn(agentId, at);
+        return out;
+      }
     }
 
     if (kind === 'dispatch') {
@@ -769,7 +790,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
       const taken = earlier ? null : waitingDispatch(session, agent, at, dispatchId); // a resumed agent leaves the dispatch to its owner
       const ids = taskIds.length ? taskIds : earlier ?? taken?.taskIds ?? [];
       if (taken) state.pending.splice(state.pending.indexOf(taken), 1);
-      state.agents[agentId || `${session}:${agent}:${at}`] = { agent, session, taskIds: ids, startedAt: at };
+      state.agents[agentId || `${session}:${agent}:${at}`] = { agent, session, taskIds: ids, startedAt: at, ...(earlier && { resumedAt: at }) };
       for (const old of Object.keys(state.agents).slice(0, -MAX_AGENTS)) delete state.agents[old];
       for (const taskId of ids.length ? ids : [null]) {
         const moved = taskId && !REVIEWERS.has(agent) ? advance(taskId, 'IN_PROGRESS', 'agent') : {};
@@ -931,6 +952,11 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
   }
 
   // ---- lifecycle ----
+  function setPassive() {
+    mode = 'passive';
+    passiveSince ??= now(); // said again at every scan: the date stays
+  }
+
   const lockLine = () => JSON.stringify({ pid: process.pid, at: new Date(now()).toISOString() });
 
   /** Renews the lock this hub holds. False once another hub has taken it over: nothing more may be written. */
@@ -940,7 +966,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
       const holder = JSON.parse(readFileSync(lockPath, 'utf8'));
       if (holder?.pid && holder.pid !== process.pid) {
         holdsLock = false;
-        mode = 'passive';
+        setPassive();
         return false;
       }
     } catch {
@@ -968,6 +994,8 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
         writeFileSync(lockPath, lockLine(), { flag: 'wx' });
         holdsLock = true;
         mode = 'active';
+        if (passiveSince !== null) watchingSince = now(); // the scans of the other hub were not ours to make
+        passiveSince = null;
         load();
         return true;
       } catch (err) {
@@ -981,7 +1009,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
         const age = now() - Date.parse(holder?.at); // without a date both tests are false: the PID is then all there is
         const silent = age > LOCK_STALE_MS || age < -CLOCK_SLACK_MS; // a date ahead of this clock proves nothing
         if (holder?.pid && holder.pid !== process.pid && isAlive(holder.pid) && !silent) {
-          mode = 'passive';
+          setPassive();
           return false;
         }
         try {
@@ -994,19 +1022,23 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     return false;
   }
 
+  /** Why this folder has no board of its own to track; null when it has one. */
+  function whyUnavailable() {
+    if (!existsSync(store.tasksDir)) return 'Projeto sem .specs/tasks.';
+    const main = mainCheckoutOf(root);
+    return main && existsSync(join(main, '.specs', 'tasks')) ? `Worktree de ${basename(main)}: o acompanhamento acontece no quadro dele.` : null;
+  }
+
   function start(intervalMs = 15_000) {
     if (timer) return;
-    if (!existsSync(store.tasksDir)) {
+    const why = whyUnavailable();
+    if (why) {
       mode = 'unavailable';
-      reason = 'Projeto sem .specs/tasks.';
+      reason = why;
       return;
     }
-    const main = mainCheckoutOf(root);
-    if (main && existsSync(join(main, '.specs', 'tasks'))) {
-      mode = 'unavailable';
-      reason = `Worktree de ${basename(main)}: o acompanhamento acontece no quadro dele.`;
-      return;
-    }
+    scanEveryMs = intervalMs;
+    watchingSince = now();
     const tick = () => scan().catch(() => {});
     timer = setInterval(tick, intervalMs);
     timer.unref?.();
@@ -1028,6 +1060,23 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     }
   }
 
+  /** Is this project being watched, and since when not. The order matters: the first that applies is the cause. */
+  function health(problem) {
+    const is = (value, since = null) => ({ health: value, since: since === null ? null : new Date(since).toISOString() });
+    if (problem) return is('board_problem');
+    if (whyUnavailable()) return is('unavailable');
+    if (!timer) return is('off');
+    if (mode === 'passive') return is('passive', passiveSince);
+    const last = Math.max(watchingSince, lastScanAt ? Date.parse(lastScanAt) : 0);
+    if (now() - last > Math.max(STOPPED_MIN_MS, 4 * scanEveryMs)) return is('stopped', last);
+    return is(lastScanAt ? 'ok' : 'starting');
+  }
+
+  function status() {
+    const problem = store.boardProblem();
+    return { mode, reason: problem || reason, lastScanAt, staleAfterHours: staleAfterMs / 3600_000, ...health(problem) };
+  }
+
   return {
     start,
     stop,
@@ -1037,6 +1086,6 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     summarize,
     ingestAgentEvent,
     claim,
-    status: () => ({ mode, reason: store.boardProblem() || reason, lastScanAt, staleAfterHours: staleAfterMs / 3600_000 }),
+    status,
   };
 }

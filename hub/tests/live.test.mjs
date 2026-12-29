@@ -1,11 +1,12 @@
 // What is running now, across every project the hub lists.
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { loadAgentToken } from '../lib/agent-token.mjs';
 import { createActivity } from '../lib/activity.mjs';
-import { listLive } from '../lib/live.mjs';
+import { listLive, trackingOf } from '../lib/live.mjs';
 import { createStore } from '../lib/store.mjs';
 import { createServer } from '../server.mjs';
 import { cleanups, project, tempDir, write } from './tracker-helpers.mjs';
@@ -44,7 +45,7 @@ describe('listLive', () => {
     assert.deepEqual(running[0].cards, []);
     assert.deepEqual(running[1], {
       id: 'agent:a1', project: { id: 'alfa', name: 'alfa' }, agent: '@developer', origin: 'terminal', runId: null,
-      startedAt: ago(10), lastSignalAt: ago(10), state: 'working', activity: null,
+      startedAt: ago(10), resumedAt: null, lastSignalAt: ago(10), state: 'working', activity: null,
       cards: [{ id: card.id, title: 'Um', status: 'PLANNING', acDone: 1, acTotal: 2, missing: ['imprime 2'], waitingFor: null }],
     });
   });
@@ -116,6 +117,31 @@ describe('listLive', () => {
     activity.record({ tool: 'Read', agentId: 'gone', agent: 'designer' }, 'alfa');
     p.agents({ gone: { agent: '@designer', session: 's', taskIds: [], startedAt: ago(400) } });
     assert.deepEqual(listLive({ projects: [p.entry], activity: activity.snapshot(), now: NOW }).running, []);
+  });
+
+  it('says when an agent came back: the latest date seen, never an invalid or future one, and coming back is a sign of life', () => {
+    const p = folder('alfa');
+    const agent = (resumedAt, startedAt = ago(100)) => ({ agent: '@developer', session: 's', taskIds: [], startedAt, resumedAt });
+    p.agents({
+      tracker: agent(ago(10)), tool: agent(ago(50)), long: agent(ago(1), ago(2000)),
+      future: agent(ago(-60)), bad: agent('C:/Users/x'), none: agent(undefined),
+    });
+    const activity = {
+      agents: new Map([['agent:tool', { tool: 'Read', path: null, at: ago(2) }]]),
+      resumed: new Map([['agent:tool', ago(5)], ['agent:tracker', ago(40)]]),
+      sessions: [{ id: 'session:1', projectId: 'alfa', resumedAt: ago(3), activity: { tool: 'Bash', path: null, at: ago(1) } }],
+      recent: [], reporting: new Set(['alfa']),
+    };
+    const { running, sessions } = listLive({ projects: [p.entry], activity, now: NOW });
+    assert.deepEqual(Object.fromEntries(running.map((r) => [r.id.slice(6), [r.resumedAt, r.lastSignalAt, r.state]])), {
+      tracker: [ago(10), ago(10), 'working'],
+      tool: [ago(5), ago(2), 'working'],
+      long: [ago(1), ago(1), 'working'],
+      future: [null, ago(100), 'no_signal'],
+      bad: [null, ago(100), 'no_signal'],
+      none: [null, ago(100), 'no_signal'],
+    });
+    assert.equal(sessions[0].resumedAt, ago(3));
   });
 
   it('tells waiting for the user from waiting for another card', () => {
@@ -219,12 +245,30 @@ describe('listLive', () => {
   });
 });
 
+describe('trackingOf', () => {
+  it('tells the health of each tracker, and not_watched only where somebody runs without one', () => {
+    const named = (id, extra) => ({ id, name: id.toUpperCase(), path: `C:/Users/${id}`, ...extra });
+    const projects = [
+      named('a', { tracker: { health: 'passive', since: ago(5), mode: 'passive', reason: 'C:/Users/x' } }),
+      named('b', { tracker: { health: 'ok', since: null } }),
+      named('c'),
+      named('d'),
+    ];
+    assert.deepEqual(trackingOf({ projects, running: [{ project: { id: 'b' } }, { project: { id: 'c' } }] }), [
+      { project: { id: 'a', name: 'A' }, health: 'passive', since: ago(5) },
+      { project: { id: 'b', name: 'B' }, health: 'ok', since: null },
+      { project: { id: 'c', name: 'C' }, health: 'not_watched', since: null },
+    ]);
+  });
+});
+
 describe('GET /api/live', () => {
   it('covers the open project and one nobody opened, without paths or folders outside the list', async () => {
     const p = project();
     const mine = p.card('Alfa', ['src/a.js']);
     const agent = (id) => JSON.stringify({ agents: { [id]: { agent: '@developer', session: 's', taskIds: [], startedAt: new Date().toISOString() } } });
     write(join(p.base, 'other'), STATE, agent('listed'));
+    write(join(p.base, 'other'), '.specs/tasks/.gitkeep', '');
     write(join(p.base, 'deep', 'er'), STATE, agent('hidden'));
     const agentToken = loadAgentToken(join(tempDir(), 'agent-token'));
     const hub = createServer({ rootDir: p.dir, workspacesDir: p.base, homeRootDir: p.base, pinnedRoots: [], port: 0, skipCliCheck: true, trackIntervalMs: 3600_000, agentToken });
@@ -239,7 +283,7 @@ describe('GET /api/live', () => {
       req.on('error', no);
       req.end(body && JSON.stringify(body));
     });
-    const event = (extra) => call('POST', '/api/agent-events', { root: p.dir, session: 's', agent: 'developer', agentId: 'mine', ...extra });
+    const event = (extra) => call('POST', '/api/agent-events', { root: p.dir, session: 'secret-session', agent: 'developer', agentId: 'mine', ...extra });
     await event({ event: 'start', taskIds: [mine.id] });
 
     const first = await call('GET', '/api/live');
@@ -251,6 +295,14 @@ describe('GET /api/live', () => {
       ['other', 'agent:listed', []],
     ]);
     assert.ok(!first.text.includes(JSON.stringify(p.base).slice(1, -1)));
+    assert.doesNotMatch(first.text, /secret-session|"(session|pid|path|reason)":(?!null)/);
+    assert.equal(body.quietAfterMs, 30 * 60_000);
+    const health = (b) => Object.fromEntries(b.tracking.map((t) => [t.project.id, t.health]));
+    assert.match(health(body).app, /^(starting|ok)$/);
+    assert.equal(health(body).other, 'not_watched');
+    const again = JSON.parse((await call('GET', '/api/live')).text);
+    assert.equal(health(again).other, 'not_watched', 'asking did not open it');
+    assert.equal(existsSync(join(p.base, 'other', '.specs/logs/hub/tracker.lock')), false);
 
     await event({ event: 'finish', status: 'DONE' });
     assert.deepEqual(JSON.parse((await call('GET', '/api/live')).text).running.map((r) => r.id), ['agent:listed']);

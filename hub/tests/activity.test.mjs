@@ -107,6 +107,25 @@ describe('createActivity', () => {
     assert.equal(lookups, 3);
   });
 
+  it('a tool used after 30 min of silence says when the agent or the session came back, and later uses keep the date', () => {
+    let now = NOW;
+    const a = createActivity({ now: () => now });
+    const use = (minutes) => {
+      now = NOW + minutes * 60_000;
+      a.record({ session: 's', agentId: 'a1', agent: 'developer', tool: 'Read' }, 'app');
+      a.record({ session: 's', tool: 'Bash' }, 'app');
+      const s = a.snapshot();
+      return [s.resumed.get('agent:a1') ?? null, s.sessions[0].resumedAt];
+    };
+    const at = (minutes) => new Date(NOW + minutes * 60_000).toISOString();
+    assert.deepEqual(use(0), [null, null]);
+    assert.deepEqual(use(29), [null, null]);
+    assert.deepEqual(use(60), [at(60), at(60)]); // 31 min of silence
+    assert.deepEqual(use(61), [at(60), at(60)]);
+    assert.deepEqual(use(100), [at(100), at(100)]);
+    assert.deepEqual(a.snapshot().agents.get('agent:a1'), { tool: 'Read', path: null, at: at(100) });
+  });
+
   it('a session goes quiet, then leaves; one of an unlisted project is never told', () => {
     let now = NOW;
     const a = createActivity({ now: () => now });
@@ -155,7 +174,7 @@ describe('API', () => {
     const { at, ...latest } = body.running[0].activity;
     assert.deepEqual([body.running[0].id, latest], ['agent:a1', { tool: 'Edit', path: 'src/a.js' }]);
     assert.equal(body.running[0].lastSignalAt, at);
-    assert.deepEqual(body.sessions, [{ id: 'session:1', project: { id: 'app', name: 'app' }, state: 'working', activity: { tool: 'Bash', path: null, at: body.sessions[0].activity.at } }]);
+    assert.deepEqual(body.sessions, [{ id: 'session:1', project: { id: 'app', name: 'app' }, state: 'working', resumedAt: null, activity: { tool: 'Bash', path: null, at: body.sessions[0].activity.at } }]);
     assert.deepEqual(body.recent.map((r) => [r.id, r.agent, r.tool, r.path]), [['session:1', null, 'Bash', null], ['agent:a1', '@developer', 'Edit', 'src/a.js']]);
     assert.ok(!text.includes('PRIVATE') && !text.includes('hash-of-session'));
     assert.equal((await call('GET', '/api/timeline')).body.events.length, before);

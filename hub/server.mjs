@@ -27,7 +27,7 @@ import {
 } from './lib/mcp.mjs';
 import { assertClosable, createImprovementCard, isImprovement, listImprovements } from './lib/improvements.mjs';
 import { diagnose } from './lib/keeper.mjs';
-import { listLive } from './lib/live.mjs';
+import { QUIET_MS, listLive, trackingOf } from './lib/live.mjs';
 import { applyReconciliation, detectDivergence, undoReconciliation } from './lib/reconcile.mjs';
 import { createRunHistory } from './lib/run-history.mjs';
 import { createSseHub } from './lib/sse.mjs';
@@ -56,6 +56,7 @@ const MIME_TYPES = Object.freeze({
   '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.txt': 'text/plain; charset=utf-8',
+  '.woff2': 'font/woff2',
 });
 
 const SECURITY_HEADERS = Object.freeze({
@@ -579,16 +580,16 @@ export function createServer(options = {}) {
       .filter((p) => p.tasks.length);
   }
 
-  /** What runs now in every listed project. Opens none of them. */
+  /** What runs now in every listed project, and whether each is being watched. Opens none of them and starts no tracker. */
   function liveInAllProjects() {
     const open = workspaceManager.openContexts();
-    return listLive({
-      activity: activity.snapshot(),
-      projects: workspaceManager.listWorkspaces().workspaces.map((w) => ({
-        id: w.id, name: w.name, path: w.path, ownBoard: hasOwnBoard(w.path),
-        runs: open.find((c) => c.path === w.path)?.runner.listRuns(),
-      })),
-    });
+    const projects = workspaceManager.listWorkspaces().workspaces.map((w) => ({
+      id: w.id, name: w.name, path: w.path, ownBoard: hasOwnBoard(w.path),
+      runs: open.find((c) => c.path === w.path)?.runner.listRuns(),
+      tracker: trackers.get(w.path)?.status(),
+    }));
+    const live = listLive({ activity: activity.snapshot(), projects });
+    return { quietAfterMs: QUIET_MS, ...live, tracking: trackingOf({ projects, running: live.running }) };
   }
 
   function serveStatic(req, res, rawPathname, decodedPath) {

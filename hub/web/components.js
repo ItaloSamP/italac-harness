@@ -3567,6 +3567,7 @@ export function renderCommandPalette(state, ui) {
   const q = (ui.paletteQuery || '').trim().toLowerCase();
   const navItems = [
     { id: 'nav:mission', group: 'Navegar', label: 'Mission Control', hint: 'Visão Geral' },
+    { id: 'nav:live', group: 'Navegar', label: 'Execuções', hint: 'Quem está rodando agora', searchText: 'execucoes rodando agora agentes sem sinal acompanhamento' },
     { id: 'nav:kanban', group: 'Navegar', label: 'Kanban & Backlog', hint: 'Dois Quadros' },
     { id: 'nav:github', group: 'Navegar', label: 'GitHub Inbox', hint: 'Issues e PRs' },
     { id: 'nav:queue', group: 'Navegar', label: 'Fila de Demanda', hint: 'Ordem de execução' },

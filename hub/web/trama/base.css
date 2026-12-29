@@ -1,0 +1,115 @@
+/* Trama: tokens and pieces of the new identity, only inside .trama. Every class starts with t- so it never meets styles.css.
+   Fonts are served by the Hub itself (SIL Open Font License 1.1, texts in ../fonts/). */
+@font-face { font-family: 'Sofia Sans'; src: url('../fonts/sofia-sans.woff2') format('woff2'); font-weight: 1 1000; font-display: swap; }
+@font-face { font-family: 'Sofia Sans Extra Condensed'; src: url('../fonts/sofia-sans-extra-condensed.woff2') format('woff2'); font-weight: 1 1000; font-display: swap; }
+@font-face { font-family: 'Spline Sans Mono'; src: url('../fonts/spline-sans-mono.woff2') format('woff2'); font-weight: 300 700; font-display: swap; }
+
+.trama {
+  --tear: #17110E; --pano: #211915; --pano2: #2D221C; --linha: #43352C; --linha2: #7C6656;
+  --algodao: #F6EDDF; --algodao2: #CFBFAC; --algodao3: #AE9B87;
+  --urucum: #FF7A4D; --urucum-pano: #3A1C10;
+  --fio: var(--algodao); /* neutral until the server says the environment */
+  --disp: 'Sofia Sans Extra Condensed', 'Arial Narrow', sans-serif;
+  --txt: 'Sofia Sans', 'Segoe UI', system-ui, sans-serif;
+  --mono: 'Spline Sans Mono', 'Cascadia Mono', Consolas, monospace;
+  --r: 3px;
+  color-scheme: dark;
+  color: var(--algodao);
+  font: 16px/1.5 var(--txt);
+}
+[data-theme="light"] .trama {
+  --tear: #DEDCD3; --pano: #F4F3EE; --pano2: #E9E7DF; --linha: #C5C1B4; --linha2: #817A6B;
+  --algodao: #1D1512; --algodao2: #4B3F37; --algodao3: #625549;
+  --urucum: #AE3608; --urucum-pano: #F8DDD0;
+  color-scheme: light;
+}
+.trama :focus-visible, .trama:focus-visible { outline: 3px solid var(--algodao); outline-offset: 2px; }
+.trama p, .trama h2, .trama h3, .trama h4, .trama ul { margin: 0; }
+.trama ul { padding: 0; list-style: none; }
+
+/* text */
+.t-medio { color: var(--algodao2); font-size: 14px; }
+.t-fraco { color: var(--algodao3); }
+.t-mono { font: 14px/1.4 var(--mono); color: var(--algodao2); }
+.t-voce { color: var(--urucum); font-weight: 700; }
+
+/* buttons */
+.t-b {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 14px;
+  border: 1px solid var(--linha2); border-radius: var(--r); background: none; color: inherit;
+  font: 600 15px/1 var(--txt); white-space: nowrap; cursor: pointer; transition: background .15s, border-color .15s;
+}
+.t-b:hover { background: var(--pano2); border-color: var(--algodao2); }
+.t-b:disabled { opacity: .45; cursor: not-allowed; }
+.t-lk {
+  padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; overflow-wrap: anywhere;
+}
+.trama .t-lk:focus-visible { outline-width: 2px; outline-offset: 1px; }
+.t-lk:hover { text-decoration-thickness: 2px; }
+
+/* mark of the agent: one weave point per specialist */
+.t-mk { --m: none; display: inline-block; flex: none; width: 24px; height: 24px; position: relative; overflow: hidden; border-radius: 2px; background: var(--pano2); }
+.t-mk::after { content: ""; position: absolute; inset: 0; background: var(--fio); -webkit-mask: var(--m) 0 0 / 100% 100%; mask: var(--m) 0 0 / 100% 100%; }
+
+/* screen */
+.view-container:has(> .t-tela) { padding: 0; }
+.t-tela { min-height: 100%; padding: 30px clamp(16px, 3vw, 44px) 60px; background: var(--tear); }
+.t-cabeca { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px 26px; margin-bottom: 26px; }
+.t-cabeca h2 { font: 800 clamp(42px, 4.4vw, 64px)/.98 var(--disp); letter-spacing: -.005em; }
+.t-cabeca p { font-size: 18px; color: var(--algodao2); }
+.t-bloco { margin-bottom: 34px; }
+.t-bloco h3 { font: 700 30px/1 var(--disp); margin-bottom: 8px; }
+.trama .t-grupo { font: 700 22px/1 var(--disp); margin: 22px 0 8px; }
+.trama .t-velho { margin-bottom: 20px; padding: 10px 14px; border-left: 3px solid var(--linha2); background: var(--pano2); }
+.t-vazio { padding: 26px 20px; border: 1px dashed var(--linha2); color: var(--algodao2); font-size: 18px; }
+.t-avisos { border-top: 1px solid var(--linha2); }
+.t-avisos li { padding: 10px 8px; border-bottom: 1px solid var(--linha); overflow-wrap: anywhere; }
+
+/* one line per agent: who, on what, since when, last sign, what can be done */
+.t-lista { border-top: 1px solid var(--linha2); }
+.t-linha {
+  display: grid; grid-template-columns: 24px minmax(110px, .7fr) minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 220px);
+  gap: 6px 18px; align-items: start; padding: 12px 8px; border-bottom: 1px solid var(--linha); font-size: 15px; line-height: 1.35;
+}
+.t-linha:hover { background: var(--pano); }
+.t-linha > * { min-width: 0; overflow-wrap: anywhere; }
+.t-linha > .t-estado { grid-column: 4; }
+.t-linha > .t-uso { grid-column: 5; }
+.t-quem strong { font-weight: 700; }
+.t-card h4 { font: 600 16px/1.3 var(--txt); }
+.t-card p + h4 { margin-top: 8px; }
+.t-estado { font-weight: 600; }
+.t-acoes { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.t-calado { color: var(--algodao2); }
+.t-calado .t-mk::after { background: var(--algodao3); opacity: .5; }
+
+/* warning on every screen */
+.t-faixa { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding: 8px 20px; border-left: 3px solid var(--urucum); border-bottom: 1px solid var(--linha2); background: var(--urucum-pano); }
+.t-faixa p { flex: 1 1 260px; min-width: 0; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+
+/* "N rodando" in the top bar */
+.trama.t-rodando {
+  display: inline-flex; align-items: center; gap: 7px; flex: none; height: 32px; padding: 0 10px; border: 1px solid var(--linha2); border-radius: var(--r);
+  background: var(--pano); font: 600 14px/1 var(--txt); white-space: nowrap; cursor: pointer;
+}
+.trama.t-rodando:hover { border-color: var(--algodao2); background: var(--pano2); }
+.t-ponto { width: 8px; height: 8px; border: 1px solid var(--algodao3); border-radius: 50%; }
+.t-rodando.t-ativo .t-ponto { border-color: var(--fio); background: var(--fio); }
+
+@media (max-width: 1100px) {
+  .t-linha { grid-template-columns: 24px minmax(0, 1fr); }
+  .t-linha > :not(.t-mk) { grid-column: 2; }
+  .t-quem br { display: none; }
+  .t-quem strong { margin-right: 8px; }
+  .t-acoes { justify-content: flex-start; }
+}
+@media (max-width: 760px) {
+  .t-tela { padding: 20px 16px 40px; }
+  .t-b { min-height: 44px; }
+  .t-lk { min-height: 44px; }
+  .t-linha { padding: 14px 0; }
+  .t-faixa { padding: 8px 16px; }
+}
+@media (max-width: 480px) { .trama.t-rodando { padding: 0 8px; } }
+@media (prefers-reduced-motion: reduce) { .t-b { transition: none; } }

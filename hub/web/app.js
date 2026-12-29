@@ -53,10 +53,12 @@ import {
   renderCardContextMenu,
   renderCommandPalette,
 } from './components.js';
+import { renderRodando, runningCount, trackingWarning, watchStopped } from './trama/rodando.js';
 
 const VIEW_TITLES = {
   mission: 'Visão geral',
   kanban: 'Quadro',
+  live: 'Execuções',
   github: 'GitHub Inbox',
   queue: 'Fila de demanda',
   schedule: 'Agenda',
@@ -96,6 +98,7 @@ const ui = {
   projectScope: 'active', // active | all
   allProjects: null,
   improvements: null,
+  live: { data: null, loadedAt: null, error: null, stopped: null }, // who runs now in every project
   quickCreateLane: null,
   showClosed: false,
   queueAgentFilter: '',
@@ -226,6 +229,10 @@ const el = {
   disconnectedBannerMsg: document.getElementById('disconnected-banner-msg'),
   boardProblemBanner: document.getElementById('board-problem-banner'),
   boardProblemMsg: document.getElementById('board-problem-msg'),
+  trackingBanner: document.getElementById('tracking-banner'),
+  liveBtn: document.getElementById('btn-live'),
+  liveCount: document.getElementById('live-count'),
+  navBadgeLive: document.getElementById('nav-badge-live'),
   main: document.getElementById('main-content'),
   console: document.getElementById('exec-console'),
   drawerBackdrop: document.getElementById('drawer-backdrop'),
@@ -402,6 +409,7 @@ function updateChrome() {
 
   el.boardProblemBanner.hidden = !state.boardProblem;
   el.boardProblemMsg.textContent = state.boardProblem || '';
+  updateLiveChrome();
 
   // Write controls when disconnected
   document.querySelectorAll('[data-write-control="true"]').forEach((ctrl) => {
@@ -444,6 +452,9 @@ function renderView() {
     case 'kanban':
       el.main.innerHTML = renderKanban(state, ui);
       break;
+    case 'live':
+      drawLive();
+      break;
     case 'github':
       el.main.innerHTML = renderGithubInbox(state, ui, { isDrawer: false });
       break;
@@ -476,6 +487,48 @@ function renderView() {
   }
 
   renderOpenDrawers();
+}
+
+/** The "N rodando" button, the menu badge and the warning, present on every screen. */
+let trackingHtml = '';
+function updateLiveChrome() {
+  const { data, stopped } = ui.live;
+  const count = ui.live.error ? null : runningCount(data); // an old number would pass for the current one
+  el.liveCount.textContent = count ?? '—';
+  el.navBadgeLive.textContent = count ?? '—';
+  el.liveBtn.classList.toggle('t-ativo', count > 0);
+  const html = trackingWarning(data, { now: Date.now(), activeProjectId: state.workspace?.id, stopped });
+  if (html === trackingHtml) return; // the same text again would be read aloud again
+  trackingHtml = html;
+  const hadFocus = el.trackingBanner.contains(document.activeElement);
+  el.trackingBanner.innerHTML = html;
+  if (hadFocus) (el.trackingBanner.querySelector('button') || el.main).focus({ preventScroll: true });
+}
+
+/** Redraws "Execuções" only when it changed, and keeps the focus and the scroll where they were. */
+let liveHtml = '';
+function drawLive() {
+  const html = renderRodando(ui.live.data, {
+    now: Date.now(),
+    activeProjectId: state.workspace?.id ?? null,
+    loadedAt: ui.live.loadedAt,
+    error: ui.live.error,
+    writeDisabled: ui.disconnected || Boolean(state.boardProblem),
+  });
+  const shown = el.main.firstElementChild?.id === 'tela-execucoes';
+  if (shown && html === liveHtml) return;
+  liveHtml = html;
+  const from = shown && el.main.contains(document.activeElement) ? document.activeElement : null;
+  const key = from?.getAttribute('data-foco');
+  const row = from?.closest('[data-linha]')?.getAttribute('data-linha');
+  const id = from?.id;
+  const top = el.main.scrollTop;
+  el.main.innerHTML = html;
+  if (!shown) return;
+  el.main.scrollTop = top;
+  if (!from || from === el.main) return;
+  const find = (attr, value) => value && el.main.querySelector(`[${attr}="${CSS.escape(value)}"]`);
+  (find('data-foco', key) || find('data-linha', row) || find('id', id) || el.main).focus({ preventScroll: true });
 }
 
 /** Puts the cursor back in the field of the card that was in use before its panel was redrawn. */
@@ -1073,6 +1126,57 @@ function scheduleRefresh(delay = 160) {
   }, delay);
 }
 
+const LIVE_ON_SCREEN_MS = 15_000;
+const LIVE_ELSEWHERE_MS = 60_000;
+let liveTimer = null;
+let liveDue = 0;
+let liveBusy = false;
+let liveAgain = false; // something changed while the answer was on its way
+
+/** Asks again after `delay`, unless it was already going to ask sooner. */
+function scheduleLive(delay) {
+  const due = Date.now() + delay;
+  if (liveTimer && liveDue <= due) return;
+  clearTimeout(liveTimer);
+  liveDue = due;
+  liveTimer = setTimeout(() => {
+    liveTimer = null;
+    loadLive();
+  }, delay);
+}
+
+async function loadLive() {
+  if (document.hidden) return; // asked again when the tab is back
+  if (liveBusy) {
+    liveAgain = true;
+    return;
+  }
+  liveBusy = true;
+  clearTimeout(liveTimer);
+  liveTimer = null;
+  try {
+    const data = await api.getLive();
+    const now = Date.now();
+    ui.live = { data, loadedAt: now, error: null, stopped: watchStopped(ui.live.stopped, data, now) };
+  } catch (err) {
+    ui.live.error = err; // what was read before stays on the screen, with its time
+  }
+  liveBusy = false;
+  try {
+    updateLiveChrome();
+    if (ui.view === 'live') drawLive();
+  } finally {
+    // A drawing that fails must not end the polling: the warning depends on it.
+    const unsure = Object.values(ui.live.stopped?.byId || {}).some((s) => !s.confirmed);
+    scheduleLive(liveAgain ? 1000 : ui.view === 'live' || unsure ? LIVE_ON_SCREEN_MS : LIVE_ELSEWHERE_MS);
+    liveAgain = false;
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) loadLive();
+});
+
 async function loadAllProjects() {
   try {
     ui.allProjects = (await api.getAllProjects()).projects;
@@ -1185,6 +1289,7 @@ function navigate(view) {
   setMobileSidebar(false);
   closeWsDropdown();
   if (view === 'agents') loadImprovements();
+  if (view === 'live') loadLive();
   if (view === 'github' && !ui.github.loaded) {
     loadGithubIssues();
   }
@@ -1537,6 +1642,7 @@ function resumeSession() {
 
 sse.on('state:changed', () => {
   scheduleRefresh();
+  scheduleLive(1000);
 });
 
 sse.on('gate:updated', () => {
@@ -1995,6 +2101,10 @@ document.addEventListener('click', async (e) => {
         break;
       case 'open-preview':
         openModal(renderPreviewModal(state, actionEl.getAttribute('data-tab')));
+        break;
+      case 'live-tracking':
+        navigate('live');
+        document.getElementById('t-acompanhamento')?.focus();
         break;
       case 'open-task':
         if (!el.modalBackdrop.hidden) closeModal();
@@ -3174,6 +3284,7 @@ fetchState().then(reopenCard);
 loadWorkspaces({ silent: true });
 loadGithubIssues();
 loadCalendar({ silent: true });
+loadLive();
 // Which engines are approved, so a run the server would refuse is shown disabled. Unknown on failure: the server still refuses.
 api.getEngines().then(({ engines }) => {
   ui.engines = engines;
