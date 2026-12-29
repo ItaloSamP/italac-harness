@@ -1,6 +1,6 @@
 # Task: hub painel de IAs e registro de cada execucao (fatias S1 tela e S2)
 
-## Status: PLANNING
+## Status: IN_REVIEW
 <!-- PLANNING → IN_PROGRESS → IN_REVIEW → READY_TO_COMMIT → COMMITTED → SHIPPED | BLOCKED(<previous>): <reason> | CANCELLED | SUPERSEDED: <task file> -->
 
 ## Source
@@ -33,9 +33,9 @@ O Hub reconhece as IAs por dentro, mas o dono nao ve quais estao instaladas, a c
 TBD: ainda não foi escrito
 
 ## Files
-- `hub/web/`
 - `hub/lib/engines/`
 - `hub/lib/runner.mjs`
+- `hub/lib/run-history.mjs`
 
 ## Test scope
 TBD: ainda não foi escrito
@@ -52,3 +52,7 @@ none
 ## Log
 <!-- date — agent — what happened -->
 - 2026-12-26 — user — tarefa criada
+- 2026-12-26 — @developer — PLANNING → IN_PROGRESS
+- 2026-12-26 — @developer — IN_PROGRESS → IN_REVIEW
+- 2026-12-26 — @security-auditor — IN_REVIEW → IN_PROGRESS
+- 2026-12-26 — @developer — IN_PROGRESS → IN_REVIEW

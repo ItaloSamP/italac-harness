@@ -69,3 +69,5 @@ Do not run: a suíte completa (11 minutos; é o portão do @committer)
 - 2026-12-26 — @code-reviewer aprovou. Dois MINOR aceitos: (1) `claim` mede a idade do despacho por now(), nao pela hora do evento reprocessado do spool; (2) recusa no dialogo, por regra deny ou por outro gancho nao dispara os ganchos novos, e uma nova tentativa em 60 s pode herdar o cartao.
 - 2026-12-26 — @code-reviewer — IN_REVIEW → READY_TO_COMMIT
 - 2026-12-26 — @committer — READY_TO_COMMIT → SHIPPED: merged into master @debad86 (gate: harness, selftest, hub PASS)
+
+- 2026-12-26 — o patch do gancho foi aplicado pelo Maestro com a autorizacao do dono e esta em @debad86.
