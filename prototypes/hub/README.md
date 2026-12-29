@@ -1,8 +1,27 @@
 # Trama: marca e protótipo do Hub
 
-Dezenove arquivos: Hoje, Sua vez (`Conferir`), Sessões, Quadro com backlog, Dividir entre IAs, Execuções, Experimentos, Agenda, Estudo, GitHub, Equipe, Projetos, Ajustes, Cartão e cinco peças. Os dados são de exemplo.
+Vinte arquivos: Hoje, Sua vez (`Conferir`), Sessões, Quadro com backlog, Dividir entre IAs, Execuções, Experimentos, Agenda, Estudo, GitHub, Equipe, Projetos, Ajustes, Cartão e seis peças. Os dados são de exemplo.
 
 **Regra desta rodada:** identidade nova, ferramentas preservadas. O Hub é backlog, quadro e monitor. A matriz abaixo diz onde ficou cada coisa.
+
+## Rodada cinco: um cartão principal guarda as subtarefas
+
+Base: `.specs/docs/feature-requirement-hub-subtarefas.md`. A identidade é a da rodada quatro. **Abra** `Quadro.dc.html?exemplo=streamgate`, ou "Ver exemplo com subtarefas" no Quadro. Títulos e famílias são os do quadro da v2; agentes, estados e perguntas são de exemplo. Assunto de segurança aparece só pelo código.
+
+| O que ver | Como |
+|---|---|
+| Antes e depois: 70 cartões viram 12 | "Mostrar subtarefas soltas" devolve o quadro de antes e fica lembrado por projeto |
+| O cartão conta tudo sem abrir | Dois fios na borda; a faixa conta subtarefas; quem trabalha dentro; só o aviso mais grave. Clicar no aviso abre direto na subtarefa |
+| Uma janela só | Trilha "Quadro › Principal › Subtarefa". Esc sobe um nível e devolve o foco; × fecha tudo; ← → passam entre irmãs. Confirmação e prova tomam o lugar da janela, nunca abrem por cima |
+| Etapa calculada | O principal não se arrasta de etapa. Soltar em "Em andamento" mostra o que pode começar dentro dele. Concluir pede todas gravadas, o critério do conjunto provado e o seu aceite |
+| Arrumar o que existe | "Agrupar cartões", uma família por vez; "Mover para dentro de…", "Virar principal" e "Dividir em subtarefas", com Desfazer |
+| Pedido grande | Delegar, "Ver as subtarefas": junte, tire ou renomeie antes de aceitar. Nasce um cartão só |
+
+**Para o dono escolher.** Dois botões no alto do exemplo trocam na hora: abrir em **janela** (recomendada) ou **gaveta**; subtarefas em **cartões** (recomendado) ou **lista**. A janela dá largura para três cartões por linha com os critérios do conjunto ao lado; a gaveta deixa o quadro à vista e empilha tudo. A lista mostra mais linhas; os cartões mostram melhor quem espera.
+
+Mudou para todos os cartões: eles abrem na janela, não mais na gaveta. Com "Gaveta" escolhida, volta a ser como era. Esc no registro de uma execução volta ao cartão.
+
+Ainda não: recusa de cartão solto criado por agente, "Virar critério" e o quadro do próprio Hub reagrupado. A divisão da frase em subtarefas é uma regra simples do navegador, não uma IA.
 
 ## Rodada quatro: fluxos de ponta a ponta
 
@@ -231,7 +250,7 @@ Tirada do código e do Hub aberto, e conferida contra as 158 linhas da comparaç
 | Evidências vistas pelo Hub | fica | Ficha, "Visto pelo Hub" |
 | Dependências e o que destrava | fica | Ficha, "Ligações" |
 | Linha do tempo com Desfazer | fica | Ficha, "Histórico" |
-| Tipo, tamanho, etiquetas, tarefa mãe, ambiente | fica | Ficha, "Classificação" |
+| Tipo, tamanho, etiquetas, tarefa mãe (agora "Dentro de"), ambiente | fica | Ficha, "Classificação" |
 | Executar, comitar, bloquear, arquivar, cancelar, copiar comando | fica | Rodapé e "Mais ações" |
 
 ### Criar, executar e acompanhar
@@ -279,7 +298,7 @@ Enviar commits, gravar no Git, criar issue, fechar issue, ligar "Levar cartões"
 ## Como a tela mostra só o que se quer ver
 
 - **Hoje** tem 11 blocos. Seis vêm ligados; a pessoa escolhe em "Escolher o que aparece".
-- **Cartão** abre em gaveta por cima de onde se está. Cada linha é um resumo; abrir é escolha.
+- **Cartão** abre em janela no centro, ou em gaveta se a pessoa preferir. Cada linha é um resumo; abrir é escolha.
 - **Filtros** ficam num botão. Só o filtro ligado aparece na tela.
 - **Tear do dia** é compacto e amplia a pedido. Passar o mouse ou focar um bloco diz projeto, horário e resultado.
 - **Mais de 5 agentes** deixam de ser colunas e viram linhas por projeto.
@@ -375,8 +394,9 @@ Em `provas/`, no runtime real do formato (`support-real.js`).
 | `node telas.cjs 1440` e `node telas.cjs 390` | Telas abrem, sem erro de console, sem rolagem lateral, texto de 13 px ou mais, alvo de 44 px no celular, controles com nome |
 | `node fluxos.cjs` | Fluxos das telas, confirmações, arrastar, teclado, os itens da rodada três, estados vazio e claro, 1024/768/320, movimento reduzido, contraste |
 | `node jornadas.cjs 1440` e `node jornadas.cjs 390` | As cinco jornadas do gatilho ao fim, com a contagem de passos |
+| `node familias.cjs 1440` e `node familias.cjs 390` | Cartão principal e subtarefas: estados calculados, janela única, trilha, Esc, foco, agrupar, mover, variantes, 1024/768/320 |
 | `node canvas.cjs` | Toda tela está no `canvas.json` |
 
 Se o Playwright estiver em outro lugar, aponte com a variável `PLAYWRIGHT`.
 
-Endereços úteis: `Conferir.dc.html`, `Conferir.dc.html?fila=detalhar`, `Quadro.dc.html?abre=juntos`, `Hoje.dc.html?ia=nenhuma`, `Estudo.dc.html`, `Quadro.dc.html?volume=1`, `Quadro.dc.html?modo=etapas`, `Agenda.dc.html?vista=mes`, `Ajustes.dc.html?s=ias`, `?estado=quebrado`, `?limpo` (recomeça), `?estado=vazio|carregando|caiu`, `?tema=claro`, `?amb=estudo`, `?abre=cartao:telas-entrada`, `Quadro.dc.html?modo=backlog`, `Execucoes.dc.html?agentes=12`, `?passos=1`, `GitHub.dc.html?github=fora`, `Dividir.dc.html?passo=3`, `Dividir.dc.html?prot=falhou`, `Experimentos.dc.html?tipo=prompts`, `Agenda.dc.html?vista=dia`, `Agenda.dc.html?importar=1`, `Hoje.dc.html?primeira=1`. O estado fica em `localStorage`, chave `trama.demo.1`.
+Endereços úteis: `Quadro.dc.html?exemplo=streamgate` (some `&soltas=1`, `&abrir=gaveta`, `&sub=lista`, `&muitas=1`, `&abre=cartao:sg-processamento`; `?exemplo=0` sai), `Conferir.dc.html`, `Conferir.dc.html?fila=detalhar`, `Quadro.dc.html?abre=juntos`, `Hoje.dc.html?ia=nenhuma`, `Estudo.dc.html`, `Quadro.dc.html?volume=1`, `Quadro.dc.html?modo=etapas`, `Agenda.dc.html?vista=mes`, `Ajustes.dc.html?s=ias`, `?estado=quebrado`, `?limpo` (recomeça), `?estado=vazio|carregando|caiu`, `?tema=claro`, `?amb=estudo`, `?abre=cartao:telas-entrada`, `Quadro.dc.html?modo=backlog`, `Execucoes.dc.html?agentes=12`, `?passos=1`, `GitHub.dc.html?github=fora`, `Dividir.dc.html?passo=3`, `Dividir.dc.html?prot=falhou`, `Experimentos.dc.html?tipo=prompts`, `Agenda.dc.html?vista=dia`, `Agenda.dc.html?importar=1`, `Hoje.dc.html?primeira=1`. O estado fica em `localStorage`, chave `trama.demo.1`.

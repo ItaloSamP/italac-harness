@@ -193,3 +193,7 @@ Usar as peças do Trama: faixa, marcas dos agentes, laranja só para o que esper
 - **"Em andamento" cheio de famílias paradas:** o cartão diz "ninguém trabalhando"; medir quantas ficam assim por duas semanas.
 
 **Para @tech-lead:** como o principal conclui sem gravação própria; onde a justificativa de cartão solto é exigida; como a família é arquivada junta.
+
+## Decisão do dono (29/12)
+
+- Janela no centro com subtarefas em cartões pequenos. Gaveta e lista ficam só como variantes do protótipo; não entram no produto.

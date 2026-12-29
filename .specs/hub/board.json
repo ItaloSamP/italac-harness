@@ -995,6 +995,33 @@
   },
   "activity": [
     {
+      "id": "evt-1798569395905-9140",
+      "ts": "2026-12-29T18:36:35.905Z",
+      "actor": "user",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-hub-um-cartao-principal-com-as-subtarefas-dentro",
+      "message": "IN_REVIEW → IN_PROGRESS"
+    },
+    {
+      "id": "evt-1798569395854-rvgi",
+      "ts": "2026-12-29T18:36:35.854Z",
+      "actor": "user",
+      "engine": null,
+      "type": "ac_updated",
+      "taskId": "task-hub-um-cartao-principal-com-as-subtarefas-dentro",
+      "message": "AC #2 concluído"
+    },
+    {
+      "id": "evt-1798568931570-lsdd",
+      "ts": "2026-12-29T18:28:51.570Z",
+      "actor": "user",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-hub-um-cartao-principal-com-as-subtarefas-dentro",
+      "message": "IN_PROGRESS → IN_REVIEW"
+    },
+    {
       "id": "evt-1798515859937-f6gd",
       "ts": "2026-12-29T03:44:19.937Z",
       "actor": "user",

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Peça: subtarefas de um cartão principal</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+/* As subtarefas de um cartão. A mesma peça na janela, na gaveta e na página; cartões pequenos ou lista */
+.fm{display:flex;flex-direction:column;gap:18px;min-width:0}
+.fm-tp{display:flex;flex-direction:column;gap:8px}.fm-tp .pn{height:22px}.fm-tp .ln1{display:flex;gap:4px 18px;flex-wrap:wrap;align-items:baseline;line-height:1.35}.fm-tp .ln1 b{font:700 24px/1 var(--disp)}
+.fm-ag{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:15px;line-height:1.3}.fm-ag li{display:flex;gap:7px;align-items:center;min-width:0}.fm-ag .mk{width:18px;height:18px}
+.fm-cb{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.fm h3{font:600 17px/1.3 var(--txt);letter-spacing:0}.fm-g>h3{color:var(--algodao2);margin-bottom:8px}.fm-g>h3 b{color:var(--algodao);margin-right:4px}.fm-g>h3.vc,.fm-g>h3.vc b{color:var(--urucum)}
+.fm details.fm-g>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;font-weight:600;color:var(--algodao2);margin-bottom:4px}
+.fm-c{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(226px,100%),1fr));gap:6px}
+.sk{position:relative;background:var(--pano2);border-left:3px solid var(--fio);padding:10px 12px;display:flex;flex-direction:column;gap:6px;min-width:0;min-height:104px;transition:background .15s}
+.sk:hover{background:var(--linha)}.sk a{font-weight:600;font-size:15px;line-height:1.28;text-decoration:none}.sk a::after{content:"";position:absolute;inset:0}.sk a:focus-visible{outline:0}.sk:has(a:focus-visible){outline:3px solid var(--algodao);outline-offset:2px}
+.sk .si{font-size:14px;line-height:1.3;color:var(--algodao2);overflow-wrap:anywhere}.sk .pe{margin-top:auto;display:flex;gap:7px;align-items:center;font-size:13px;color:var(--algodao2);min-width:0}.sk .pe .mk{width:16px;height:16px}.sk .pe span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sk .pn{height:5px;width:54px;margin-left:auto;flex:none}.sk .lc{width:9px;height:5px;margin-top:-2.5px}
+.sk.pede{border-left-color:var(--urucum)}.sk.pede .si{color:var(--urucum);font-weight:600}.sk.fim{background:none;box-shadow:inset 0 0 0 1px var(--linha)}.sk.fim:hover{background:var(--pano2)}.sk.nao a{text-decoration:line-through;color:var(--algodao2)}
+/* lista: a mesma informação, uma por linha */
+.fm-c.lis{display:flex;flex-direction:column;gap:0;border-top:1px solid var(--linha)}
+.lis .sk{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) 220px;gap:4px 16px;align-items:center;min-height:44px;padding:7px 10px;background:none;box-shadow:none;border-bottom:1px solid var(--linha)}.lis .sk:hover{background:var(--pano2)}.lis .sk .pe{margin:0}
+.fm form{display:flex;gap:8px}.fm form .in{min-height:44px;border-style:dashed}
+.fm-dm{border:1px dashed var(--linha2);padding:8px 12px;display:flex;gap:6px 14px;align-items:center;flex-wrap:wrap}
+.fm-pr li{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:8px;align-items:center;padding:4px 0}.fm-pr li>b{font:700 20px/1 var(--disp);color:var(--algodao3)}
+@media (max-width:900px){.lis .sk{grid-template-columns:minmax(0,1fr) auto}.lis .sk .si{grid-column:1/-1;grid-row:2}.lis .sk .pe span:nth-child(2){display:none}}
+.gav:not(.jl) .lis .sk{grid-template-columns:minmax(0,1fr) auto}.gav:not(.jl) .lis .sk .si{grid-column:1/-1;grid-row:2}.gav:not(.jl) .lis .sk .pe span:nth-child(2){display:none}
+@media (max-width:760px){.sk{min-height:88px}.fm-pr li{grid-template-columns:22px minmax(0,1fr)}.fm-pr li .fxs{grid-column:2}.fm-dm .sg2{width:100%}.fm-dm .sg2 button{flex:1}}
+</style>
+</helmet>
+<sc-if value="{{pronto}}" hint-placeholder-val="{{true}}">
+<div class="{{raiz}}">
+  <sc-if value="{{prop}}" hint-placeholder-val="{{false}}"><section style="display:flex;flex-direction:column;gap:12px"><h3>{{propT}}</h3><p class="medio">Tudo fica dentro deste cartão. Nada começa e nada aparece solto no quadro. Arrume antes de aceitar.</p>
+    <ol class="fm-pr"><sc-for list="{{props}}" as="p" hint-placeholder-count="3"><li><b>{{p.n}}</b><input class="in" aria-label="{{p.al}}" value="{{p.t}}" onInput="{{p.muda}}"><span class="fxs"><sc-if value="{{p.jt}}" hint-placeholder-val="{{true}}"><button class="b b0" onClick="{{p.junta}}" aria-label="{{p.jl}}">Juntar com a de cima</button></sc-if><button class="b b0" onClick="{{p.tira}}" aria-label="{{p.tl}}">Tirar</button></span></li></sc-for></ol>
+    <div class="fxs"><button class="b b1" id="fmac" disabled="{{propV}}" onClick="{{aceitaP}}">{{propB}}</button><button class="b" onClick="{{maisP}}">Acrescentar uma</button><button class="b b0" onClick="{{semP}}">Deixar sem subtarefas</button></div></section></sc-if>
+  <sc-if value="{{tem}}" hint-placeholder-val="{{true}}"><div style="display:contents">
+  <div class="fm-tp"><div class="pn" role="img" aria-label="{{frase}}"><sc-for list="{{pano}}" as="p" hint-placeholder-count="6"><span class="{{p.k}}" style="{{p.s}}"><sc-if value="{{p.l}}" hint-placeholder-val="{{false}}"><i class="lc"></i></sc-if></span></sc-for></div>
+    <p class="ln1"><b>{{frase}}</b><span class="medio">{{dep}}</span></p>
+    <ul class="fm-ag"><sc-for list="{{vivos}}" as="v" hint-placeholder-count="2"><li><span class="{{v.mk}}"></span><span>@{{v.ag}}, há {{v.d}}</span></li></sc-for><sc-if value="{{ninguem}}" hint-placeholder-val="{{false}}"><li class="medio">{{ninguem}}</li></sc-if></ul></div>
+  <div class="fm-cb"><h3>Subtarefas</h3><div class="sg2" role="group" aria-label="Mostrar subtarefas em"><button aria-pressed="{{vC}}" onClick="{{sC}}">Cartões</button><button aria-pressed="{{vL}}" onClick="{{sL}}">Lista</button></div></div>
+  <sc-for list="{{abertos}}" as="g" hint-placeholder-count="3"><section class="fm-g"><h3 class="{{g.hk}}"><b>{{g.n}}</b>{{g.r}}</h3><ul class="{{g.k}}"><sc-for list="{{g.L}}" as="c" hint-placeholder-count="3"><li class="{{c.k}}"><a href="{{c.href}}" data-c="{{c.id}}">{{c.t}}</a><span class="si">{{c.s}}</span><span class="pe"><span class="{{c.mk}}"></span><span>@{{c.ag}}</span><sc-if value="{{c.n}}" hint-placeholder-val="{{true}}"><span class="pn" role="img" aria-label="{{c.fr}}"><sc-for list="{{c.pano}}" as="p" hint-placeholder-count="3"><span class="{{p.k}}"><sc-if value="{{p.l}}" hint-placeholder-val="{{false}}"><i class="lc"></i></sc-if></span></sc-for></span></sc-if></span></li></sc-for></ul></section></sc-for>
+  <sc-for list="{{fechados}}" as="g" hint-placeholder-count="0"><details class="fm-g"><summary>{{g.n}} {{g.rm}}. Mostrar</summary><ul class="{{g.k}}"><sc-for list="{{g.L}}" as="c" hint-placeholder-count="3"><li class="{{c.k}}"><a href="{{c.href}}" data-c="{{c.id}}">{{c.t}}</a><span class="si">{{c.s}}</span><span class="pe"><span class="{{c.mk}}"></span><span>@{{c.ag}}</span></span></li></sc-for></ul></details></sc-for>
+  <sc-if value="{{podeNova}}" hint-placeholder-val="{{true}}"><form onSubmit="{{nova}}"><label class="so" for="fmn">Nova subtarefa</label><input id="fmn" name="v" class="in" placeholder="Nova subtarefa" autocomplete="off"><button class="b" type="submit">Criar aqui dentro</button></form></sc-if>
+  </div></sc-if>
+  <sc-if value="{{cmp}}" hint-placeholder-val="{{false}}"><div class="fm-dm"><span class="p medio">Para comparar: abrir cartões em</span><div class="sg2" role="group" aria-label="Abrir cartões em"><button aria-pressed="{{aJ}}" onClick="{{sJ}}">Janela</button><button aria-pressed="{{aG}}" onClick="{{sG}}">Gaveta</button></div></div></sc-if>
+</div>
+</sc-if>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"cid":{"editor":"text","default":"sg-processamento"},"janela":{"editor":"text","default":""},"$preview":{"width":760,"height":900}}'>
+class Component extends DCLogic{
+componentWillUnmount(){window.trama&&window.trama.larga(this);}
+renderVals(){const t=window.trama;if(!t){(window.tramaEspera=window.tramaEspera||[]).push(this);return {};}t.usar(this);
+const id=this.props.cid,c=id&&t.card(id);if(!c||(!c.fam&&!c.prop))return {pronto:false};
+const lis=t.S.sub==='lista',on=(v)=>v?'true':'false',base={pronto:true,raiz:'fm e-'+c.e,prop:!!c.prop,props:[],tem:!!c.fam,pano:[],vivos:[],abertos:[],fechados:[],vC:on(!lis),vL:on(lis),sC:()=>t.muda({sub:''}),sL:()=>t.muda({sub:'lista'}),cmp:!!this.props.janela,aJ:on(t.S.abre!=='gaveta'),aG:on(t.S.abre==='gaveta'),sJ:()=>t.muda({abre:''}),sG:()=>t.muda({abre:'gaveta'})};
+if(c.prop){const L=c.prop,p=(n)=>t.mexeProp(id,n),V=L.filter(x=>x.trim()).length;return {...base,cmp:false,propT:'O pedido virou '+L.length+(L.length===1?' parte':' partes'),props:L.map((x,i)=>({n:i+1,t:x,al:'Subtarefa '+(i+1),muda:(e)=>p(L.map((y,j)=>j===i?e.target.value:y)),jt:i>0,jl:'Juntar '+x+' com a de cima',junta:()=>p(L.map((y,j)=>j===i-1?y+' e '+x[0].toLowerCase()+x.slice(1):y).filter((_,j)=>j!==i)),tl:'Tirar '+x,tira:()=>p(L.filter((_,j)=>j!==i))})),
+propV:!V,propB:V===1?'Aceitar 1 subtarefa':'Aceitar '+V+' subtarefas',aceitaP:()=>t.aceitaProp(id),maisP:()=>p(L.concat([''])),semP:()=>p(undefined)};}
+const f=t.fam(id),fim=['canc','arq'].includes(c.s),um=['Espera você','Em andamento','Bloqueada','Falta','Gravada','Cancelada, fora da conta'];
+const G=f.grupos.map(g=>({n:g.L.length,r:g.L.length===1?um[g.i]:g.r,rm:(g.L.length===1?um[g.i]:g.r).toLowerCase(),hk:g.i===0?'vc':'',k:'fm-c'+(lis?' lis':''),fecha:(g.i===4&&f.muitas)||g.i===5,L:g.L.map(x=>{const k=t.conta(x);return {id:x.id,t:x.t,href:t.url('Cartao',{id:x.id}),k:'sk e-'+x.e+(g.i===0?' pede':g.i===4?' fim':g.i===5?' nao':''),s:t.linha(x),mk:'mk m-'+x.ag,ag:x.ag,n:k.n>0,fr:t.frase(x),pano:t.pano(x)};})}));
+return {...base,frase:f.frase,pano:f.pano,dep:f.dep.join('. ')+(f.dep.length?'.':''),vivos:f.V.map(v=>({ag:v.ag,mk:'mk m-'+v.ag,d:t.dur(Math.max(1,Math.round((t.AGORA-v.desde)*60)))})),ninguem:!f.V.length&&f.grav<f.n&&!fim?'Ninguém trabalhando aqui agora.':'',
+abertos:G.filter(g=>!g.fecha),fechados:G.filter(g=>g.fecha),podeNova:!fim&&t.estado!=='caiu',nova:(e)=>{e.preventDefault();const i=e.target.elements.v,w=i.value.trim();if(!w){i.focus();return;}i.value='';t.novaSub(id,w);}};}
+}
+</script>
+</body>
+</html>

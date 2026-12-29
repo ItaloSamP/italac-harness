@@ -24,7 +24,7 @@ TBD: ainda não foi escrito
 ## Acceptance criteria
 <!-- Testable behaviours, not goals. Evidence is filled in during /build. -->
 - [x] Discovery com decisoes e reagrupamento dos quadros reais — evidence: .specs/docs/feature-requirement-hub-subtarefas.md
-- [ ] Prototipo na Trama avaliado pelo dono — evidence: 
+- [x] Prototipo na Trama avaliado pelo dono — evidence: dono escolheu janela no centro com cartoes em 29/12; artefato Trama versao 1798568928-7a1c
 - [ ] Implementado no Hub e quadros reagrupados — evidence: 
 
 ## Out of scope
@@ -52,3 +52,5 @@ none
 <!-- date — agent — what happened -->
 - 2026-12-29 — user — tarefa criada
 - 2026-12-29 — user — PLANNING → IN_PROGRESS
+- 2026-12-29 — user — IN_PROGRESS → IN_REVIEW
+- 2026-12-29 — user — IN_REVIEW → IN_PROGRESS

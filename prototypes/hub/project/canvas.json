@@ -145,6 +145,15 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "Familia.dc.html": {
+   "x": 4380,
+   "y": 3400,
+   "w": 760,
+   "h": 900,
+   "title": "Peça: subtarefas do cartão",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "Console.dc.html": {
    "x": 2680,
    "y": 3400,
@@ -192,6 +201,7 @@
   "Experimentos.dc.html",
   "Conferir.dc.html",
   "Ficha.dc.html",
+  "Familia.dc.html",
   "Console.dc.html",
   "Topo.dc.html",
   "Janelas.dc.html",

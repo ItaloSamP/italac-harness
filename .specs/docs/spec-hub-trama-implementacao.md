@@ -297,3 +297,7 @@ Todos escrevem na mesma pasta. Durante a leva, cada frente roda só os próprios
 ## Decisões do dono depois do plano
 
 - 2026-12-28: o nome do produto na tela passa a ser **Trama**. A troca entra em T13, junto com a casca nova; até lá a tela continua "Harness Hub".
+
+## Pendências vistas em uso
+
+- 2026-12-29: agente que encerra o turno esperando um comando próprio em segundo plano (ex.: o gate) sai de "Rodando agora", embora o trabalho continue. O hook envia o fim nesse momento. A tela deve mostrar "aguardando comando" em vez de sumir com ele.
