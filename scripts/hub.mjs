@@ -10,6 +10,7 @@
 //   node scripts/hub.mjs archive   <taskId> [--json] [--root <path>]
 //   node scripts/hub.mjs unarchive <taskId> [--json] [--root <path>]
 //   node scripts/hub.mjs prune     [--json] [--root <path>]
+//   node scripts/hub.mjs regroup   --file <plan.json> [--apply] [--family <key>] | --undo <code> [--json] [--root <path>]
 //   node scripts/hub.mjs commit    <taskId> [--message <text>] [--no-gate] [--json] [--root <path>]
 //   node scripts/hub.mjs status  [--json] [--root <path>]
 //   node scripts/hub.mjs sync    [--check] [--dry-run] [--force] [--platform <id>] [--json] [--root <path>]
@@ -24,6 +25,7 @@ import '../hub/lib/no-cwd-exec.mjs';
 import { getAdaptersStatus, PLATFORMS, syncAdapters } from '../hub/lib/adapters.mjs';
 import { loadAgentToken } from '../hub/lib/agent-token.mjs';
 import { commitTask } from '../hub/lib/committer.mjs';
+import { applyRegroup, planRegroup, undoRegroup } from '../hub/lib/regroup.mjs';
 import { createStore, StoreError } from '../hub/lib/store.mjs';
 import { createServer } from '../hub/server.mjs';
 
@@ -49,6 +51,8 @@ function printHelp() {
       '  node scripts/hub.mjs archive   <taskId> [--json] [--root <path>]',
       '  node scripts/hub.mjs unarchive <taskId> [--json] [--root <path>]',
       '  node scripts/hub.mjs prune     [--json] [--root <path>]',
+      '  node scripts/hub.mjs regroup   --file <plan.json> [--apply] [--family <key>] [--json] [--root <path>]   (only shows the result without --apply)',
+      '  node scripts/hub.mjs regroup   --undo <code> [--json] [--root <path>]',
       '  node scripts/hub.mjs commit    <taskId> [--message <text>] [--no-gate] [--json] [--root <path>]',
       '  node scripts/hub.mjs status    [--json] [--root <path>]',
       '  node scripts/hub.mjs sync    [--check] [--dry-run] [--force] [--platform all|antigravity|codex|cursor] [--json] [--root <path>]',
@@ -129,6 +133,9 @@ function parseFlags(argv) {
     reason: null,
     check: false,
     dryRun: false,
+    apply: false,
+    family: null,
+    undo: null,
     platforms: [],
     json: false,
     help: false,
@@ -152,6 +159,16 @@ function parseFlags(argv) {
       flags.check = true;
     } else if (arg === '--dry-run') {
       flags.dryRun = true;
+    } else if (arg === '--apply') {
+      flags.apply = true;
+    } else if (arg === '--family') {
+      const val = argv[++i];
+      if (!val) throw new Error('--family requires the key of a family in the plan');
+      flags.family = val.trim();
+    } else if (arg === '--undo') {
+      const val = argv[++i];
+      if (!val) throw new Error('--undo requires the code shown by regroup --apply');
+      flags.undo = val.trim();
     } else if (arg === '--quick') {
       flags.quick = true;
     } else if (arg === '--stdin') {
@@ -526,6 +543,55 @@ function cmdPrune(flags) {
   return 0;
 }
 
+const LANE_NAMES = { planned: 'A seguir', in_progress: 'Em andamento', in_review: 'Em revisão', ready: 'Pronto', done: 'Concluído', blocked: 'Bloqueado', closed: 'Encerrado' };
+
+function printRegroup(result) {
+  for (const f of result.families) {
+    const where = f.closed ? 'família arquivada, nada a fazer' : `${LANE_NAMES[f.lane] ?? f.lane}, ${f.done} de ${f.total} gravadas`;
+    console.log(`\n${f.title} [${f.key}] - ${f.mainId ? `já existe: ${f.mainId}` : 'cartão novo'}`);
+    console.log(`  ${f.join.length} entram, ${f.already.length} já dentro -> ${where}`);
+    for (const c of f.join) console.log(`    + ${c.id}${c.from ? ` (sai de ${c.from})` : ''}`);
+    for (const c of f.skipped) console.log(`    ! fora: ${c.id} - ${c.reason}`);
+  }
+  console.log(`\nNo quadro: ${result.before} -> ${result.after} cartões (${result.leaveAlone.length} ficam soltos pelo plano)`);
+}
+
+function cmdRegroup(flags) {
+  const store = createStore(flags.root);
+  if (flags.undo) {
+    const result = undoRegroup(store, flags.undo);
+    if (flags.json) console.log(JSON.stringify({ ok: true, ...result }, null, 2));
+    else {
+      console.log(`Desfeito ${flags.undo}: ${result.returned.length} cartões devolvidos, ${result.archived.length} principais arquivados.`);
+      for (const c of result.skipped) console.log(`  ! ${c.id} - ${c.reason}`);
+      for (const c of result.kept) console.log(`  ! principal mantido: ${c.id} - ${c.reason}`);
+    }
+    return 0;
+  }
+  if (!flags.files[0]) throw new Error('regroup requires --file <plan.json> or --undo <code>');
+  let plan;
+  try {
+    plan = JSON.parse(readFileSync(resolve(flags.root, flags.files[0]), 'utf8'));
+  } catch (err) {
+    throw new Error(`Cannot read the plan: ${err.message}`);
+  }
+  const apply = flags.apply && !flags.dryRun;
+  const result = apply ? applyRegroup(store, plan, { family: flags.family }) : planRegroup(store, plan, { family: flags.family });
+  if (flags.json) {
+    console.log(JSON.stringify({ ok: true, applied: apply, ...result }, null, 2));
+    return 0;
+  }
+  printRegroup(result);
+  if (!apply) {
+    console.log('Ensaio: nada foi gravado. Use --apply para gravar.');
+    if (result.hubPid) console.log(`Um Hub acompanha este projeto (processo ${result.hubPid}): feche-o antes de usar --apply.`);
+  } else if (result.code) {
+    console.log(`Gravado. Cópia do quadro: ${result.backup}`);
+    console.log(`Para desfazer: node scripts/hub.mjs regroup --undo ${result.code} --root "${flags.root}"`);
+  } else console.log('Nada a gravar.');
+  return 0;
+}
+
 function cmdCommit(positionals, flags) {
   const taskId = positionals[0];
   if (!taskId) {
@@ -705,6 +771,9 @@ async function main() {
         return;
       case 'prune':
         process.exit(cmdPrune(parsed.flags));
+        return;
+      case 'regroup':
+        process.exit(cmdRegroup(parsed.flags));
         return;
       case 'commit':
         process.exit(cmdCommit(parsed.positionals, parsed.flags));

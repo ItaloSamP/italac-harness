@@ -1698,6 +1698,28 @@ export function createStore(rootDir) {
     return readTaskById(taskId, board);
   }
 
+  /**
+   * Puts many cards inside one main card (or outside any, with `mainId` null) with a single write and a single activity line.
+   * Only the link changes, in board.json: no task file is touched. The caller checks the family rules.
+   */
+  function assignFamily(mainId, ids, { actor = 'user' } = {}) {
+    const board = editBoard();
+    const main = mainId === null ? null : readTaskById(mainId, board);
+    if (mainId !== null && !main) throw new StoreError('NOT_FOUND', `Tarefa não encontrada: ${mainId}`, 404);
+    for (const id of ids) {
+      const task = readTaskById(id, board);
+      if (!task) throw new StoreError('NOT_FOUND', `Tarefa não encontrada: ${id}`, 404);
+      board.tasks[id] = { ...(board.tasks[id] || task.meta), parentTaskId: normalizeParentTaskId(mainId, id) };
+    }
+    pushActivity(board, {
+      actor,
+      type: 'family_assigned',
+      taskId: mainId,
+      message: main ? `${ids.length} card(s) dentro de ${main.title}` : `${ids.length} card(s) fora de qualquer card principal`,
+    });
+    writeBoard(board);
+  }
+
   /** `expectedText`: the criterion the caller saw at this position; another one there means the list changed. */
   function toggleAc(taskId, acIndex, { done, evidence, text, expectedText, actor = 'user', expectedMtimeMs } = {}) {
     validateTaskId(taskId);
@@ -2699,6 +2721,7 @@ export function createStore(rootDir) {
     createTask,
     createTaskChain,
     updateTask,
+    assignFamily,
     toggleAc,
     moveTask,
     blockTask,
