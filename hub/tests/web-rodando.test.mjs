@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { renderRodando, runningCount, trackingWarning, watchStopped } from '../web/trama/rodando.js';
+import { renderRodando, runningCount, seenKey, trackingWarning, watchStopped } from '../web/trama/rodando.js';
+import { agentAddress, agentInAddress, renderJanelaAgente } from '../web/trama/janela-agente.js';
+import { lembrar, passoDe } from '../web/trama/trabalho.js';
 import { AGENTES_COM_MARCA, marca } from '../web/trama/marcas.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -21,7 +23,10 @@ const agent = (extra) => ({
 });
 const live = (extra) => ({ ok: true, quietAfterMs: 1_800_000, running: [], sessions: [], unreadable: [], recent: [], tracking: [{ project: alfa, health: 'ok', since: null }], ...extra });
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/\s+/g, ' ').replace(/ ([.,:;])/g, '$1').trim();
-const render = (data, opts) => renderRodando(data, { now: NOW, activeProjectId: 'alfa', loadedAt: NOW, ...opts });
+const render = (data, opts) => renderRodando(data, { now: NOW, activeProject: alfa, loadedAt: NOW, ...opts });
+const janela = (data, ref, opts) => renderJanelaAgente(data, ref, { now: NOW, activeProject: alfa, loadedAt: NOW, ...opts });
+const finished = (extra) => ({ id: 'agent:f1', project: alfa, agent: '@designer', endedAt: minAgo(20), status: 'DONE', title: null, goal: null, titleSure: null, summary: null, userDecision: null, ...extra });
+const section = (html, id) => { const from = html.indexOf(`id="${id}"`); return from < 0 ? '' : html.slice(from, html.indexOf('</section>', from)); };
 const screen = (data, opts) => text(render(data, opts));
 const tracking = (health, since = null, project = alfa) => ({ project, health, since });
 const warning = (items, opts) => text(trackingWarning(live({ tracking: items }), { now: NOW, activeProjectId: 'alfa', ...opts }));
@@ -29,28 +34,187 @@ const confirmed = { at: NOW, byId: { alfa: { since: NOW - 20_000, confirmed: tru
 
 test('each state of an agent has its sentence', () => {
   const cases = [
-    [agent(), 'Trabalhando. Começou há 12 min.'],
-    [agent({ startedAt: local(28, 9, 2), resumedAt: minAgo(8) }), 'Trabalhando. Voltou há 8 min. Começou às 9h02.'],
-    [agent({ startedAt: local(26, 9, 2), resumedAt: minAgo(8) }), 'Voltou há 8 min. Começou em 26/12, às 9h02.'],
-    [agent({ startedAt: minAgo(5), lastSignalAt: minAgo(5), activity: null }), 'Começou há 5 min, ainda sem outro sinal.'],
-    [agent({ startedAt: minAgo(-1) }), 'Começou há menos de 1 min.'],
-    [agent({ startedAt: minAgo(125) }), 'Começou há 2 h 5 min.'],
-    [agent({ state: 'no_signal', lastSignalAt: minAgo(47), resumedAt: minAgo(60) }), 'Sem sinal há 47 min'],
-    [agent({ cards: [card({ waitingFor: { who: 'user', reason: 'escolher o nome', cards: [] } })] }), 'Espera você: escolher o nome'],
-    [agent({ cards: [card({ waitingFor: { who: 'card', reason: null, cards: [{ id: 'task-y', title: 'Card Y' }] } })] }), 'Espera o card "Card Y"'],
-    [agent({ cards: [] }), 'Sem card'],
-    [agent(), '2 de 5 critérios marcados'],
-    [agent(), 'Última ferramenta: Edit src/a.js'],
-    [agent(), 'Terminal'],
-    [agent({ origin: 'hub', runId: 'r1' }), 'Pelo Hub'],
+    [agent(), '@developer · começou há 12 min'],
+    [agent({ startedAt: local(28, 9, 2), resumedAt: minAgo(8) }), 'voltou há 8 min, começou às 9h02'],
+    [agent({ startedAt: local(26, 9, 2), resumedAt: minAgo(8) }), 'voltou há 8 min, começou em 26/12, às 9h02'],
+    [agent({ activity: null }), 'Ainda não vi nenhum passo'],
+    [agent({ startedAt: minAgo(-1) }), 'começou há menos de 1 min'],
+    [agent({ startedAt: minAgo(125) }), 'começou há 2 h 5 min'],
+    [agent({ activity: { tool: 'Edit', path: 'a.js', at: minAgo(14) } }), 'Mexeu em a.js, sem passo novo há 14 min; pode ser um comando demorado'],
+    [agent({ state: 'no_signal', lastSignalAt: minAgo(47), activity: null }), 'Não vi nenhum passo · @developer · sem sinal há 47 min'],
+    [agent({ state: 'no_signal', lastSignalAt: minAgo(47), activity: { tool: 'Read', path: 'x/menu.css', at: local(28, 13, 33) } }), 'Último passo conhecido: Leu menu.css às 13h33'],
+    [agent({ cards: [card({ waitingFor: { who: 'user', reason: 'escolher o nome', cards: [] } })] }), 'Espera você'],
+    [agent({ cards: [card({ waitingFor: { who: 'card', reason: null, cards: [{ id: 'task-y', title: 'Card Y' }] } })] }), 'Espera o cartão "Card Y"'],
+    [agent({ cards: [card({ waitingFor: { who: 'other', reason: 'servidor fora', cards: [] } })] }), 'Bloqueado: servidor fora'],
+    [agent({ cards: [] }), 'Sem cartão'],
+    [agent(), 'Critérios do cartão: 2 de 5 marcados'],
+    [agent({ cards: [card({ missing: ['primeiro aberto', 'b', 'c'] })] }), 'Falta: primeiro aberto, e mais 2'],
+    [agent({ cards: [card({ acDone: 5 })] }), 'Pronto para revisão quando @developer terminar'],
+    [agent({ origin: 'hub', runId: 'r1' }), 'pelo Hub'],
   ];
   for (const [a, sentence] of cases) assert.ok(screen(live({ running: [a] })).includes(sentence), `${sentence} in: ${screen(live({ running: [a] }))}`);
 
   const same = minAgo(8);
-  assert.doesNotMatch(screen(live({ running: [agent({ startedAt: same, resumedAt: same })] })), /Começou/, 'the start was replaced by the return');
-  assert.match(render(live({ running: [cases[7][0]] })), /class="t-voce">Espera você/);
+  assert.doesNotMatch(screen(live({ running: [agent({ startedAt: same, resumedAt: same })] })), /começou/, 'the start was replaced by the return');
   const all = cases.map(([a]) => screen(live({ running: [a] }))).join(' ');
-  assert.doesNotMatch(all, /trabalhando (há|por)|tempo de trabalho|horas? de trabalho/i, 'the interval is not work time');
+  assert.doesNotMatch(all, /trabalhando (há|por)|tempo de trabalho|horas? de trabalho|\d%|\bagora:/i, 'no work time, no percentage, no "now" for a step that ended');
+  assert.doesNotMatch(all, /agentes neste cartão|Nada falta|não informado|\bnº/);
+});
+
+test('the last step is a sentence, never the name of a tool', () => {
+  const step = (tool, extra) => passoDe({ tool, path: null, note: null, ...extra });
+  const cases = [
+    ...['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].map((t) => [step(t, { path: 'a/b.ts' }), 'Mexeu em b.ts']),
+    [step('Edit'), 'Mexeu num arquivo'],
+    [step('Read', { path: 'a/b.ts' }), 'Leu b.ts'],
+    [step('Read'), 'Leu um arquivo'],
+    [step('Bash'), 'Rodou um comando'],
+    [step('PowerShell'), 'Rodou um comando'],
+    [step('Bash', { note: 'rodar os testes do Hub' }), 'Rodar os testes do Hub'],
+    [step('Grep'), 'Procurou no código'],
+    [step('Glob'), 'Procurou no código'],
+    [step('WebSearch'), 'Pesquisou na internet'],
+    [step('WebFetch'), 'Pesquisou na internet'],
+    [step('Task'), 'Chamou outro agente'],
+    [step('Agent'), 'Chamou outro agente'],
+    [step('mcp__claude_ai_Gmail__search_threads'), 'Usou Gmail'],
+    [step('mcp__plugin_context-mode_context-mode__ctx_execute'), 'Usou context-mode'],
+    [step('mcp__00000000-1111-4222-8333-444444444444__use_figma'), 'Usou um serviço externo'],
+    [step('mcp__'), 'Usou um serviço externo'],
+    [step('SendMessage'), 'Usou uma ferramenta'],
+    [step('constructor'), 'Usou uma ferramenta'],
+    [passoDe(null), 'Ainda não vi nenhum passo'],
+  ];
+  for (const [got, expected] of cases) assert.equal(got, expected);
+  const html = render(live({ running: [agent({ activity: { tool: 'mcp__a_b__c', at: minAgo(1) } })], sessions: [{ id: 'session:1', project: alfa, state: 'working', activity: { tool: 'SendMessage', at: minAgo(1) } }] }));
+  assert.doesNotMatch(html, /mcp__|SendMessage/);
+});
+
+test('the title is the work: card, then dispatch, then goal, then the last file', () => {
+  const alone = (extra) => render(live({ running: [agent({ cards: [], ...extra })] }));
+  assert.match(render(live({ running: [agent({ title: 'Escrever as regras' })] })), /<h4><button[^>]*>Card X<\/button><\/h4>/);
+  assert.match(alone({ title: 'Examinar o lote 1', goal: 'dizer o que está ruim' }), />Examinar o lote 1<\/button>[\s\S]*Para quê: dizer o que está ruim/);
+  assert.match(alone({ goal: 'dizer o que está ruim' }), />Dizer o que está ruim<\/button>/);
+  assert.doesNotMatch(alone({ goal: 'dizer o que está ruim' }), /Para quê/, 'not said twice');
+  assert.match(alone(), />Mexendo em a\.js<\/button>/);
+  assert.match(alone({ activity: { tool: 'Read', path: 'x/b.js', at: minAgo(1) } }), />Lendo b\.js<\/button>/);
+  assert.match(alone({ activity: null }), />Trabalho sem nome<\/button>/);
+  assert.match(alone({ title: 'x', titleSure: false }), /provável/);
+  assert.doesNotMatch(alone({ title: 'x', titleSure: true }) + alone({ titleSure: null }), /provável/);
+});
+
+test('two alike are told apart by the part of each one, under one card', () => {
+  const html = render(live({ running: [
+    agent({ id: 'agent:a1', title: 'Escrever as regras de família', titleSure: false }),
+    agent({ id: 'agent:a2', title: 'Escrever os testes' }),
+    agent({ id: 'agent:a3', agent: '@guardian', title: 'Card X' }),
+  ] }));
+  assert.equal(html.match(/class="t-linha"/g).length, 1);
+  assert.match(text(html), /Parte: Escrever as regras de família provável/);
+  assert.match(text(html), /Parte: Escrever os testes/);
+  assert.equal(html.match(/Parte:/g).length, 2, 'the title of the card is not repeated as a part');
+  for (const id of ['a1', 'a2', 'a3']) assert.match(html, new RegExp(`data-action="open-agent-work" data-agent-ref="agent:${id}"`));
+});
+
+test('twins get a number only when there are two, and keep it', () => {
+  const one = agent({ id: 'agent:a1', startedAt: minAgo(30) });
+  const two = agent({ id: 'agent:a2', startedAt: minAgo(10) });
+  const first = lembrar({}, live({ running: [one] }));
+  assert.doesNotMatch(screen(live({ running: [one] }), { known: first }), /nº/);
+  const both = lembrar(first, live({ running: [two, one, agent({ id: 'agent:b1', project: beta })] }));
+  assert.deepEqual(['agent:a1', 'agent:a2', 'agent:b1'].map((id) => [both[id].n, both[id].twin]), [[1, true], [2, true], [1, false]]);
+  const kept = lembrar(JSON.parse(JSON.stringify(both)), live({ running: [two], finished: [finished({ id: 'agent:a1', agent: '@developer' })] }));
+  const html = screen(live({ running: [two], finished: [finished({ id: 'agent:a1', agent: '@developer' })] }), { known: kept });
+  assert.match(html, /@developer nº 2/);
+  assert.match(html, /Terminou[\s\S]*Card X[\s\S]*@developer nº 1/, 'an ended agent keeps its number and the name of its card');
+  assert.deepEqual(Object.keys(lembrar(kept, live())), [], 'who left the list is forgotten');
+  assert.equal(lembrar({ 'agent:a1': 'broken' }, live({ running: [one] }))['agent:a1'].n, 1);
+});
+
+test('a project that could not be read keeps what was known about its agents', () => {
+  const known = lembrar({}, live({ running: [agent({ id: 'agent:k1', project: beta })] }));
+  const after = lembrar(known, live({ running: [], unreadable: [beta] }));
+  assert.equal(after['agent:k1'].n, known['agent:k1'].n);
+});
+
+test('what waits for the person comes first, and "Tirar daqui" moves it to what ended', () => {
+  const asks = finished({ userDecision: 'Guardar por 30 dias?', summary: 'Plano pronto' });
+  const waiting = card({ id: 'task-w', title: 'Card W', waitingFor: { who: 'user', reason: 'escolher a cor', cards: [] } });
+  const data = live({ running: [agent({ cards: [waiting] })], finished: [asks, finished({ id: 'agent:f2', userDecision: 'Nenhuma.' })] });
+  const tasks = [{ id: 'task-w', title: 'Card W', status: 'BLOCKED', blockedReason: 'x', meta: { blockedNeedsUser: true } }, { id: 'task-z', title: 'Card Z', status: 'BLOCKED', blockedReason: 'qual nome?', meta: { blockedNeedsUser: true } }, { id: 'task-o', title: 'Card O', status: 'BLOCKED', blockedReason: 'rede', meta: {} }];
+  const html = render(data, { tasks });
+  const band = section(html, 't-voce');
+  assert.ok(html.indexOf('id="t-voce"') < html.indexOf('id="t-agora"'));
+  assert.equal(band.match(/<li /g).length, 3, 'two cards and one question: no card twice, no "nenhuma"');
+  assert.match(text(band), /escolher a cor[\s\S]*qual nome\?[\s\S]*Guardar por 30 dias\?/);
+  assert.match(section(html, 't-agora'), /data-agent-ref="agent:a1"/, 'who is running never leaves "Rodando"');
+  assert.doesNotMatch(section(html, 't-terminou'), /agent:f1/);
+
+  const after = render(data, { tasks, seen: [seenKey(asks)] });
+  assert.doesNotMatch(section(after, 't-voce'), /Guardar por 30 dias/);
+  assert.match(section(after, 't-terminou'), /agent:f1/);
+  const again = { ...data, finished: [{ ...asks, endedAt: minAgo(1) }] };
+  assert.match(section(render(again, { seen: [seenKey(asks)] }), 't-voce'), /Guardar por 30 dias/, 'a later end is a new question');
+  assert.match(render(data, { activeProject: beta }), /data-action="open-project-task" data-workspace-id="alfa" data-task-id="task-w"/);
+});
+
+test('what ended says the result, five at a time, who stopped first', () => {
+  const words = { DONE: 'Terminou', DONE_WITH_CONCERNS: 'Terminou com ressalvas', NEEDS_HELP: 'Parou e pediu ajuda', BLOCKED: 'Parou, bloqueado', UNKNOWN: 'Terminou sem dizer o resultado' };
+  for (const [status, sentence] of Object.entries(words)) assert.match(text(section(render(live({ finished: [finished({ status, summary: 'Resumo' })] })), 't-terminou')), new RegExp(`${sentence}\\. Resumo @designer · às 14h00`));
+  const many = live({ finished: [...Array.from({ length: 6 }, (_, i) => finished({ id: `agent:f${i}` })), finished({ id: 'agent:stop', status: 'BLOCKED' })] });
+  const html = section(render(many), 't-terminou');
+  assert.equal(html.match(/data-linha=/g).length, 5);
+  assert.match(html, /data-linha="agent:stop"[\s\S]*data-linha="agent:f0"/);
+  assert.match(html, /Ver todos os 7/);
+  assert.equal(section(render(many, { open: { fim: true } }), 't-terminou').match(/data-linha=/g).length, 7);
+  assert.equal(section(render(live()), 't-terminou'), '');
+});
+
+test('the window shows everybody on the card, all that is open, and how to get to the card', () => {
+  const missing = ['um', 'dois', 'três'];
+  const data = live({ running: [
+    agent({ goal: 'dar nome aos trabalhos', title: 'Escrever as regras' }),
+    agent({ id: 'agent:a2', agent: '@guardian', state: 'no_signal', lastSignalAt: minAgo(40), cards: [card({ missing })] }),
+    agent({ id: 'agent:a3', agent: '@qa-engineer', cards: [card({ id: 'task-other' })] }),
+    agent({ id: 'agent:a4', agent: '@devops', project: beta }),
+  ].map((a, i) => (i ? a : { ...a, cards: [card({ missing })] })) });
+  const html = janela(data, 'agent:a1');
+  for (const piece of ['Card X', 'Projeto alfa', '@developer', '@guardian', 'Parte: Escrever as regras', 'Para quê: dar nome aos trabalhos', 'Último passo Mexeu em a.js Há 1 min', 'começou às 14h08, há 12 min', 'Sem sinal há 40 min', 'um dois três', 'Copiar caminho']) assert.ok(text(html).includes(piece), `${piece} in: ${text(html)}`);
+  assert.doesNotMatch(html, /@qa-engineer|@devops/, 'another card, or the same code in another project');
+  assert.match(html, /data-action="open-task" data-task-id="task-x"/);
+  assert.match(html, /data-copy="src\/a\.js"/);
+  assert.equal(html.match(/Aberto num terminal/g).length, 1);
+  assert.doesNotMatch(html, /stop-run/);
+  const away = janela(data, 'agent:a1', { activeProject: beta });
+  assert.match(away, /data-action="open-project-task" data-workspace-id="alfa"/);
+  assert.match(text(away), /Abrir em alfa troca o projeto aberto/);
+});
+
+test('the window stays when the agent ends, and says so when it is gone', () => {
+  const known = lembrar({}, live({ running: [agent(), agent({ id: 'agent:a2', agent: '@guardian' })] }));
+  const ended = finished({ id: 'agent:a1', agent: '@developer', status: 'DONE', summary: 'Feito', userDecision: 'Pode gravar?' });
+  const html = text(janela(live({ running: [agent({ id: 'agent:a2', agent: '@guardian' })], finished: [ended] }), 'agent:a1', { known }));
+  for (const piece of ['Card X', '@developer', 'terminou às 14h00', 'Terminou Feito', 'Dito pelo agente', 'Pergunta para você Pode gravar?', '@guardian', '2 de 5 marcados']) assert.ok(html.includes(piece), `${piece} in: ${html}`);
+  assert.match(janela(live(), 'agent:a1'), /não está mais na lista/);
+  assert.match(janela(null, 'agent:a1'), /Vendo quem está trabalhando/);
+  assert.match(janela(null, 'agent:a1', { error: new Error('x') }), /Não consegui ver/);
+});
+
+test('the address of a window survives the trip and never throws', () => {
+  for (const ref of ['agent:a1', 'alfa|claim:task-x', 'a&b#c']) assert.equal(agentInAddress(agentAddress(ref)), ref);
+  for (const bad of ['', '#', '#agente=', '#agente=%E0%A4%A', '#outro']) assert.equal(agentInAddress(bad), null);
+  const claims = live({ running: [agent({ id: 'claim:task-x', project: alfa }), agent({ id: 'claim:task-x', project: beta, agent: '@designer' })] });
+  assert.match(janela(claims, 'beta|claim:task-x'), /Projeto beta/, 'the same code in two projects opens the right one');
+});
+
+test('an older hub, without the new fields, does not break the screen', () => {
+  const old = agent();
+  delete old.cards[0].missing;
+  const bare = { id: 'agent:a9', project: alfa, agent: '@developer', origin: 'terminal', startedAt: minAgo(3), state: 'working' };
+  const data = { running: [old, bare] };
+  const html = render(data, { known: lembrar({}, data) }) + janela(data, 'agent:a1') + janela(data, 'agent:a9');
+  assert.doesNotMatch(html, /undefined|null|NaN/);
+  assert.match(html, /Card X/);
 });
 
 test('nobody is only said when tracking works and the answer is fresh', () => {
@@ -93,11 +257,12 @@ test('an agent without signal is apart: not in the count, not in "Rodando agora"
   assert.match(screen(live({ running: [agent()] })), /1 agente em 1 projeto\./);
 });
 
-test('more than five agents are grouped by project', () => {
-  const many = (n) => live({ running: Array.from({ length: n }, (_, i) => agent({ id: `agent:a${i}`, project: i % 2 ? alfa : beta })) });
-  assert.doesNotMatch(render(many(5)), /t-grupo/);
-  assert.equal(render(many(6)).match(/class="t-grupo"/g).length, 2);
-  assert.equal(render(many(6)).match(/data-linha=/g).length, 6);
+test('projects are headed whenever there is more than one', () => {
+  const solo = (id, project) => agent({ id, project, cards: [] });
+  assert.doesNotMatch(render(live({ running: [solo('agent:a1', alfa), solo('agent:a2', alfa)] })), /t-grupo/);
+  const html = render(live({ running: [solo('agent:a1', alfa), agent({ id: 'agent:a2' }), solo('agent:a3', beta)] }));
+  assert.equal(html.match(/class="t-grupo"/g).length, 2);
+  assert.ok(html.indexOf('data-linha="agent:a2"') < html.indexOf('data-linha="agent:a1"'), 'who has no card comes last in its project');
 });
 
 test('stop exists only for a run of this hub in the open project', () => {
@@ -105,38 +270,45 @@ test('stop exists only for a run of this hub in the open project', () => {
   const mine = render(live({ running: [run] }));
   assert.match(mine, /data-action="stop-run" data-run-id="r1"/);
   assert.match(mine, /data-action="focus-run" data-run-id="r1"/);
-  assert.match(mine, /data-action="open-task" data-task-id="task-x"/);
   assert.doesNotMatch(mine, /disabled/);
   assert.match(render(live({ running: [run] }), { writeDisabled: true }), /data-write-control="true" disabled/);
 
   const terminal = render(live({ running: [agent()] }));
   assert.doesNotMatch(terminal, /stop-run|focus-run/);
-  assert.match(terminal, /Aberto num terminal: o Hub não consegue parar/);
+  assert.doesNotMatch(terminal, /terminal/i, 'said once, in the window');
 
-  const other = render(live({ running: [run] }), { activeProjectId: 'gama' });
-  assert.doesNotMatch(other, /stop-run|focus-run|open-task/);
-  assert.match(text(other), /Abra o projeto alfa para parar/);
+  const other = render(live({ running: [run] }), { activeProject: { id: 'gama', name: 'gama' } });
+  assert.doesNotMatch(other, /stop-run|focus-run/);
+  const window = janela(live({ running: [run] }), 'alfa|run:r1', { activeProject: beta });
+  assert.doesNotMatch(window, /stop-run|focus-run/);
+  assert.match(text(window), /Abra o projeto alfa para ver o registro ou parar/);
+  assert.match(janela(live({ running: [run] }), 'alfa|run:r1'), /stop-run/);
 });
 
 test('sessions are shown apart, with their state', () => {
   const session = (extra) => ({ id: 'session:1', project: alfa, state: 'working', resumedAt: null, activity: { tool: 'Bash', path: null, at: minAgo(3) }, ...extra });
-  assert.match(screen(live({ sessions: [session()] })), /Sessões abertas Sessão alfa Trabalhando\. Último sinal há 3 min\. Última ferramenta: Bash/);
-  assert.match(screen(live({ sessions: [session({ resumedAt: minAgo(8) })] })), /Voltou há 8 min\./);
-  assert.match(screen(live({ sessions: [session({ state: 'no_signal', activity: { tool: 'Bash', path: null, at: minAgo(40) } })] })), /Sem sinal há 40 min/);
+  assert.match(screen(live({ sessions: [session()] })), /Sessões abertas Sessão em alfa Último passo: Rodou um comando, há 3 min/);
+  assert.match(screen(live({ sessions: [session({ resumedAt: minAgo(8) })] })), /voltou há 8 min/);
+  assert.match(screen(live({ sessions: [session({ state: 'no_signal', activity: { tool: 'Bash', path: null, at: minAgo(40) } })] })), /há 40 min · sem sinal/);
 });
 
 test('text from outside stays text', () => {
   const evil = '<img src=x onerror=alert(1)>"\'';
   const project = { id: evil, name: evil };
-  const html = render(live({
+  const data = live({
     running: [
-      agent({ id: evil, agent: evil, project, activity: { tool: evil, path: evil }, cards: [card({ id: evil, title: evil, waitingFor: { who: 'user', reason: evil } })] }),
+      agent({ id: evil, title: evil, goal: evil, titleSure: false, agent: evil, project, activity: { tool: 'Bash', note: evil, path: evil, at: minAgo(1) }, cards: [card({ id: evil, title: evil, missing: [evil], waitingFor: { who: 'user', reason: evil } })] }),
+      agent({ id: 'agent:solo', project, title: evil, goal: `${evil} 2`, cards: [], activity: { tool: 'Edit', path: evil, at: minAgo(1) } }),
       agent({ origin: 'hub', runId: evil, cards: [card({ title: evil, waitingFor: { who: 'card', cards: [{ id: 'y', title: evil }] } })] }),
     ],
     sessions: [{ id: evil, project, state: 'working', activity: { tool: evil, path: evil, at: evil } }],
+    finished: [finished({ id: evil, project, agent: evil, title: evil, goal: evil, summary: evil, userDecision: evil }), finished({ id: 'agent:f2', title: evil, summary: evil, status: evil })],
     unreadable: [project],
     tracking: [tracking('passive', evil, project), tracking('nova', null, project)],
-  })) + trackingWarning(live({ tracking: [tracking('off', null, project)] }), { now: NOW });
+  });
+  const refs = [`${evil}|${evil}`, 'agent:solo', 'agent:a1', 'agent:f2'];
+  const known = lembrar({}, data);
+  const html = render(data, { known }) + render({ ...data, running: [] }, { known }) + refs.map((ref) => janela(data, ref, { known })).join('') + janela({ ...data, running: [] }, refs[0], { known }) + trackingWarning(live({ tracking: [tracking('off', null, project)] }), { now: NOW });
   assert.doesNotMatch(html, /<img/);
   assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;&quot;&#39;/);
 });

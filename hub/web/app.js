@@ -54,6 +54,8 @@ import {
   renderCommandPalette,
 } from './components.js';
 import { renderRodando, runningCount, trackingWarning, watchStopped } from './trama/rodando.js';
+import { agentAddress, agentInAddress, renderJanelaAgente } from './trama/janela-agente.js';
+import { lembrar } from './trama/trabalho.js';
 
 const VIEW_TITLES = {
   mission: 'Visão geral',
@@ -99,6 +101,10 @@ const ui = {
   allProjects: null,
   improvements: null,
   live: { data: null, loadedAt: null, error: null, stopped: null }, // who runs now in every project
+  liveKnown: loadJsonPref('harness-hub-live-known', {}), // number and cards of each agent, kept between answers and reloads
+  liveSeen: loadJsonPref('harness-hub-live-seen', []), // questions the person took out of "Espera você"
+  liveOpen: {}, // lists of "Execuções" shown whole
+  agentRef: null, // the agent whose window is open
   quickCreateLane: null,
   showClosed: false,
   queueAgentFilter: '',
@@ -454,6 +460,7 @@ function renderView() {
       break;
     case 'live':
       drawLive();
+      drawAgentWork();
       break;
     case 'github':
       el.main.innerHTML = renderGithubInbox(state, ui, { isDrawer: false });
@@ -505,16 +512,69 @@ function updateLiveChrome() {
   if (hadFocus) (el.trackingBanner.querySelector('button') || el.main).focus({ preventScroll: true });
 }
 
-/** Redraws "Execuções" only when it changed, and keeps the focus and the scroll where they were. */
-let liveHtml = '';
-function drawLive() {
-  const html = renderRodando(ui.live.data, {
+function liveOptions() {
+  return {
     now: Date.now(),
-    activeProjectId: state.workspace?.id ?? null,
+    activeProject: state.workspace,
     loadedAt: ui.live.loadedAt,
     error: ui.live.error,
     writeDisabled: ui.disconnected || Boolean(state.boardProblem),
-  });
+    known: ui.liveKnown,
+  };
+}
+
+/** Opens the window of an agent. It is an address too: a reload or a copied link opens the same one. */
+let agentHtml = '';
+let agentOpener = null;
+function openAgentWork(ref) {
+  agentOpener = document.activeElement?.getAttribute('data-foco') || agentOpener;
+  agentHtml = renderJanelaAgente(ui.live.data, ref, liveOptions());
+  openModal(agentHtml);
+  ui.agentRef = ref;
+  history.replaceState(null, '', agentAddress(ref));
+}
+
+/** The open window follows the list, and stays open when the agent ends: then it tells the result. */
+function drawAgentWork() {
+  if (!ui.agentRef) return;
+  const html = renderJanelaAgente(ui.live.data, ui.agentRef, liveOptions());
+  if (html === agentHtml) return;
+  agentHtml = html;
+  const from = el.modalRoot.contains(document.activeElement) ? document.activeElement : null;
+  const key = from?.getAttribute('data-foco');
+  const top = el.modalRoot.querySelector('.t-corpo')?.scrollTop ?? 0;
+  el.modalRoot.innerHTML = html;
+  const body = el.modalRoot.querySelector('.t-corpo');
+  body.scrollTop = top;
+  if (from) ((key && el.modalRoot.querySelector(`[data-foco="${CSS.escape(key)}"]`)) || body).focus({ preventScroll: true });
+}
+
+/** Forgets the window of the agent; returns the button that opened it, which the list may have drawn again since. */
+function leaveAgentWork() {
+  if (!ui.agentRef) return null;
+  const find = (attr, value) => value && el.main.querySelector(`[${attr}="${CSS.escape(value)}"]`);
+  const opener = find('data-foco', agentOpener) || find('data-foco', `abre|${ui.agentRef}`) || find('data-linha', ui.agentRef) || el.main;
+  ui.agentRef = null;
+  agentOpener = null;
+  history.replaceState(null, '', location.pathname + location.search);
+  return opener;
+}
+
+function openAgentInAddress() {
+  const ref = agentInAddress(location.hash);
+  if (!ref || ref === ui.agentRef) return false;
+  if (!el.modalBackdrop.hidden && !dismissModal()) return false;
+  closeDrawers();
+  navigate('live'); // asks for fresh data: an old answer would say a new agent already left
+  openAgentWork(ref);
+  return true;
+}
+window.addEventListener('hashchange', openAgentInAddress);
+
+/** Redraws "Execuções" only when it changed, and keeps the focus and the scroll where they were. */
+let liveHtml = '';
+function drawLive() {
+  const html = renderRodando(ui.live.data, { ...liveOptions(), tasks: state.tasks, seen: ui.liveSeen, open: ui.liveOpen });
   const shown = el.main.firstElementChild?.id === 'tela-execucoes';
   if (shown && html === liveHtml) return;
   liveHtml = html;
@@ -683,8 +743,10 @@ function dismissModal() {
 
 function openModal(html, { unsaved = false } = {}) {
   ui.modalUnsaved = unsaved;
+  const opener = leaveAgentWork();
   // Re-rendering an already open modal (prev/next/back) must keep the original focus target.
   if (el.modalBackdrop.hidden) ui.lastFocusedEl = document.activeElement;
+  else if (opener) ui.lastFocusedEl = opener;
   closeContextMenu();
   el.modalRoot.innerHTML = html;
   el.modalBackdrop.hidden = false;
@@ -780,6 +842,7 @@ function closeModal() {
   ui.modalNav = null;
   ui.modalKind = null;
   ui.pendingLevelC = null;
+  ui.lastFocusedEl = leaveAgentWork() || ui.lastFocusedEl;
   if (ui.lastFocusedEl && typeof ui.lastFocusedEl.focus === 'function') {
     try { ui.lastFocusedEl.focus(); } catch { /* ignore */ }
     ui.lastFocusedEl = null;
@@ -1158,6 +1221,8 @@ async function loadLive() {
     const data = await api.getLive();
     const now = Date.now();
     ui.live = { data, loadedAt: now, error: null, stopped: watchStopped(ui.live.stopped, data, now) };
+    ui.liveKnown = lembrar(ui.liveKnown, data);
+    saveJsonPref('harness-hub-live-known', ui.liveKnown);
   } catch (err) {
     ui.live.error = err; // what was read before stays on the screen, with its time
   }
@@ -1165,6 +1230,7 @@ async function loadLive() {
   try {
     updateLiveChrome();
     if (ui.view === 'live') drawLive();
+    drawAgentWork();
   } finally {
     // A drawing that fails must not end the polling: the warning depends on it.
     const unsure = Object.values(ui.live.stopped?.byId || {}).some((s) => !s.confirmed);
@@ -2038,6 +2104,7 @@ document.addEventListener('click', async (e) => {
         const id = actionEl.getAttribute('data-task-id');
         if (state.workspace?.id !== wsId) await handleSelectWorkspace(wsId);
         if (state.workspace?.id !== wsId) break;
+        if (!el.modalBackdrop.hidden) closeModal();
         ui.projectScope = 'active';
         renderView();
         openTaskDrawer(id);
@@ -2106,6 +2173,20 @@ document.addEventListener('click', async (e) => {
         navigate('live');
         document.getElementById('t-acompanhamento')?.focus();
         break;
+      case 'open-agent-work':
+        openAgentWork(actionEl.getAttribute('data-agent-ref'));
+        break;
+      case 'live-seen':
+        ui.liveSeen = [actionEl.getAttribute('data-seen'), ...ui.liveSeen].slice(0, 200);
+        saveJsonPref('harness-hub-live-seen', ui.liveSeen);
+        drawLive();
+        break;
+      case 'live-more': {
+        const which = actionEl.getAttribute('data-more');
+        ui.liveOpen[which] = !ui.liveOpen[which];
+        drawLive();
+        break;
+      }
       case 'open-task':
         if (!el.modalBackdrop.hidden) closeModal();
         openTaskDrawer(actionEl.getAttribute('data-task-id'));
@@ -2253,6 +2334,7 @@ document.addEventListener('click', async (e) => {
         await handleStopRun(actionEl.getAttribute('data-run-id'));
         break;
       case 'focus-run':
+        if (!el.modalBackdrop.hidden) closeModal(); // the console sits under a window: it would open unseen
         await focusRun(actionEl.getAttribute('data-run-id'));
         break;
       case 'toggle-console':
@@ -3185,6 +3267,17 @@ document.addEventListener('keydown', (e) => {
     return;
   }
 
+  // Behind the window of an agent the list keeps changing: Tab stays inside the window.
+  if (e.key === 'Tab' && ui.agentRef && !el.modalBackdrop.hidden) {
+    const stops = [...el.modalRoot.querySelectorAll('button:not(:disabled), .t-corpo')];
+    const edge = e.shiftKey ? stops[0] : stops.at(-1);
+    if (document.activeElement === edge || !el.modalRoot.contains(document.activeElement)) {
+      e.preventDefault();
+      (e.shiftKey ? stops.at(-1) : stops[0]).focus();
+    }
+    return;
+  }
+
   const tag = document.activeElement?.tagName;
   const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
@@ -3278,6 +3371,7 @@ applyTheme(ui.theme);
 applySidebarState();
 renderConsole();
 const reopenCard = resumeSession();
+openAgentInAddress();
 sse.connect();
 fetchState().then(reopenCard);
 // Background preload GitHub Inbox count, Workspaces & Private Calendar badge
