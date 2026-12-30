@@ -154,6 +154,15 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "Trabalho.dc.html": {
+   "x": 5220,
+   "y": 3400,
+   "w": 980,
+   "h": 900,
+   "title": "Peça: o trabalho de um agente",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "Console.dc.html": {
    "x": 2680,
    "y": 3400,
@@ -202,6 +211,7 @@
   "Conferir.dc.html",
   "Ficha.dc.html",
   "Familia.dc.html",
+  "Trabalho.dc.html",
   "Console.dc.html",
   "Topo.dc.html",
   "Janelas.dc.html",

@@ -1025,10 +1025,12 @@
       "labels": [],
       "parentTaskId": "task-pente-fino-do-design-pelo-conselho-hub",
       "dependsOn": [],
-      "boardLane": "in_review",
+      "boardLane": "done",
       "assignee": "@developer",
       "reviewer": null,
-      "reviewersApproved": [],
+      "reviewersApproved": [
+        "@code-reviewer"
+      ],
       "sensitiveSurface": false,
       "userFacing": false,
       "aiEngine": "mock",
@@ -1040,10 +1042,38 @@
       "expiresAt": null,
       "schedule": null,
       "githubIssue": null,
+      "lastRun": null,
       "createdAt": "2026-12-29T23:44:41.598Z"
     }
   },
   "activity": [
+    {
+      "id": "evt-1798645887801-g4e0",
+      "ts": "2026-12-30T15:51:27.801Z",
+      "actor": "@committer",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-hub-trama-tela-execucoes-mostra-o-trabalho-de-cada-agente-e1",
+      "message": "READY_TO_COMMIT → COMMITTED"
+    },
+    {
+      "id": "evt-1798645075132-96kr",
+      "ts": "2026-12-30T15:37:55.132Z",
+      "actor": "user",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-hub-trama-tela-execucoes-mostra-o-trabalho-de-cada-agente-e1",
+      "message": "IN_REVIEW → READY_TO_COMMIT"
+    },
+    {
+      "id": "evt-1798645075074-0ydz",
+      "ts": "2026-12-30T15:37:55.075Z",
+      "actor": "user",
+      "engine": null,
+      "type": "task_updated",
+      "taskId": "task-hub-trama-tela-execucoes-mostra-o-trabalho-de-cada-agente-e1",
+      "message": "Tarefa atualizada (hub trama tela execucoes mostra o trabalho de cada agente (e1))"
+    },
     {
       "id": "evt-1798587882219-hosd",
       "ts": "2026-12-29T23:44:42.219Z",
@@ -2816,33 +2846,6 @@
       "type": "ac_updated",
       "taskId": "task-definir-guardian-evals-e-integrar-regras-do-harness",
       "message": "AC #2 concluído"
-    },
-    {
-      "id": "evt-1796352841624-cm0o",
-      "ts": "2026-12-04T02:54:01.624Z",
-      "actor": "@developer",
-      "engine": null,
-      "type": "ac_updated",
-      "taskId": "task-definir-guardian-evals-e-integrar-regras-do-harness",
-      "message": "AC #1 concluído"
-    },
-    {
-      "id": "evt-1796352841594-qtxf",
-      "ts": "2026-12-04T02:54:01.594Z",
-      "actor": "@developer",
-      "engine": null,
-      "type": "status_changed",
-      "taskId": "task-definir-guardian-evals-e-integrar-regras-do-harness",
-      "message": "PLANNING → IN_PROGRESS"
-    },
-    {
-      "id": "evt-1796352824966-zg99",
-      "ts": "2026-12-04T02:53:44.966Z",
-      "actor": "maestro",
-      "engine": null,
-      "type": "chain_created",
-      "taskId": "task-agente-guardian-monitor-de-execucao-e-reparo-continuo",
-      "message": "Cadeia criada com 2 tarefa(s) (work)"
     }
   ]
 }

@@ -84,7 +84,7 @@
     <sc-if value="{{semG}}" hint-placeholder-val="{{false}}"><p class="medio">Este projeto não declara checagens. Nada é provado por teste aqui.</p></sc-if>
   </div></details></sc-if>
   <sc-if value="{{um}}" hint-placeholder-val="{{true}}"><details class="ex"><summary><b>Visto pelo Hub</b><span>{{vistoV}}</span></summary><div>
-    <p class="p medio">Arquivos que mudaram na pasta</p><ul class="fl mono"><sc-for list="{{mudados}}" as="f" hint-placeholder-count="2"><li><span class="{{f.k}}">{{f.r}}</span><button class="lk p" onClick="{{f.ver}}" aria-label="{{f.al}}">Ver a mudança</button></li></sc-for></ul>
+    <p class="p medio">Arquivos que mudaram na pasta</p><ul class="fl mono"><sc-for list="{{mudados}}" as="f" hint-placeholder-count="2"><li><span class="{{f.k}}">{{f.r}}</span><sc-if value="{{f.ver}}" hint-placeholder-val="{{true}}"><button class="lk p" onClick="{{f.ver}}" aria-label="{{f.al}}">Ver a mudança</button></sc-if><span class="p medio">{{f.de}}</span></li></sc-for></ul>
     <p class="p medio" style="margin-top:10px">Comandos rodados</p><ul class="fl mono"><sc-for list="{{cmds}}" as="f" hint-placeholder-count="2"><li><span>{{f.r}}</span><span class="{{f.k}}">{{f.s}}</span></li></sc-for></ul>
     <sc-if value="{{semVisto}}" hint-placeholder-val="{{false}}"><p class="medio">Nada visto ainda.</p></sc-if>
   </div></details></sc-if>
@@ -99,7 +99,10 @@ componentWillUnmount(){window.trama&&window.trama.larga(this);}
 renderVals(){const t=window.trama;if(!t){(window.tramaEspera=window.tramaEspera||[]).push(this);return {};}t.usar(this);
 const id=this.props.cid,c=id&&t.card(id);if(!c||c.s==='sumiu')return {pronto:false};
 const N=t.hora(t.AGORA),k=t.conta(c),L=t.pano(c),P=t.proj(c.proj),vivos=t.vivos(true),viv=vivos.find(v=>v.card===id),m=(p,a)=>t.move(id,p,a);
-const xs=t.tudo(()=>t.execs().filter(x=>x.card===id)),F=t.falta(c),dep=t.ligacoes(c),gs=t.checagens(c),pr=t.prontidao(c),vis=t.visto(c);
+const xs=t.tudo(()=>t.execs().filter(x=>x.card===id)),F=t.falta(c),dep=t.ligacoes(c),gs=t.checagens(c),pr=t.prontidao(c);
+/* com agente trabalhando, o cartão conta o que já viu dele: "nada ainda" ao lado de "rodando há 28 min" era mentira */
+const AG=vivos.filter(v=>v.card===id&&t.trab(v).ev.length),v0=t.visto(c),vis=v0.arq.length||v0.cmd.length||!AG.length?v0:{arq:[...new Set(AG.flatMap(v=>t.trab(v).mex))].map(a=>[a,0,AG.filter(v=>t.trab(v).mex.includes(a)).map(t.nome).join(' e ')]),cmd:AG.flatMap(v=>t.trab(v).ev.filter(e=>e[1]==='r').map(e=>[t.passo(e),e[0]+', '+t.nome(v)]))};
+const HI=c.h.length?c.h:AG.map(v=>[t.hora(v.desde),t.nome(v)+' começou','visto']).reverse();
 const pref='fc-'+id+'-',set=(q)=>(e)=>m({[q]:e.target.value}),muda=(i,fn)=>c.c.map((y,j)=>j===i?fn(y):y);
 const outros=t.cards(true).concat(t.principais(true)).filter(x=>x.id!==id&&x.id!==c.mae&&x.mae!==id&&!['feito','canc','arq'].includes(x.s)).map(x=>({v:x.id,r:x.t})),mm=t.maeDe(c),maes=c.fam?[]:t.podeGuardar(id).filter(x=>x.id!==c.mae).concat(mm?[mm]:[]).map(x=>({v:x.id,r:x.t}));
 return {pronto:true,um:!c.fam,ehFam:!!c.fam,orfa:!!c.orfa,maes,prontoR:c.fam?'O conjunto está pronto quando':'Pronto quando',raiz:'fc m-'+c.ag+' e-'+c.e,conflito:c.conflito||'',verConflito:()=>t.janela('prova',{id,p:{tipo:'diff',t:'O que mudou no arquivo do cartão',L:c.conflitoDiff||[]}}),ficaArq:()=>m({conflito:'',c:c.c.concat([['Aviso chega mesmo com o aplicativo fechado',0,'']])},'Ficou o conteúdo do arquivo.'),ficaHub:()=>m({conflito:''},'Ficou o que estava no Hub. O arquivo foi regravado.'),
@@ -118,8 +121,8 @@ sTipo:set('tipo'),sTam:set('tam'),sFrente:set('frente'),sMae:(e)=>{const v=e.tar
 empresa:!!c.empresa,sEmp:(e)=>m({empresa:e.target.checked,...(e.target.checked?{ia:'Claude'}:{})},e.target.checked?'Marcado: só o Claude abre este cartão.':'Marca de empresa removida.'),risco:t.seg(c),sRisco:(e)=>m({seg:e.target.checked}),
 depV:dep.espera.length||dep.libera.length?[dep.espera.length?'espera '+dep.espera.length:'',dep.libera.length?'destrava '+dep.libera.length:''].filter(Boolean).join(', '):'Sem ligação',dEspera:dep.espera,dLibera:dep.libera,semEspera:!dep.espera.length,semLibera:!dep.libera.length,
 gv:!gs.length?'Projeto sem checagens':gs.some(g=>g.r==='erro')?gs.filter(g=>g.r==='erro').length+' com falha':gs.some(g=>g.r==='nr')?'Uma não pôde rodar':gs.every(g=>g.r==='ok')?'Todas passaram':'Falta rodar',semG:!gs.length,gates:gs.map(g=>({t:g.t,cmd:g.cmd,v:g.r==='ok'?'passou '+g.q:g.r==='erro'?'falhou '+g.q:g.r==='nr'?'não pôde rodar':'nunca rodou',pq:g.porque,vk:g.r==='erro'?'vc':g.r==='nr'?'npr':'p medio',saida:g.saida,al:'Rodar '+g.t+' em '+P.n,roda:g.roda})),
-vistoV:vis.arq.length?vis.arq.length+(vis.arq.length===1?' arquivo':' arquivos')+(vis.cmd.length?', '+vis.cmd.length+(vis.cmd.length===1?' comando':' comandos'):''):'Nada ainda',mudados:vis.arq.map(a=>({r:a[0]+(a[1]?'  (fora do escopo)':''),k:a[1]?'vc':'',al:'Ver a mudança em '+a[0],ver:()=>t.janela('prova',{id,p:{tipo:'diff',t:a[0],L:t.diff(a[0])}})})),cmds:vis.cmd.map(x=>({r:x[0],s:x[1],k:x[1]==='falhou'?'vc':'p medio'})),semVisto:!vis.arq.length&&!vis.cmd.length,
-hv:c.h.length?c.h[0][0]+': '+c.h[0][1]:'Nada ainda',hist:c.h.map((h,i)=>({h:h[0],t:h[1],k:'vi '+h[2],al:{dito:'dito pelo agente',pasta:'mudança na pasta'}[h[2]]||'visto pelo Hub',undo:!i&&!!(t.S.antes||{})[id],desfaz:()=>t.volta(id)})),semH:!c.h.length};}
+vistoV:vis.arq.length?vis.arq.length+(vis.arq.length===1?' arquivo':' arquivos')+(vis.cmd.length?', '+vis.cmd.length+(vis.cmd.length===1?' comando':' comandos'):''):'Nada ainda',mudados:vis.arq.map(a=>({r:a[0]+(a[1]?'  (fora do escopo)':''),k:a[1]?'vc':'',al:'Ver a mudança em '+a[0],de:a[2]||'',ver:a[2]?null:()=>t.janela('prova',{id,p:{tipo:'diff',t:a[0],L:t.diff(a[0])}})})),cmds:vis.cmd.map(x=>({r:x[0],s:x[1],k:x[1]==='falhou'?'vc':'p medio'})),semVisto:!vis.arq.length&&!vis.cmd.length,
+hv:HI.length?HI[0][0]+': '+HI[0][1]:'Nada ainda',hist:HI.map((h,i)=>({h:h[0],t:h[1],k:'vi '+h[2],al:{dito:'dito pelo agente',pasta:'mudança na pasta'}[h[2]]||'visto pelo Hub',undo:!i&&!!(t.S.antes||{})[id],desfaz:()=>t.volta(id)})),semH:!HI.length};}
 }
 </script>
 </body>

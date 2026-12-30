@@ -1,6 +1,6 @@
 # Task: hub trama tela execucoes mostra o trabalho de cada agente (e1)
 
-## Status: IN_REVIEW
+## Status: COMMITTED
 <!-- PLANNING → IN_PROGRESS → IN_REVIEW → READY_TO_COMMIT → COMMITTED → SHIPPED | BLOCKED(<previous>): <reason> | CANCELLED | SUPERSEDED: <task file> -->
 
 ## Source
@@ -56,3 +56,6 @@ none
 - 2026-12-29 — user — tarefa criada
 - 2026-12-29 — user — PLANNING → IN_PROGRESS
 - 2026-12-29 — user — IN_PROGRESS → IN_REVIEW
+- 2026-12-30 — user — IN_REVIEW → READY_TO_COMMIT
+- 2026-12-30 — @committer — READY_TO_COMMIT → COMMITTED
+- 2026-12-30 — @committer — código no commit a9b32c2; gates harness, selftest e hub com exit 0

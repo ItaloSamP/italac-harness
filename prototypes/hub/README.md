@@ -1,8 +1,31 @@
 # Trama: marca e protótipo do Hub
 
-Vinte arquivos: Hoje, Sua vez (`Conferir`), Sessões, Quadro com backlog, Dividir entre IAs, Execuções, Experimentos, Agenda, Estudo, GitHub, Equipe, Projetos, Ajustes, Cartão e seis peças. Os dados são de exemplo.
+Vinte e um arquivos: Hoje, Sua vez (`Conferir`), Sessões, Quadro com backlog, Dividir entre IAs, Execuções, Experimentos, Agenda, Estudo, GitHub, Equipe, Projetos, Ajustes, Cartão e sete peças. Os dados são de exemplo.
 
 **Regra desta rodada:** identidade nova, ferramentas preservadas. O Hub é backlog, quadro e monitor. A matriz abaixo diz onde ficou cada coisa.
+
+## Rodada seis: Execuções responde o que está sendo feito
+
+O dono viu a versão anterior em uso e não soube o que os agentes faziam. **Abra** `Execucoes.dc.html?exemplo=hub`: os trabalhos são os da tela que ele viu; horários, contagens e perguntas são de exemplo.
+
+| Pergunta | Onde está a resposta |
+|---|---|
+| Algo espera por mim? | Primeira faixa: só pergunta feita à pessoa. Quem parou pedindo outro agente, ou bloqueado, fica no alto de "Terminou" |
+| O que está sendo feito? | O título é o trabalho, nunca o agente. Sem cartão, é a descrição do despacho; sem ela, "Mexendo em" e o nome do arquivo |
+| Dois iguais fazem o mesmo? | Cada agente diz a sua parte. Mesmo arquivo: aviso nos dois, que leva ao outro. Iguais ganham nº 1 e nº 2, e o número não muda quando um termina |
+| Está andando? | "Último passo" e há quanto tempo. Em texto, só quando for verdade: "Sem passo novo há 14 min", "Só lendo há 20 min" |
+| O que foi feito, o que falta? | Critérios do cartão: provado, só dito e o primeiro que falta, por nome |
+| Como chego lá? | Uma janela por trabalho, com endereço próprio e todos os agentes do cartão no topo. Dela se vai ao cartão |
+| Quem chamou? | O coordenador, no alto do projeto: desde quando foi visto, quantos agentes, última ação. Aparece também sem agente |
+| E quem terminou? | Fica 24 h em "Terminou", com o que entregou e o próximo passo |
+
+- **Quem roda nunca some.** Com alguém trabalhando não há "Mandar para revisão", na lista, na janela nem no cartão; há a frase "Pronto para revisão quando o @designer terminar". "Já encerrei" só existe em "Sem sinal", com confirmação.
+- **Traço dos últimos 30 minutos:** só na janela, com legenda à vista. Saiu da lista.
+- **Celular:** números em uma linha que rola, abas em menu, uma espera e "Mais 1", cada agente em uma frase corrida.
+- **Estados**, no alto do exemplo ou pelo endereço: `caso=reiniciado`, `caso=leitura`, `estado=vazio|carregando|caiu`, `textos=nao`, `provavel=1`, `ia=nenhuma`. "Bloqueado" e "Terminou sem dizer o resultado" estão na faixa "Terminou". `caso=leitura` cobre esta tela e a janela do trabalho, não a ficha do cartão.
+- **UPL-12** mostra só código e contagem: é assunto de segurança e esta pasta vai para o repositório.
+- **"Com" e "Sem, como hoje":** com e sem os textos curtos que o gancho só envia com o sim do dono.
+- **Conferir:** `node provas/execucoes.cjs 1440` e `390`.
 
 ## Rodada cinco: um cartão principal guarda as subtarefas
 
@@ -395,8 +418,9 @@ Em `provas/`, no runtime real do formato (`support-real.js`).
 | `node fluxos.cjs` | Fluxos das telas, confirmações, arrastar, teclado, os itens da rodada três, estados vazio e claro, 1024/768/320, movimento reduzido, contraste |
 | `node jornadas.cjs 1440` e `node jornadas.cjs 390` | As cinco jornadas do gatilho ao fim, com a contagem de passos |
 | `node familias.cjs 1440` e `node familias.cjs 390` | Cartão principal e subtarefas: estados calculados, janela única, trilha, Esc, foco, agrupar, mover, variantes, 1024/768/320 |
+| `node execucoes.cjs 1440` e `node execucoes.cjs 390` | Execuções e o trabalho de um agente: agrupamento, avisos, janela, endereço, ligar e criar cartão, com e sem os textos do gancho, estados |
 | `node canvas.cjs` | Toda tela está no `canvas.json` |
 
 Se o Playwright estiver em outro lugar, aponte com a variável `PLAYWRIGHT`.
 
-Endereços úteis: `Quadro.dc.html?exemplo=streamgate` (some `&soltas=1`, `&abrir=gaveta`, `&sub=lista`, `&muitas=1`, `&abre=cartao:sg-processamento`; `?exemplo=0` sai), `Conferir.dc.html`, `Conferir.dc.html?fila=detalhar`, `Quadro.dc.html?abre=juntos`, `Hoje.dc.html?ia=nenhuma`, `Estudo.dc.html`, `Quadro.dc.html?volume=1`, `Quadro.dc.html?modo=etapas`, `Agenda.dc.html?vista=mes`, `Ajustes.dc.html?s=ias`, `?estado=quebrado`, `?limpo` (recomeça), `?estado=vazio|carregando|caiu`, `?tema=claro`, `?amb=estudo`, `?abre=cartao:telas-entrada`, `Quadro.dc.html?modo=backlog`, `Execucoes.dc.html?agentes=12`, `?passos=1`, `GitHub.dc.html?github=fora`, `Dividir.dc.html?passo=3`, `Dividir.dc.html?prot=falhou`, `Experimentos.dc.html?tipo=prompts`, `Agenda.dc.html?vista=dia`, `Agenda.dc.html?importar=1`, `Hoje.dc.html?primeira=1`. O estado fica em `localStorage`, chave `trama.demo.1`.
+Endereços úteis: `Execucoes.dc.html?exemplo=hub` (some `&textos=nao`, `&provavel=1`, `&abre=agente:developer-15.20`), `Quadro.dc.html?exemplo=streamgate` (some `&soltas=1`, `&abrir=gaveta`, `&sub=lista`, `&muitas=1`, `&abre=cartao:sg-processamento`; `?exemplo=0` sai), `Conferir.dc.html`, `Conferir.dc.html?fila=detalhar`, `Quadro.dc.html?abre=juntos`, `Hoje.dc.html?ia=nenhuma`, `Estudo.dc.html`, `Quadro.dc.html?volume=1`, `Quadro.dc.html?modo=etapas`, `Agenda.dc.html?vista=mes`, `Ajustes.dc.html?s=ias`, `?estado=quebrado`, `?limpo` (recomeça), `?estado=vazio|carregando|caiu`, `?tema=claro`, `?amb=estudo`, `?abre=cartao:telas-entrada`, `Quadro.dc.html?modo=backlog`, `Execucoes.dc.html?agentes=12`, `GitHub.dc.html?github=fora`, `Dividir.dc.html?passo=3`, `Dividir.dc.html?prot=falhou`, `Experimentos.dc.html?tipo=prompts`, `Agenda.dc.html?vista=dia`, `Agenda.dc.html?importar=1`, `Hoje.dc.html?primeira=1`. O estado fica em `localStorage`, chave `trama.demo.1`.
