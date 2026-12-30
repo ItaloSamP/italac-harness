@@ -506,6 +506,26 @@ describe('agent dispatches', () => {
     assert.equal(p.tracker.list({ taskId: t.id }).length, 3);
   });
 
+  it('an agent first seen without a card begins on the one a later start names, as in any start', async () => {
+    const p = project();
+    const t = p.card('Alfa', ['src/a.js']);
+    const r = p.card('Beta', ['src/b.js']);
+    const changes = [];
+    const tracker = createTracker({ store: p.store, onChange: (why) => changes.push(why) });
+    cleanups.push(() => tracker.stop());
+    await tracker.scan();
+    const start = (extra) => tracker.ingestAgentEvent({ event: 'start', session: 's', ...extra });
+    start({ agent: 'developer', agentId: 'a1' });
+    start({ agent: 'code-reviewer', agentId: 'r1' });
+    changes.length = 0;
+    const [event] = start({ agent: 'developer', agentId: 'a1', taskIds: [t.id] });
+    assert.equal(status(p, t), 'IN_PROGRESS');
+    assert.deepEqual([event.taskId, event.type, event.change, changes], [t.id, 'agent_start', { from: 'PLANNING', to: 'IN_PROGRESS' }, ['agent']]);
+    assert.equal(start({ agent: 'code-reviewer', agentId: 'r1', taskIds: [r.id] }).length, 1);
+    assert.equal(status(p, r), 'PLANNING', 'a reviewer moves nothing');
+    assert.deepEqual(start({ agent: 'developer', agentId: 'a1', taskIds: [t.id] }), [], 'told once');
+  });
+
   it('a reviewer finishing never moves the card', async () => {
     const p = project();
     const t = p.card('Alfa', ['src/a.js']);
@@ -522,15 +542,16 @@ describe('hub-events hook', () => {
     last_assistant_message: 'secret plan\n## Handoff\nSTATUS: DONE_WITH_CONCERNS\nSUMMARY: private words\nEVIDENCE: npm test → 3 passed, token=abcdef123456\nFILES: `src/a.js` (+3/-1), docs/b.md\nNEEDS: @qa-engineer — check it',
   };
 
-  it('sends identifiers and structured handoff fields only, never free text', () => {
+  it('sends identifiers, structured handoff fields and the summary, no other free text', () => {
     const e = buildEvent(finish, {});
     assert.equal(e.status, 'DONE_WITH_CONCERNS');
     assert.deepEqual(e.files, ['src/a.js', 'docs/b.md']);
     assert.deepEqual(e.needs, ['@qa-engineer']);
     const sent = JSON.stringify(e);
-    assert.deepEqual(Object.keys(e).sort(), ['agent', 'agentId', 'event', 'files', 'needs', 'root', 'session', 'status']);
+    assert.deepEqual(Object.keys(e).sort(), ['agent', 'agentId', 'event', 'files', 'needs', 'root', 'session', 'status', 'summary']);
+    assert.equal(e.summary, 'private words');
     assert.deepEqual(parseHandoff('## Handoff\nSTATUS: DONE\nFILES: src/a.js, DB_PASSWORD=a/b, see the notes in docs/x.md\n').files, ['src/a.js']);
-    for (const leak of ['secret plan', 'private words', 'npm test', 'abcdef123456', 'check it', '"abc"']) assert.ok(!sent.includes(leak), leak);
+    for (const leak of ['secret plan', 'npm test', 'abcdef123456', 'check it', '"abc"']) assert.ok(!sent.includes(leak), leak);
 
     const d = buildEvent({ hook_event_name: 'PreToolUse', tool_name: 'Agent', session_id: 'abc', tool_input: { subagent_type: 'developer', description: 'do', prompt: 'Build .specs/tasks/task-v2-core-01.md with hunter2' } }, {});
     assert.deepEqual(d.taskIds, ['task-v2-core-01']);

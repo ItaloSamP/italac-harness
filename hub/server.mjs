@@ -588,8 +588,8 @@ export function createServer(options = {}) {
       runs: open.find((c) => c.path === w.path)?.runner.listRuns(),
       tracker: trackers.get(w.path)?.status(),
     }));
-    const live = listLive({ activity: activity.snapshot(), projects });
-    return { quietAfterMs: QUIET_MS, ...live, tracking: trackingOf({ projects, running: live.running }) };
+    const { busy, ...live } = listLive({ activity: activity.snapshot(), projects });
+    return { quietAfterMs: QUIET_MS, ...live, tracking: trackingOf({ projects, busy }) };
   }
 
   function serveStatic(req, res, rawPathname, decodedPath) {
@@ -863,6 +863,11 @@ export function createServer(options = {}) {
           const projectId = projectDir && activity.projectOf(projectDir, () => ownProject()?.id ?? null);
           if (!projectId) throw new StoreError('UNKNOWN_PROJECT', 'Projeto não listado no Hub.', 404);
           activity.record(body, projectId);
+          if (body.launched && typeof body.launched === 'object') {
+            const link = { event: 'dispatch_linked', session: body.session, agent: body.launched.agent, agentId: body.launched.agentId, dispatchId: body.launched.dispatchId };
+            const linkCtx = projectOfAgentEvent(link, ownProject());
+            if (linkCtx) getTracker(linkCtx).ingestAgentEvent(link);
+          }
           sendJson(res, 202, { ok: true });
           return;
         }

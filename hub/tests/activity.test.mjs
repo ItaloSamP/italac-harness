@@ -22,9 +22,9 @@ describe('hook on each tool use', { skip: !enabled && 'PostToolUse is not in set
   const use = (tool_name, tool_input, extra = {}) =>
     buildEvent({ hook_event_name: 'PostToolUse', session_id: 'raw-session', cwd: '/x', transcript_path: '/x/PRIVATE', tool_use_id: 'toolu_PRIVATE', tool_name, tool_input, tool_response: { content: 'PRIVATE' }, ...extra }, { CLAUDE_PROJECT_DIR: root });
 
-  it('sends nothing beyond tool, path and identifiers', () => {
+  it('sends nothing beyond tool, path, identifiers and the description of a command', () => {
     const inputs = {
-      Bash: { command: 'PRIVATE --token x', description: 'PRIVATE' },
+      Bash: { command: 'PRIVATE --token x' },
       PowerShell: { command: 'PRIVATE' },
       WebFetch: { url: 'https://PRIVATE', prompt: 'PRIVATE' },
       WebSearch: { query: 'PRIVATE' },
@@ -79,7 +79,7 @@ describe('createActivity', () => {
     const s = a.snapshot();
     assert.equal(s.agents.size + s.sessions.length, 200);
     assert.equal(s.recent.length, 30);
-    assert.deepEqual(s.agents.get('agent:a499'), { tool: 'Read', path: 'src/499.js', at: new Date(NOW).toISOString() });
+    assert.deepEqual(s.agents.get('agent:a499'), { tool: 'Read', path: 'src/499.js', note: null, at: new Date(NOW).toISOString() });
     assert.equal(s.agents.has('agent:a0'), false);
     assert.deepEqual(s.sessions.map((x) => [x.id, x.activity.tool]), [['session:1', 'Edit']]);
     assert.ok(!JSON.stringify(s.recent).includes('PRIVATE'));
@@ -123,7 +123,7 @@ describe('createActivity', () => {
     assert.deepEqual(use(60), [at(60), at(60)]); // 31 min of silence
     assert.deepEqual(use(61), [at(60), at(60)]);
     assert.deepEqual(use(100), [at(100), at(100)]);
-    assert.deepEqual(a.snapshot().agents.get('agent:a1'), { tool: 'Read', path: null, at: at(100) });
+    assert.deepEqual(a.snapshot().agents.get('agent:a1'), { tool: 'Read', path: null, note: null, at: at(100) });
   });
 
   it('a session goes quiet, then leaves; one of an unlisted project is never told', () => {
@@ -172,9 +172,9 @@ describe('API', () => {
 
     const { text, body } = await call('GET', '/api/live');
     const { at, ...latest } = body.running[0].activity;
-    assert.deepEqual([body.running[0].id, latest], ['agent:a1', { tool: 'Edit', path: 'src/a.js' }]);
+    assert.deepEqual([body.running[0].id, latest], ['agent:a1', { tool: 'Edit', path: 'src/a.js', note: null }]);
     assert.equal(body.running[0].lastSignalAt, at);
-    assert.deepEqual(body.sessions, [{ id: 'session:1', project: { id: 'app', name: 'app' }, state: 'working', resumedAt: null, activity: { tool: 'Bash', path: null, at: body.sessions[0].activity.at } }]);
+    assert.deepEqual(body.sessions, [{ id: 'session:1', project: { id: 'app', name: 'app' }, state: 'working', resumedAt: null, activity: { tool: 'Bash', path: null, note: null, at: body.sessions[0].activity.at } }]);
     assert.deepEqual(body.recent.map((r) => [r.id, r.agent, r.tool, r.path]), [['session:1', null, 'Bash', null], ['agent:a1', '@developer', 'Edit', 'src/a.js']]);
     assert.ok(!text.includes('PRIVATE') && !text.includes('hash-of-session'));
     assert.equal((await call('GET', '/api/timeline')).body.events.length, before);

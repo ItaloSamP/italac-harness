@@ -44,7 +44,7 @@ describe('listLive', () => {
     assert.deepEqual(running.map((r) => [r.project.id, r.agent, r.startedAt]), [['beta', '@explorer', ago(5)], ['alfa', '@developer', ago(10)]]);
     assert.deepEqual(running[0].cards, []);
     assert.deepEqual(running[1], {
-      id: 'agent:a1', project: { id: 'alfa', name: 'alfa' }, agent: '@developer', origin: 'terminal', runId: null,
+      id: 'agent:a1', project: { id: 'alfa', name: 'alfa' }, agent: '@developer', title: null, goal: null, titleSure: null, origin: 'terminal', runId: null,
       startedAt: ago(10), resumedAt: null, lastSignalAt: ago(10), state: 'working', activity: null,
       cards: [{ id: card.id, title: 'Um', status: 'PLANNING', acDone: 1, acTotal: 2, missing: ['imprime 2'], waitingFor: null }],
     });
@@ -144,6 +144,51 @@ describe('listLive', () => {
     assert.equal(sessions[0].resumedAt, ago(3));
   });
 
+  it('an agent on the books of two projects is listed once, with its card', () => {
+    const a = folder('alfa');
+    const b = folder('beta');
+    const card = b.card('Um');
+    a.agents({ x1: { agent: '@developer', session: 's', taskIds: [], startedAt: ago(5) } });
+    b.agents({ x1: { agent: '@developer', session: 's', taskIds: [card.id], startedAt: ago(1) } });
+    const out = live(a.entry, b.entry);
+    assert.deepEqual(out.running.map((r) => [r.project.id, r.cards.length]), [['beta', 1]]);
+    assert.deepEqual(out.busy.sort(), ['alfa', 'beta'], 'both still count as busy, so neither loses its tracking warning');
+  });
+
+  it('agents of two projects whose id is only a position are never taken for one', () => {
+    const [a, b] = ['alfa', 'beta'].map((name) => {
+      const p = folder(name);
+      p.agents({ 's:@developer:x': { agent: '@developer', session: 's', taskIds: [], startedAt: ago(5) } });
+      return p;
+    });
+    for (const p of [a, b]) write(p.dir, '.specs/hub/locks/task-um.lock', JSON.stringify({ taskId: 'task-um', agent: '@designer', acquiredAt: ago(1) }));
+    const { running } = live(a.entry, b.entry);
+    const of = (agent) => running.filter((r) => r.agent === agent).map((r) => r.project.id).sort();
+    assert.deepEqual([of('@developer'), of('@designer')], [['alfa', 'beta'], ['alfa', 'beta']]);
+  });
+
+  it('tells what an agent was asked and how one ended, cleaned again, and nothing after 30 days', () => {
+    const p = folder('alfa');
+    const text = (extra) => ({ agent: '@developer', at: ago(10), sure: true, title: 'Capturar telas', goal: 'as telas existem', dispatchId: 'toolu_private', ...extra });
+    write(p.dir, STATE, JSON.stringify({
+      agents: { a1: { agent: '@developer', session: 's', taskIds: [], startedAt: ago(9) }, old: { agent: '@developer', session: 's', taskIds: [], startedAt: ago(8) } },
+      texts: {
+        a1: text({ sure: false }),
+        old: text({ at: ago(30 * 24 * 60 + 1) }),
+        e1: text({ endedAt: ago(2), status: 'BLOCKED', summary: 'parou em C:/Users/x/y.md', userDecision: 'Pode publicar?', extra: 'PRIVATE' }),
+        e2: text({ endedAt: ago(24 * 60 + 1), at: ago(24 * 60 + 9), status: 'DONE' }),
+        e3: 'torn',
+      },
+    }));
+    const out = live(p.entry);
+    assert.deepEqual(out.running.map((r) => [r.id, r.title, r.goal, r.titleSure]), [['agent:old', null, null, null], ['agent:a1', 'Capturar telas', 'as telas existem', false]]);
+    assert.deepEqual(out.finished, [{
+      id: 'agent:e1', project: { id: 'alfa', name: 'alfa' }, agent: '@developer', endedAt: ago(2), status: 'BLOCKED',
+      title: 'Capturar telas', goal: 'as telas existem', titleSure: true, summary: 'parou em [REDACTED]', userDecision: 'Pode publicar?',
+    }]);
+    assert.doesNotMatch(JSON.stringify(out), /PRIVATE|toolu_private|Users/);
+  });
+
   it('tells waiting for the user from waiting for another card', () => {
     const p = folder('alfa');
     const first = p.card('Base');
@@ -224,7 +269,7 @@ describe('listLive', () => {
     const p = folder('alfa');
     p.agents({ a: { agent: '@developer', session: 's', taskIds: [], startedAt: ago(1) } });
     write(p.dir, `${EVENTS}/x`, ''); // a folder in its place
-    assert.deepEqual(live(p.entry), { running: [], unreadable: [{ id: 'alfa', name: 'alfa' }], sessions: [], recent: [] });
+    assert.deepEqual(live(p.entry), { running: [], finished: [], unreadable: [{ id: 'alfa', name: 'alfa' }], busy: [], sessions: [], recent: [] });
   });
 
   it('drops what is not a checked field, and names a project it cannot read', () => {
@@ -254,7 +299,7 @@ describe('trackingOf', () => {
       named('c'),
       named('d'),
     ];
-    assert.deepEqual(trackingOf({ projects, running: [{ project: { id: 'b' } }, { project: { id: 'c' } }] }), [
+    assert.deepEqual(trackingOf({ projects, busy: ['b', 'c'] }), [
       { project: { id: 'a', name: 'A' }, health: 'passive', since: ago(5) },
       { project: { id: 'b', name: 'B' }, health: 'ok', since: null },
       { project: { id: 'c', name: 'C' }, health: 'not_watched', since: null },

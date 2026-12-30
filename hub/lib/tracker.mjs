@@ -46,6 +46,46 @@ const MAX_SEEN = 5000;
 const SEEN_TTL_MS = 24 * 3600_000;
 const MAX_COMMITS_KEPT = 10_000; // two entries for each commit
 const CLOCK_SLACK_MS = 60_000; // git dates have no milliseconds, and clocks drift
+// The short texts of an agent: what it was asked and how it says it ended. Kept only in the state file, never in an event.
+export const TEXT_TTL_MS = 30 * 24 * 3600_000;
+export const NOTE_CHARS = 80;
+const TEXT_CHARS = { title: 80, goal: 240, summary: 300, userDecision: 300 };
+const MAX_TEXTS = 200;
+const MAX_RAW_TEXT = 4000;
+// Besides what redactSecrets knows. Same list as in .claude/hooks/hub-events.mjs, which runs alone in other projects.
+const PRIVATE_PATTERNS = [
+  /\beyJ[\w-]{8,}(?:\.[\w-]+)*/g,
+  /\b(?:sk|pk|rk|hf|npm|glpat|sbp)[-_](?=[\w-]{0,80}\d)[\w-]{16,}/g,
+  /\b(whsec_)[\w+/=-]{8,}/g,
+  /\bSG\.[\w-]{10,}\.[\w-]{10,}/g, // SendGrid
+  /\b(?:bot)?\d{6,12}:[\w-]{30,}/g, // Telegram
+  /\b(?:hooks\.slack(?:-gov)?\.com|discord(?:app)?\.com\/api\/webhooks|[\w.-]{0,60}webhook\.office\.com)\/\S+/gi,
+  /([?&;#][\w.-]{0,40}(?:sig|signature|token|key|secret|credential|password|pass|auth|code|hmac|hash)[\w.-]{0,20}=)[^\s&#"'<>]+/gi, // signed address
+  /\b((?:[Bb]asic|BASIC)\s{1,3})(?=[A-Za-z0-9+/]{0,200}(?:[\d=+/]|[a-z][A-Z]))[A-Za-z0-9+/=]{6,}/g,
+  /(--?(?:password|passwd|pass|pwd|token|secret|api-?key)[ =]\s{0,3})(?:"[^"\n]*"?|'[^'\n]*'?|\S+)/gi,
+  /(\b(?:mysql\w*|mariadb[\w-]*|sshpass|mongo\w*|docker login)\b[^\n]{0,200}?\s-p\s?)(?:"[^"\n]*"?|'[^'\n]*'?|\S+)/gi,
+  /(\b(?:redis-cli\b[^\n]{0,200}?\s-a|curl\b[^\n]{0,200}?\s-u)\s?)(?:"[^"\n]*"?|'[^'\n]*'?|\S+)/gi,
+  /([\w.-]{0,40}pass(?:phrase|code|word|wd)?\w{0,20}\s?=\s?|\bpass(?:phrase|code)?\s?:\s?(?!\d{1,4}\b))(?:"[^"\n]*"?|'[^'\n]*'?|[^\s,;]+)/gi,
+  // A password said in a sentence may have several words: hidden up to the end of the clause.
+  /(\b(?:senhas?|segredos?|password|passphrase|passcode)\b[^\n.;:=]{0,60}?(?:\s{0,3}[:=]\s{1,3}|\s(?:é|eh|is|era|was|será|foi|para|to)\s{1,3}))[^\n]+?(?=[.;,](?:\s|$)|\n|$)/gi,
+  /((?:senhas?|segredos?|chaves?|credencia(?:l|is))\s{0,3}[:=]\s{0,3})[^\s,;]+/gi,
+  /(\b(?:chave|passwd|pwd|secret|token|api[ _-]?key|credential|credencial)\b[^\n.;:=]{0,60}?\s(?:é|eh|is|era|was|será)\s{1,3})[^\s,;]{3,}/gi,
+  /(\b(?:senha|segredo|password|passwd|pwd|secret|token|api[ _-]?key|credential|credencial)\s{1,3}(?=\S{0,200}\d))[^\s,;]{3,}/gi,
+  /(\b(?:senha|segredo|password|passphrase|passcode)\b[^\n.;]{0,60}?\s)(?!task-|@)(?=\S{0,200}[A-Za-z])(?=\S{0,200}(?:\d|[@#$%!&*]\w))\S{5,}/gi,
+  /\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/gi, // session ids, and keys of the same form
+  /[\w.+-]{1,64}@(?:[\w-]{1,63}\.){1,5}[A-Za-z]{2,}/g, // e-mail
+  /\b[0-9A-Z]{2}\.[0-9A-Z]{3}\.[0-9A-Z]{3}\/[0-9A-Z]{4}-?\d{2}\b/gi, // CNPJ, with letters too
+  /(\b(?:ag[êe]ncia|ag|conta(?:\s(?:corrente|poupan[çc]a|banc[áa]ria))?|c\/c|cc|account|pix)\b\.?\s{0,3}(?:n[o.]{0,2}\s{1,3}|[:=-]\s{0,3}|é\s{1,3})?)(?:\d[\d.-]{2,}[\dX]|\d+-[\dX])(?![\w])/gi, // bank branch and account
+  /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,}/g, // IBAN
+  /(?<!\d)(?:\d{10}(?!\d)|\d(?:[ .-]?\d){10,})/g, // CPF, CNPJ, card and phone numbers without their usual marks
+  /(?:\+\d{1,3}[ .-]?)?\(\d{2,3}\)\s{0,2}\d{4,5}[ .-]?\d{4}\b/g, // phone
+  /\+\d(?:[ .-]?\d){7,14}/g,
+  /(?<!\d)(?:\d{2}[ .-])?(?:9\d{4}-\d{4}|(?<=\d{2}[ .-])\d{4}-\d{4})(?!\d)/g,
+  /\bfile:\/\/\S+/gi,
+  /(?<![A-Za-z0-9])[A-Za-z]:[\\/](?:[^\s"'<>|`]| (?=[^\s"'<>|`]*[\\/]))*/g, // C:\x y\z
+  /(?<![\\\w])\\\\[^\s"'<>|`]+/g, // \\server\share
+  /((?:^|[\s"'`(=:,;[<>|]))(?:~\/|\/(?:home|Users|root|tmp|etc|var|opt|usr|mnt)\b|\/(?!api\/)[\w.@+-]+\/)[^\s"'<>|`)]*/g, // /home/x, but not the route /api/x
+];
 export const DRAFT_LABEL = 'rascunho';
 
 export const AGENT_RE = /^@?[a-z0-9][a-z0-9-]{0,60}$/;
@@ -143,6 +183,42 @@ function isAlive(pid) {
   }
 }
 
+/** One short line of free text, without control characters and with what looks private hidden. */
+export function cleanAgentText(value, max) {
+  if (typeof value !== 'string') return '';
+  // One form for each letter first: a full-width key is still a key. Some letters grow, so it is cut before and after.
+  let text = value.slice(0, MAX_RAW_TEXT + 1).normalize('NFKC').replace(/[\p{Cf}\p{Cs}]/gu, '').replace(/[^\P{Cc}\n]/gu, ' ');
+  if (text.length > MAX_RAW_TEXT || value.length > MAX_RAW_TEXT) text = text.slice(0, MAX_RAW_TEXT).replace(/\S*$/, ''); // never half a key
+  // redactSecrets takes the "sk-" inside "task-..." for the start of a key: split there while it looks.
+  text = redactSecrets(text.replace(/(?<=[A-Za-z0-9])sk-/g, 'sk\0-')).replaceAll('\0', '');
+  for (const pattern of PRIVATE_PATTERNS) text = text.replace(pattern, (_, kept) => `${typeof kept === 'string' ? kept : ''}[REDACTED]`);
+  text = text.replace(/[A-Za-z0-9_+=]{24,}/g, (run) => (/\d/.test(run) && /[A-Za-z]/.test(run) ? '[REDACTED]' : run)); // looks like a key
+  return [...text.replace(/\s+/g, ' ').trim()].slice(0, max).join('');
+}
+
+/** The known texts of an agent or dispatch, checked again; those that are empty are left out. */
+export const cleanAgentTexts = (from) =>
+  Object.fromEntries(Object.entries(TEXT_CHARS).map(([name, max]) => [name, cleanAgentText(from?.[name], max)]).filter(([, text]) => text));
+
+/** False too for a date that is missing or ahead of the clock: a text without a known age is not kept. */
+export function isTextFresh(at, now) {
+  const age = now - Date.parse(at);
+  return age < TEXT_TTL_MS && age > -CLOCK_SLACK_MS;
+}
+
+/** Are the logs of this project kept out of git? Read from its own .gitignore; in doubt, no. */
+export function logsIgnored(root) {
+  let lines;
+  try {
+    lines = readFileSync(join(root, '.gitignore'), 'utf8').split(/\r?\n/).map((l) => l.trim());
+  } catch {
+    return false;
+  }
+  // A line that takes something back into git: harmless only when it is the plain name of some other file.
+  if (lines.some((l) => l.startsWith('!') && (!/^![\w.-]+$/.test(l) || /^!(\.specs|logs|hub|tracker-state\.json|agent-spool\.jsonl)$/i.test(l)))) return false;
+  return lines.some((l) => ['.specs', '.specs/logs', '.specs/logs/hub'].includes(l.replace(/^\//, '').replace(/\/\*{0,2}$/, '')));
+}
+
 /** An id sent by the hook, safe to store and to use as a key. */
 const ident = (v, max) => (typeof v === 'string' && /^[\w.:-]+$/.test(v) && !v.startsWith('__') ? v.slice(0, max) : '');
 
@@ -197,6 +273,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     state = {
       worktrees: {}, gates: {}, cardWorktree: {}, agents: {}, pending: [], hold: {}, drafts: {}, ignoredPaths: [], keeperOff: [],
       done: {}, // agent id -> cards it had: a resumed agent comes back without a dispatch
+      texts: {}, // agent id -> its short texts, the dispatch they came from and whether that is certain
       dispatchIds: [], // already counted or reported as failed: a later copy does not wait again
       seen: {}, // "worktree|path" -> when this hub last saw it change
       claims: [], // finished agents whose files the next scan has to confirm
@@ -207,6 +284,8 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
       ...(state && typeof state === 'object' ? state : {}),
     };
     if (!Array.isArray(state.closedDrafts)) state.closedDrafts = [];
+    if (!state.texts || typeof state.texts !== 'object' || Array.isArray(state.texts)) state.texts = {};
+    dropOldTexts();
     // Earlier versions kept one draft for each worktree, under its path.
     const rawDrafts = state.drafts && typeof state.drafts === 'object' && !Array.isArray(state.drafts) ? state.drafts : {};
     state.drafts = Object.fromEntries(
@@ -623,6 +702,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     else for (const claim of claims) settleClaim(claim, worktrees);
     state.seen = Object.fromEntries(Object.entries(state.seen).filter(([, at]) => now() - at < SEEN_TTL_MS).slice(-MAX_SEEN));
     tidy();
+    dropOldTexts();
     saveState();
     lastScanAt = new Date(now()).toISOString(); // only now: one that could not be saved is not complete
     if (events.size !== size || appended !== mark) onChange('tracking');
@@ -679,9 +759,14 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
 
   const ageAt = (at, dispatch) => Date.parse(at) - Date.parse(dispatch.at);
 
+  const openDispatches = (session, agent, at) => state.pending.filter((p) => p.session === session && p.agent === agent && ageAt(at, p) < DISPATCH_TTL_MS);
+
   /** The waiting dispatch a start takes: its own by id; else the oldest of the recent ones; else the oldest. */
-  function waitingDispatch(session, agent, at, dispatchId) {
-    const open = state.pending.filter((p) => p.session === session && p.agent === agent && ageAt(at, p) < DISPATCH_TTL_MS);
+  function waitingDispatch(session, agent, at, dispatchId, agentId) {
+    const all = openDispatches(session, agent, at);
+    const linked = agentId && all.find((p) => p.linkedTo === agentId);
+    if (linked) return linked;
+    const open = all.filter((p) => !p.linkedTo); // known to be of another agent
     const own = dispatchId && open.find((p) => p.dispatchId === dispatchId);
     if (own) return own;
     // a start that names its dispatch never borrows one that names another
@@ -694,7 +779,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
   };
 
   /** Only remembered: the tool call may still be refused. The card moves when the agent starts. */
-  function addDispatch({ session, agent, taskIds, dispatchId }, at, via) {
+  function addDispatch({ session, agent, taskIds, dispatchId, texts }, at, via) {
     state.pending = state.pending.filter((p) => ageAt(at, p) < DISPATCH_TTL_MS);
     if (dispatchId) {
       if (state.dispatchIds.includes(dispatchId)) return;
@@ -708,7 +793,100 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
         return;
       }
     }
-    state.pending = [...state.pending, { session, agent, taskIds, at, via, ...(dispatchId ? { dispatchId } : {}) }].slice(-50);
+    state.pending = [...state.pending, { session, agent, taskIds, at, via, ...(dispatchId ? { dispatchId } : {}), ...texts }].slice(-50);
+  }
+
+  // ---- short texts ----
+  /** What a dispatch asked for: it moves as one piece between the agents it may belong to. */
+  const fromDispatch = ({ dispatchId, title, goal, taskIds, at }) => ({ at, ...(dispatchId && { dispatchId }), ...(title && { title }), ...(goal && { goal }), ...(taskIds?.length && { taskIds }) });
+  const withoutDispatch = ({ dispatchId, title, goal, taskIds, sure, ...rest }) => rest;
+
+  function dropOldTexts() {
+    state.texts = Object.fromEntries(Object.entries(state.texts).filter(([, t]) => isTextFresh(t?.at, now())).slice(-MAX_TEXTS));
+    for (const p of state.pending) if (!isTextFresh(p.at, now())) for (const name of Object.keys(TEXT_CHARS)) delete p[name];
+  }
+
+  /**
+   * What a start took. Two alike waiting at once can be swapped: neither is certain until the dispatch says its agent.
+   * `named`: the agent said its cards itself, so no dispatch changes them.
+   */
+  function noteStart(key, taken, at, { session, agent, agentId, dispatchId, named }) {
+    const { summary, userDecision, status, endedAt, ...before } = state.texts[key] ?? {}; // back at work: how it ended is no longer true
+    delete state.texts[key];
+    if (!taken) {
+      if (before.at || named) state.texts[key] = { agent, at, ...before, ...(named && { named }) };
+      return;
+    }
+    const known = taken.linkedTo === agentId || (dispatchId && taken.dispatchId === dispatchId);
+    const rivals = known ? [] : openDispatches(session, agent, at).filter((p) => p !== taken && !p.linkedTo);
+    for (const p of rivals) p.unsure = true;
+    state.texts[key] = { agent, ...fromDispatch(taken), sure: Boolean(known) || (!rivals.length && !taken.unsure), ...(named && { named }) };
+  }
+
+  /** Gives an agent, running or finished, the cards of the dispatch that turned out to be its own. */
+  function setCards(agentId, agent, ids, since, at) {
+    const running = Object.hasOwn(state.agents, agentId) ? state.agents[agentId] : null;
+    const had = running?.taskIds ?? state.done[agentId] ?? [];
+    if (had.join() === ids.join()) return;
+    const begun = (id) => [...events.values()].some((e) => e.taskId === id && e.type === 'agent_start' && e.evidence.agent === agent && Date.parse(e.ts) >= Date.parse(since));
+    const gained = ids.filter((id) => !had.includes(id));
+    if (running) {
+      running.taskIds = ids;
+      beginOn(gained.filter((id) => !begun(id)), agent, agentId, at);
+      return;
+    }
+    if (!Object.hasOwn(state.done, agentId)) return;
+    state.done[agentId] = ids;
+    // Its end was written on the card of the other. One that already moved a card stays: undoing it needs that card.
+    const wrong = [...events.values()].filter((e) => e.type === 'agent_finish' && e.evidence.agentId === agentId && !e.change && !e.undoneAt
+      && Date.parse(e.ts) >= Date.parse(since) && !ids.includes(e.taskId));
+    if (wrong.length) beginOn(gained.filter((id) => !begun(id)), agent, agentId, wrong[0].ts); // before the end, which is written again below
+    for (const e of wrong) {
+      const taskId = gained.shift() ?? null;
+      write({ ...e, taskId });
+      state.claims = state.claims.flatMap((c) => (c.eventId !== e.id ? [c] : taskId ? [{ ...c, taskId }] : []));
+    }
+  }
+
+  /** The tool call answered with the id of its agent: puts right the texts and the cards of two agents alike that started out of order. */
+  function linkDispatch(dispatchId, agentId, { session, agent, at }) {
+    if (!dispatchId || !agentId) return;
+    const mine = state.texts[agentId];
+    const waiting = state.pending.find((p) => p.dispatchId === dispatchId);
+    const holder = Object.keys(state.texts).find((k) => state.texts[k].dispatchId === dispatchId);
+    const seen = Object.hasOwn(state.agents, agentId) || Object.hasOwn(state.done, agentId); // running or finished
+    const give = (key, dispatch, sure) => {
+      const kept = withoutDispatch(state.texts[key] ?? { agent, at });
+      state.texts[key] = { ...kept, ...(dispatch && fromDispatch(dispatch)), sure };
+      if (!kept.named) setCards(key, kept.agent, dispatch?.taskIds ?? [], dispatch?.at ?? kept.at, at);
+    };
+    const wait = (dispatch, extra) => ({ session, agent, via: 'request', taskIds: [], ...fromDispatch(dispatch), ...extra });
+    if (waiting && !seen) {
+      waiting.linkedTo = agentId; // its start comes later
+    } else if (waiting) {
+      // It may have taken the dispatch of one that did not start yet: that one waits instead.
+      state.pending = state.pending.flatMap((p) => (p !== waiting ? [p] : mine?.dispatchId ? [wait(mine, { unsure: true })] : []));
+      give(agentId, waiting, true);
+    } else if (holder === agentId) {
+      mine.sure = true;
+    } else if (holder) {
+      const own = { ...state.texts[holder] };
+      if (seen) {
+        give(holder, mine?.dispatchId ? { ...mine } : null, false);
+        give(agentId, own, true);
+      } else {
+        // The right agent did not start yet: it waits with what is its own, and the one that took it gets what was left.
+        const left = state.pending.find((p) => p.unsure && !p.linkedTo && p.session === session && p.agent === agent);
+        state.pending = [...state.pending.filter((p) => p !== left), wait(own, { linkedTo: agentId })].slice(-50);
+        give(holder, left ?? null, false);
+      }
+    } else if (mine) {
+      mine.sure = false; // the one it came from was never seen
+    } else {
+      return;
+    }
+    saveState();
+    onChange('agent');
   }
 
   /** Cards this agent id had here, without the ones closed since; null when the id is new. */
@@ -730,13 +908,21 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     onChange('agent');
   }
 
+  /** The agent begins on each card: moves it, unless a reviewer, and leaves the event. */
+  function beginOn(ids, agent, agentId, at) {
+    return ids.map((taskId) => {
+      const moved = taskId && !REVIEWERS.has(agent) ? advance(taskId, 'IN_PROGRESS', 'agent') : {};
+      return record({ taskId, source: 'agent', type: 'agent_start', verified: true, summary: `${agent} começou`, evidence: { agent, agentId }, ts: at, ...moved });
+    });
+  }
+
   function ingestAgentEvent(input, { ts = null } = {}) {
     if (!state) load();
     if (holdsLock) keepLock();
     if (!ts) readQueued(); // a direct event may be the second half of one that waits in the spool
     const kind = input?.event;
     const agentRaw = String(input?.agent || '').trim();
-    if (!['dispatch', 'dispatch_failed', 'start', 'finish'].includes(kind) || !AGENT_RE.test(agentRaw)) {
+    if (!['dispatch', 'dispatch_linked', 'dispatch_failed', 'start', 'finish'].includes(kind) || !AGENT_RE.test(agentRaw)) {
       throw new StoreError('INVALID_AGENT_EVENT', 'Evento de agente inválido: informe event e agent.', 400);
     }
     const strings = (v, ok, max) => (Array.isArray(v) ? v : []).filter((x) => typeof x === 'string' && ok(x)).slice(0, max);
@@ -748,30 +934,46 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     const files = strings(input.files, (f) => f && f.length <= 300 && !/[\0\r\n=]/.test(f), 50);
     const needs = strings(input.needs, (n) => AGENT_RE.test(n), 5);
     const at = ts || new Date(now()).toISOString();
+    const texts = isTextFresh(at, now()) && logsIgnored(root) ? cleanAgentTexts(input) : {};
     if (mode === 'passive' || (kind !== 'dispatch' && store.boardProblem())) {
       // Another hub process owns this project, or no card can be written now: leave the event for later, only with the fields checked above.
       mkdirSync(dir, { recursive: true });
       if (!existsSync(spoolPath) || statSync(spoolPath).size < MAX_SPOOL_BYTES) {
         const taskIds = strings(input.taskIds, (id) => TASK_ID_RE.test(id), 5);
-        appendFileSync(spoolPath, `${JSON.stringify({ event: kind, agent, session, agentId, dispatchId, taskIds, status, files, needs, ts: at })}\n`, 'utf8');
+        appendFileSync(spoolPath, `${JSON.stringify({ event: kind, agent, session, agentId, dispatchId, taskIds, status, files, needs, ...texts, ts: at })}\n`, 'utf8');
       }
       return [];
     }
     const taskIds = strings(input.taskIds, (id) => TASK_ID_RE.test(id) && store.getTask(id), 5);
     const out = [];
+    if (kind === 'dispatch_linked') {
+      linkDispatch(dispatchId, agentId, { session, agent, at });
+      return out;
+    }
     // A hub that answers late gets the same event twice: the request and the spool line the hook wrote after its timeout.
     // A resumed agent keeps its id, so start, finish, start is not a repeat.
     if (kind !== 'dispatch' && agentId) {
       const type = `agent_${kind}`;
       const own = [...events.values()].filter((e) => e.source === 'agent' && e.evidence.agentId === agentId);
       if (own.at(-1)?.type === type || own.some((e) => e.type === type && Math.abs(Date.parse(e.ts) - Date.parse(at)) < 5000)) {
-        if (kind === 'start') noteReturn(agentId, at);
+        if (kind === 'start') {
+          noteReturn(agentId, at);
+          // An agent first seen without a card gets it when a later start names one.
+          const running = state.agents[agentId];
+          if (running && !running.taskIds.length && taskIds.length) {
+            running.taskIds = taskIds;
+            state.texts[agentId] = { agent, at, ...state.texts[agentId], named: true };
+            out.push(...beginOn(taskIds, agent, agentId, at));
+            saveState();
+            onChange('agent');
+          }
+        }
         return out;
       }
     }
 
     if (kind === 'dispatch') {
-      addDispatch({ session, agent, taskIds, dispatchId }, at, ts ? 'spool' : 'request');
+      addDispatch({ session, agent, taskIds, dispatchId, texts: { title: texts.title, goal: texts.goal } }, at, ts ? 'spool' : 'request');
       saveState();
       return out;
     }
@@ -787,15 +989,14 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
 
     if (kind === 'start') {
       const earlier = earlierCards(agentId);
-      const taken = earlier ? null : waitingDispatch(session, agent, at, dispatchId); // a resumed agent leaves the dispatch to its owner
+      const taken = earlier ? null : waitingDispatch(session, agent, at, dispatchId, agentId); // a resumed agent leaves the dispatch to its owner
       const ids = taskIds.length ? taskIds : earlier ?? taken?.taskIds ?? [];
       if (taken) state.pending.splice(state.pending.indexOf(taken), 1);
-      state.agents[agentId || `${session}:${agent}:${at}`] = { agent, session, taskIds: ids, startedAt: at, ...(earlier && { resumedAt: at }) };
+      const key = agentId || `${session}:${agent}:${at}`;
+      noteStart(key, taken, at, { session, agent, agentId, dispatchId, named: taskIds.length > 0 });
+      state.agents[key] = { agent, session, taskIds: ids, startedAt: at, ...(earlier && { resumedAt: at }) };
       for (const old of Object.keys(state.agents).slice(0, -MAX_AGENTS)) delete state.agents[old];
-      for (const taskId of ids.length ? ids : [null]) {
-        const moved = taskId && !REVIEWERS.has(agent) ? advance(taskId, 'IN_PROGRESS', 'agent') : {};
-        out.push(record({ taskId, source: 'agent', type: 'agent_start', verified: true, summary: `${agent} começou`, evidence: { agent, agentId }, ts: at, ...moved }));
-      }
+      out.push(...beginOn(ids.length ? ids : [null], agent, agentId, at));
     } else {
       // By id only: matching by name would take the card of another agent of the same kind.
       const key = agentId
@@ -803,6 +1004,13 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
         : Object.keys(state.agents).find((k) => state.agents[k].session === session && state.agents[k].agent === agent);
       const started = key ? state.agents[key] : null;
       if (key) delete state.agents[key];
+      const textKey = key || agentId;
+      if (textKey && (Object.hasOwn(state.texts, textKey) || texts.summary || texts.userDecision)) {
+        const { summary, userDecision } = texts;
+        const { summary: _s, userDecision: _u, ...before } = state.texts[textKey] ?? { at };
+        delete state.texts[textKey]; // the newest goes last
+        state.texts[textKey] = { ...before, agent, status, endedAt: at, ...(taskIds.length && { named: true }), ...(summary && { summary }), ...(userDecision && { userDecision }) };
+      }
       const ids = taskIds.length ? taskIds : started?.taskIds ?? earlierCards(agentId) ?? [];
       if (agentId) {
         delete state.done[agentId]; // the newest goes last, so the oldest is dropped first
@@ -841,7 +1049,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
 
   /**
    * How surely an event without a card belongs to this project; a higher rank wins, then the earlier time.
-   * 4: has seen the agent id · 3: holds the dispatch id · 2: a recent dispatch or a running agent of that name ·
+   * 5: holds the dispatch being linked · 4: has seen the agent id · 3: holds the dispatch id · 2: a recent dispatch or a running agent of that name ·
    * 1: an older dispatch · null: knows nothing about it.
    */
   function claim({ event, session, agent, agentId, dispatchId } = {}) {
@@ -851,10 +1059,11 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     const id = ident(agentId, 80);
     const dispatch = ident(dispatchId, 80);
     if (event === 'dispatch_failed') return dispatch && state.pending.some((p) => p.dispatchId === dispatch) ? { rank: 3, since: 0 } : null;
+    if (event === 'dispatch_linked' && dispatch && [...state.pending, ...Object.values(state.texts)].some((p) => p.dispatchId === dispatch)) return { rank: 5, since: 0 };
     if (id && (Object.hasOwn(state.agents, id) || Object.hasOwn(state.done, id))) return { rank: 4, since: 0 };
     if (event === 'start') {
       const at = new Date(now()).toISOString();
-      const waiting = waitingDispatch(session, name, at, dispatch);
+      const waiting = waitingDispatch(session, name, at, dispatch, id);
       if (!waiting) return null;
       const rank = dispatch && waiting.dispatchId === dispatch ? 3 : ageAt(at, waiting) < FRESH_DISPATCH_MS ? 2 : 1;
       return { rank, since: Date.parse(waiting.at) };
