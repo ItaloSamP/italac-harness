@@ -991,9 +991,131 @@
       "githubIssue": null,
       "lastRun": null,
       "createdAt": "2026-12-29T03:28:17.439Z"
+    },
+    "task-pente-fino-do-design-pelo-conselho-hub": {
+      "priority": "P0",
+      "tier": "T2",
+      "type": "Feature",
+      "environment": "work",
+      "labels": [],
+      "parentTaskId": null,
+      "dependsOn": [],
+      "boardLane": "in_review",
+      "assignee": "@designer",
+      "reviewer": null,
+      "reviewersApproved": [],
+      "sensitiveSurface": false,
+      "userFacing": false,
+      "aiEngine": "mock",
+      "order": 270,
+      "blockedNeedsUser": false,
+      "blockedFrom": null,
+      "archived": false,
+      "archivedAt": null,
+      "expiresAt": null,
+      "schedule": null,
+      "githubIssue": null,
+      "createdAt": "2026-12-29T18:42:54.393Z"
+    },
+    "task-hub-trama-tela-execucoes-mostra-o-trabalho-de-cada-agente-e1": {
+      "priority": "P0",
+      "tier": "T2",
+      "type": "Feature",
+      "environment": "work",
+      "labels": [],
+      "parentTaskId": "task-pente-fino-do-design-pelo-conselho-hub",
+      "dependsOn": [],
+      "boardLane": "in_review",
+      "assignee": "@developer",
+      "reviewer": null,
+      "reviewersApproved": [],
+      "sensitiveSurface": false,
+      "userFacing": false,
+      "aiEngine": "mock",
+      "order": 280,
+      "blockedNeedsUser": false,
+      "blockedFrom": null,
+      "archived": false,
+      "archivedAt": null,
+      "expiresAt": null,
+      "schedule": null,
+      "githubIssue": null,
+      "createdAt": "2026-12-29T23:44:41.598Z"
     }
   },
   "activity": [
+    {
+      "id": "evt-1798587882219-hosd",
+      "ts": "2026-12-29T23:44:42.219Z",
+      "actor": "user",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-pente-fino-do-design-pelo-conselho-hub",
+      "message": "IN_PROGRESS → IN_REVIEW"
+    },
+    {
+      "id": "evt-1798587882055-tyhg",
+      "ts": "2026-12-29T23:44:42.055Z",
+      "actor": "user",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-hub-trama-tela-execucoes-mostra-o-trabalho-de-cada-agente-e1",
+      "message": "IN_PROGRESS → IN_REVIEW"
+    },
+    {
+      "id": "evt-1798587881939-ul15",
+      "ts": "2026-12-29T23:44:41.939Z",
+      "actor": "user",
+      "engine": null,
+      "type": "ac_updated",
+      "taskId": "task-hub-trama-tela-execucoes-mostra-o-trabalho-de-cada-agente-e1",
+      "message": "AC #1 concluído"
+    },
+    {
+      "id": "evt-1798587881813-kllp",
+      "ts": "2026-12-29T23:44:41.813Z",
+      "actor": "user",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-hub-trama-tela-execucoes-mostra-o-trabalho-de-cada-agente-e1",
+      "message": "PLANNING → IN_PROGRESS"
+    },
+    {
+      "id": "evt-1798587881600-ympn",
+      "ts": "2026-12-29T23:44:41.600Z",
+      "actor": "user",
+      "engine": null,
+      "type": "task_created",
+      "taskId": "task-hub-trama-tela-execucoes-mostra-o-trabalho-de-cada-agente-e1",
+      "message": "Tarefa criada: hub trama tela execucoes mostra o trabalho de cada agente (e1)"
+    },
+    {
+      "id": "evt-1798569982154-cwyv",
+      "ts": "2026-12-29T18:46:22.154Z",
+      "actor": "hub",
+      "engine": null,
+      "type": "task_updated",
+      "taskId": "task-trabalho-sem-card-em-master",
+      "message": "Tarefa atualizada (Trabalho sem card em master)"
+    },
+    {
+      "id": "evt-1798569774515-bk0k",
+      "ts": "2026-12-29T18:42:54.515Z",
+      "actor": "user",
+      "engine": null,
+      "type": "status_changed",
+      "taskId": "task-pente-fino-do-design-pelo-conselho-hub",
+      "message": "PLANNING → IN_PROGRESS"
+    },
+    {
+      "id": "evt-1798569774394-tp2m",
+      "ts": "2026-12-29T18:42:54.394Z",
+      "actor": "user",
+      "engine": null,
+      "type": "task_created",
+      "taskId": "task-pente-fino-do-design-pelo-conselho-hub",
+      "message": "Tarefa criada: pente fino do design pelo conselho (hub)"
+    },
     {
       "id": "evt-1798569395905-9140",
       "ts": "2026-12-29T18:36:35.905Z",
@@ -2721,33 +2843,6 @@
       "type": "chain_created",
       "taskId": "task-agente-guardian-monitor-de-execucao-e-reparo-continuo",
       "message": "Cadeia criada com 2 tarefa(s) (work)"
-    },
-    {
-      "id": "evt-1796352824960-0aex",
-      "ts": "2026-12-04T02:53:44.960Z",
-      "actor": "maestro",
-      "engine": null,
-      "type": "task_created",
-      "taskId": "task-sincronizar-adaptadores-multi-ai-e-validar-gates-do-hub",
-      "message": "Tarefa criada: Sincronizar adaptadores Multi-AI e validar gates do Hub"
-    },
-    {
-      "id": "evt-1796352824953-znde",
-      "ts": "2026-12-04T02:53:44.953Z",
-      "actor": "maestro",
-      "engine": null,
-      "type": "task_created",
-      "taskId": "task-definir-guardian-evals-e-integrar-regras-do-harness",
-      "message": "Tarefa criada: Definir @guardian, evals e integrar regras do harness"
-    },
-    {
-      "id": "evt-1796352824946-5xel",
-      "ts": "2026-12-04T02:53:44.946Z",
-      "actor": "maestro",
-      "engine": null,
-      "type": "task_created",
-      "taskId": "task-agente-guardian-monitor-de-execucao-e-reparo-continuo",
-      "message": "Tarefa criada: Agente @guardian — Monitor de Execução e Reparo Contínuo"
     }
   ]
 }

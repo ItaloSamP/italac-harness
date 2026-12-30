@@ -61,6 +61,7 @@ Delivered means: validator and selftest pass, and both installers produce a copy
 - Vendored skills keep their upstream content; see `README.md` for origins.
 
 ## Standing instructions
+- Desde 29/12: merge na main de PR com CI verde e revisão aprovada, push e decisões de produto, técnica e ordem são do agente dono; não perguntar ao usuário. Continuam do usuário: ações destrutivas ou irreversíveis, deploy, gasto, contas e segredos, e qualquer afrouxamento de permissão, gancho ou verificador de segurança.
 <!-- e.g. "always push when green", "commit on main". Empty = defaults from 30-autonomy.md -->
 - Auto-commit local via `@committer` assim que o card atingir `READY_TO_COMMIT` com gates verdes (sem pedir confirmação; push/PR continua Level C).
 
