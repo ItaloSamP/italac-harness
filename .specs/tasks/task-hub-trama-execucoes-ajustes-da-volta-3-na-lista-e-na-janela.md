@@ -1,6 +1,6 @@
 # Task: Hub Trama Execucoes ajustes da volta 3 na lista e na janela (E15, E20 a E25)
 
-## Status: IN_REVIEW
+## Status: COMMITTED
 <!-- PLANNING → IN_PROGRESS → IN_REVIEW → READY_TO_COMMIT → COMMITTED → SHIPPED | BLOCKED(<previous>): <reason> | CANCELLED | SUPERSEDED: <task file> -->
 
 ## Source
@@ -72,3 +72,4 @@ none
 - 2026-12-30 — hub — IN_PROGRESS → IN_REVIEW
 - 2026-12-30 — @committer — código no commit c615863; segue IN_REVIEW: a lista ainda diz "2 de 5" sem a unidade (E20) e falta conferir a tela real no celular
 - 2026-12-31 — @committer — unidade do progresso (E20) gravada junto com este cartão; gate harness, selftest e hub PASS. Segue IN_REVIEW: não há revisão independente registrada aqui
+- 2026-12-31 — @committer — revisão de código da tela Execuções aprovada, sem BLOCKER nem MAJOR, informada pelo coordenador; IN_REVIEW → COMMITTED (commits c615863 e dd44350)
