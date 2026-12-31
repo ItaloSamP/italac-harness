@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "families": [
+    {
+      "key": "trama-produto",
+      "title": "Levar o Trama ao produto",
+      "problem": "O desenho novo do Hub existe no protótipo, e o produto recebe uma parte de cada vez. Falta um lugar só que mostre o que já chegou ao Hub em uso e o que ainda falta.",
+      "proof": "Uso do Hub em navegador real, com os quadros dos dois projetos, em 1440 e 390 px, comparado com o protótipo aprovado",
+      "acceptanceCriteria": [
+        "No Hub em uso, o dono parte do quadro, abre um cartão principal, entra numa subtarefa e vê em Execuções o que o agente dela fez, sem recorrer ao protótipo",
+        "Cada recurso que o Hub tinha antes do Trama continua acessível, conferido um a um numa lista escrita"
+      ],
+      "children": [
+        "task-hub-trama-t3a-regra-real-de-colisao-de-arquivos-entre-cards",
+        "task-hub-um-cartao-principal-com-as-subtarefas-dentro",
+        "task-hub-trama-tela-execucoes-mostra-o-trabalho-de-cada-agente-e1",
+        "task-hub-trama-execucoes-ajustes-da-volta-3-na-lista-e-na-janela",
+        "task-hub-trama-execucoes-e2-dados-de-o-que-fez-e-o-que-falta"
+      ]
+    },
+    {
+      "key": "trama-desenho",
+      "title": "Desenhar o Trama",
+      "problem": "O desenho novo do Hub avançou por rodadas, cada uma num cartão solto. Falta um lugar só que diga se o conjunto está aceito para virar produto.",
+      "proof": "Protótipo em prototypes/hub percorrido em navegador real pelas jornadas do dono, e o aceite do dono",
+      "acceptanceCriteria": [
+        "O dono percorre no protótipo, do início ao fim, cada jornada especificada, e aceita o conjunto ou registra o que muda",
+        "Nenhuma decisão tomada nas rodadas fica sem destino: cada uma está no protótipo ou recusada por escrito com o motivo"
+      ],
+      "children": [
+        "task-hub-trama-rodada-tres-sobriedade-e-nenhum-recurso-perdido",
+        "task-hub-trama-rodada-quatro-fluxos-de-ponta-a-ponta-e-identidade",
+        "task-hub-comparar-desenho-novo-com-o-atual-pelo-perfil-do-dono",
+        "task-hub-fluxos-do-dono-especificados-e-criterios-por-jornada",
+        "task-hub-dono-do-produto-decidir-backlog-e-melhorias-do-harness",
+        "task-pente-fino-do-design-pelo-conselho-hub"
+      ]
+    },
+    {
+      "key": "ao-vivo",
+      "title": "Acompanhamento ao vivo confiável",
+      "problem": "Quem acompanha agentes em vários projetos precisa saber quem trabalha, em quê, e quem parou. As partes foram publicadas uma a uma, e falta conferir o conjunto em uso.",
+      "proof": "Sessão real com agentes em dois projetos ao mesmo tempo, comparando a tela Rodando agora com o que cada agente fez",
+      "acceptanceCriteria": [
+        "Com agentes trabalhando em dois projetos ao mesmo tempo, Rodando agora mostra cada um no projeto e no cartão certos, com a última ferramenta usada",
+        "Um agente interrompido no meio do trabalho deixa de aparecer como trabalhando em até 30 minutos",
+        "Depois de encerrar o Hub à força e abrir de novo, o rastreamento volta sozinho; se estiver parado, a tela avisa"
+      ],
+      "children": [
+        "task-hub-eventos-de-agente-chegam-ao-projeto-e-ao-cartao-certos",
+        "task-hub-rodando-agora-de-todos-os-projetos-lado-de-leitura",
+        "task-hub-rastrear-cada-ferramenta-usada-pelos-agentes-e-pela-sess",
+        "task-hub-agente-parado-por-limite-de-uso-nao-pode-aparecer-trabal",
+        "task-hub-trava-antiga-do-rastreador-nao-pode-deixar-o-hub-passivo",
+        "task-hub-trama-t1a-rodando-agora-no-servidor-com-saude-do-rastrei",
+        "task-hub-trama-t1b-tela-rodando-agora-e-aviso-de-rastreamento-par"
+      ]
+    }
+  ],
+  "leaveAlone": [
+    "task-hub-painel-de-ias-e-registro-de-cada-execucao-fatias-s1-tela",
+    "task-hub-manter-o-projeto-escolhido-ao-atualizar-e-reiniciar",
+    "task-hub-cartoes-esmagados-no-quadro-duplo-e-executar-recusado",
+    "task-filtrar-concluidas-da-bandeja-nao-agendadas-e-enriquecer-vis",
+    "task-trabalho-sem-card-em-master"
+  ]
+}

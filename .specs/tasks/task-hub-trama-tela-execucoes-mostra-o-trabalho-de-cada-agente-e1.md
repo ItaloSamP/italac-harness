@@ -56,6 +56,6 @@ none
 - 2026-12-29 — user — tarefa criada
 - 2026-12-29 — user — PLANNING → IN_PROGRESS
 - 2026-12-29 — user — IN_PROGRESS → IN_REVIEW
-- 2026-12-30 — user — IN_REVIEW → READY_TO_COMMIT
+- 2026-12-30 — user — IN_REVIEW → READY_TO_COMMIT (correção: quem moveu foi o Maestro, após o APPROVED do revisor; o Hub assinou "user" por padrão)
 - 2026-12-30 — @committer — READY_TO_COMMIT → COMMITTED
 - 2026-12-30 — @committer — código no commit a9b32c2; gates harness, selftest e hub com exit 0

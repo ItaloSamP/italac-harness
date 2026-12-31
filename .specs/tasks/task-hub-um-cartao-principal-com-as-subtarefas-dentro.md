@@ -25,7 +25,7 @@ TBD: ainda não foi escrito
 <!-- Testable behaviours, not goals. Evidence is filled in during /build. -->
 - [x] Discovery com decisoes e reagrupamento dos quadros reais — evidence: .specs/docs/feature-requirement-hub-subtarefas.md
 - [x] Prototipo na Trama avaliado pelo dono — evidence: dono escolheu janela no centro com cartoes em 29/12; artefato Trama versao 1798568928-7a1c
-- [ ] Implementado no Hub e quadros reagrupados — evidence: 
+- [ ] Implementado no Hub e quadros reagrupados — evidence: parcial: quadro e janela no commit f2c6cef (web-familia e family-api verdes) e quadro do Hub reagrupado em 3 familias; faltam as fatias F2 a F5 de spec-hub-subtarefas.md
 
 ## Out of scope
 - Alterações fora dos arquivos listados em Files
