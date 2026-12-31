@@ -2,7 +2,7 @@
 
 Applies to every agent that writes code.
 
-1. **Secrets** never appear in code, logs, commits, task files or handoffs. Read them from env; document the variable name in `context/ENVIRONMENT.md`, never the value. Do not read `.env` files unless the task is about them.
+1. **Secrets** never appear in code, logs, commits, task files or handoffs. Read them from env; document the variable name in `context/ENVIRONMENT.md`, never the value. Do not read `.env*` files (examples too) unless the task is about them; exclude them from tree searches (`':!*.env*'`).
 2. **Validate at the boundary.** Every external input (HTTP, CLI args, files, webhooks, LLM output used as data) is validated and typed before use.
 3. **No string-built queries, shell commands or HTML.** Parameterised queries, argument arrays, escaping/templating.
 4. **AuthN + AuthZ on every non-public route**, checked server-side, per resource (no trusting client-sent IDs or roles).
