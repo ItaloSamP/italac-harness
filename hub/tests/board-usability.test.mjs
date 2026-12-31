@@ -95,7 +95,7 @@ const BLOCKED = [
 ];
 const item = (id) => ({ taskId: id, title: id, kind: 'build', agent: '@developer' });
 const card = (id, aiEngine) => ({ id, title: id, status: 'PLANNING', meta: { aiEngine, assignee: '@developer' }, files: ['src/a.js'], acceptanceCriteria: [] });
-const runButton = (html, id) => html.match(new RegExp(`<button[^>]*data-action="run-task-now" data-task-id="${id}"[^>]*>`))?.[0];
+const runButton = (html, id) => html.match(new RegExp(`<button[^>]*data-action="(?:run-task-now|ask-run)" data-task-id="${id}"[^>]*>`))?.[0];
 
 test('the queue shows Executar disabled, with the reason, when the engine of the card is blocked', () => {
   const state = {

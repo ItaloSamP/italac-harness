@@ -5,7 +5,7 @@
 
 import { ISSUE_TYPES, TYPE_ORDER, RISKS, buildIssueMarkdown, buildPrMarkdown } from './issue-template.js';
 import { draftKey } from './session.js';
-import { backToFamily, groupBoard, looseSwitch, mainOfTask, renderFamilyCard, renderFamilyRow, withFamilyStatus } from './trama/familia.js';
+import { acaoDeComecar, backToFamily, faltaParaComecar, groupBoard, looseSwitch, mainOfTask, pesoNoQuadro, renderFamilyCard, renderFamilyRow, renderFatos, renderSimpleCard, withFamilyStatus } from './trama/familia.js';
 
 export function escapeHtml(value) {
   if (value === null || value === undefined) return '';
@@ -797,7 +797,7 @@ const joinNames = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', '
 export const writeBlock = (state, ui) => (ui.disconnected || state.boardProblem ? 'As ações estão desligadas: o Hub não consegue gravar agora.' : '');
 
 /** Who works on an open card right now: the agents the tracker sees and the runs of this hub. A reservation alone is not work. */
-function liveAgents(task, state) {
+export function liveAgents(task, state) {
   if (!task || isClosedStatus(task.status)) return [];
   const seen = task.tracking?.agents || [];
   const runs = [...(state.activeRuns || []).filter((r) => r.taskId === task.id), ...(task.activeRun ? [task.activeRun] : [])]
@@ -887,7 +887,7 @@ function renderAllProjects(state, ui) {
             ${c.cards.slice(0, 12).map((t) => t.family ? renderFamilyRow(t, p.id) : `<button type="button" class="all-card" data-action="open-project-task" data-workspace-id="${escapeHtml(p.id)}" data-task-id="${escapeHtml(t.id)}">
               ${renderOriginTag(t)}
               <span class="all-card-title">${escapeHtml(t.title)}</span>
-              <span class="track-row"><span class="mono">${escapeHtml(t.priority)}</span><span>${escapeHtml(t.assignee || 'Sem agente')}</span><span class="mono tabular">${t.acDone}/${t.acTotal}</span>${t.valid === false ? '<span class="track-stale">Arquivo com erro</span>' : ''}</span>
+              <span class="track-row">${t.priority === 'P0' ? '<strong>Urgente</strong>' : ''}<span>${escapeHtml(t.assignee || 'Sem agente')}</span>${t.acTotal ? `<span>${t.acDone} de ${t.acTotal} ${t.acTotal === 1 ? 'marcado' : 'marcados'}</span>` : ''}${t.valid === false ? '<span class="track-stale">Arquivo com erro</span>' : ''}</span>
             </button>`).join('')}
             ${c.cards.length > 12 ? `<p class="panel-subtitle">Mais ${c.cards.length - 12}. Abra o projeto para ver todos.</p>` : ''}</div>`)
           .join('')}</div>
@@ -930,11 +930,12 @@ function renderImprovements(ui, writeDisabled) {
 }
 
 /** When a saved card was saved and its commit, read from the log of the card; '' when the log does not say. */
-function savedText(task) {
+export function savedText(task) {
   const log = (task.log || []).map(String);
-  const day = log.findLast((l) => /→ (COMMITTED|SHIPPED)/.test(l))?.match(/\d{4}-(\d{2})-(\d{2})/);
+  const last = log.findLast((l) => /→ (COMMITTED|SHIPPED)/.test(l));
+  const day = last?.match(/\d{4}-(\d{2})-(\d{2})/);
   const commit = log.filter((l) => /commit|merge/i.test(l)).map((l) => l.match(/\b(?=\d*[a-f])(?=[a-f]*\d)[0-9a-f]{7,40}\b/)?.[0]).findLast(Boolean);
-  return [day && `Gravado em ${day[2]}/${day[1]}`, commit && `commit ${commit.slice(0, 7)}`].filter(Boolean).join(' · ');
+  return [day && `${/→ SHIPPED/.test(last) ? 'Publicado' : 'Gravado'} em ${day[2]}/${day[1]}`, commit && `commit ${commit.slice(0, 7)}`].filter(Boolean).join(' · ');
 }
 
 /** Who is on the card now, and whether it went quiet. A closed card has nobody on it, whatever was left behind. */
@@ -1037,113 +1038,7 @@ function renderLastRun(task) {
   return `<div class="section-block"><div class="field-hint">Última execução ${escapeHtml(when)}: ${text} (${escapeHtml(run.engine)}, ${escapeHtml(run.agent)})</div>${log}</div>`;
 }
 
-export function renderTaskCard(task, state, ui, { compact = false } = {}) {
-  if (task.family) return renderFamilyCard(task);
-  const activeRun = (state.activeRuns || []).find((r) => r.taskId === task.id && r.status === 'running') || task.activeRun;
-  const isRunning = Boolean(activeRun);
-  const isTerminal = isTerminalStatus(task.status);
-  const isInvalid = task.valid === false && !isTerminal; // nobody will fix a cancelled card
-  const draggable = !isTerminal && !writeBlock(state, ui);
-  const prio = task.meta?.priority || 'P2';
-  const tier = task.meta?.tier || 'T2';
-  const env = task.meta?.environment || 'work';
-  const labels = Array.isArray(task.meta?.labels) ? task.meta.labels : [];
-  const deps = Array.isArray(task.meta?.dependsOn) ? task.meta.dependsOn : [];
-  const parentTaskId = task.meta?.parentTaskId || null;
-  const acTotal = task.acceptanceCriteria?.length || 0;
-  const acDone = task.acceptanceCriteria?.filter((a) => a.done).length || 0;
-  const dest = task.meta?.schedule?.destination;
-  const showLevelC = isLevelCDestination(dest) || task.status === 'COMMITTED';
-  const overdue = isOverdue(task);
-
-  const classes = ['task-card'];
-  if (isRunning) classes.push('is-running');
-  if (isInvalid) classes.push('is-invalid');
-
-  return `
-    <article
-      class="${classes.join(' ')}"
-      data-task-card="${escapeHtml(task.id)}"
-      data-priority="${escapeHtml(prio)}"
-      draggable="${draggable ? 'true' : 'false'}"
-      tabindex="0"
-      aria-label="${escapeHtml(task.title)} (${escapeHtml(prio)}, ${escapeHtml(getStatusLabel(task.status))})"
-    >
-      <div class="task-card-top">
-        <div class="task-card-badges">
-          <span class="prio-pill is-${escapeHtml(String(prio).toLowerCase())} mono"><i class="prio-dot"></i>${escapeHtml(prio)}</span>
-          <span class="task-card-tier mono">${escapeHtml(tier)}</span>
-          ${task.meta?.type === 'Bug' || task.meta?.type === 'Hotfix' ? `<span class="badge badge-warn">${icon('bug', 11)} Correção</span>` : ''}
-          ${task.meta?.tier === 'Prototype' ? `<span class="badge badge-info">${icon('flask', 11)} Protótipo</span>` : ''}
-          ${task.status === 'COMMITTED' ? `<span class="badge badge-pass">${icon('lock', 11)} Comitado</span>` : ''}
-          ${task.status === 'SHIPPED' ? `<span class="badge badge-pass">${icon('rocket', 11)} Publicado</span>` : ''}
-          ${task.filesPending ? '<span class="badge badge-neutral" title="Os arquivos ainda não foram definidos">Falta detalhar</span>' : ''}
-          ${showLevelC && task.status !== 'COMMITTED' ? `<span class="badge badge-warn">Level C</span>` : ''}
-        </div>
-        <span class="task-card-avatar" title="${escapeHtml(task.meta?.assignee || 'Sem agente')}" aria-hidden="true">${escapeHtml(String(task.meta?.assignee || '?').replace(/^@/, '').charAt(0).toUpperCase())}</span>
-        <button
-          type="button"
-          class="btn btn-ghost btn-icon btn-sm"
-          data-action="open-card-menu"
-          data-task-id="${escapeHtml(task.id)}"
-          aria-label="Ações da tarefa ${escapeHtml(task.title)}"
-          title="Mover ou gerenciar tarefa (M)"
-        >${icon('more-vertical', 14)}</button>
-      </div>
-
-      ${renderOriginTag(task)}
-      <div class="task-card-title" title="${escapeHtml(task.title)} (${escapeHtml(task.id)})">${escapeHtml(task.title)}</div>
-      ${labels.length > 0 || task.meta?.githubIssue?.number || parentTaskId ? `<div class="task-card-labels mono">${escapeHtml(labels.slice(0, 3).join(' · '))}${task.meta?.githubIssue?.number ? ` #${escapeHtml(task.meta.githubIssue.number)}` : ''}${parentTaskId ? ' · sub' : ''}</div>` : ''}
-
-      ${
-        isInvalid
-          ? `<div class="task-card-invalid-msg">
-              <span>${icon('x-circle', 12)} <strong>Arquivo com erro.</strong> ${escapeHtml(keeperOf(state, task.id)?.missing || task.validationErrors?.[0] || '')}</span>
-              <span class="mono" style="opacity:0.85">${escapeHtml(task.filePath || '')}</span>
-            </div>`
-          : ''
-      }
-
-      ${
-        isRunning
-          ? `<div class="task-card-running-bar">
-              <span style="display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;">
-                <span class="pulse-dot"></span>
-                <span>${escapeHtml(activeRun.step || 'Executando')}</span>
-              </span>
-              <span style="display:inline-flex;align-items:center;gap:6px;">
-                <span class="mono tabular" data-elapsed-start="${escapeHtml(activeRun.startedAt)}">${formatElapsed(activeRun.startedAt)}</span>
-                <button type="button" class="btn btn-ghost btn-sm" style="height:20px;padding:0 6px;color:inherit;" data-action="focus-run" data-run-id="${escapeHtml(activeRun.runId)}">Log</button>
-              </span>
-            </div>`
-          : ''
-      }
-
-      ${
-        task.meta?.lastRun?.status === 'failed' && !isRunning && !isTerminal && !['COMMITTED', 'SHIPPED'].includes(task.status)
-          ? `<div class="task-card-invalid-msg"><span>${icon('x-circle', 12)} <strong>A última execução falhou.</strong> ${escapeHtml(String(task.meta.lastRun.error || '').slice(0, 160))}</span></div>`
-          : ''
-      }
-
-      ${renderTrackingRow(task)}
-
-      ${
-        !compact
-          ? `<div class="task-card-footer">
-              <div class="task-card-progress" title="Critérios de aceite">
-                <span class="task-card-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${acTotal}" aria-valuenow="${acDone}" aria-label="Critérios de aceite concluídos"><span class="task-card-bar-fill" style="width:${acTotal ? Math.round((acDone / acTotal) * 100) : 0}%"></span></span>
-                <span class="mono tabular">${acDone}/${acTotal} ACs</span>
-              </div>
-              <div class="task-card-footer-right">
-                ${task.meta?.schedule?.day ? `<span class="badge ${overdue ? 'badge-danger' : 'badge-neutral'} mono">${overdue ? 'Atrasada · ' : ''}${escapeHtml(formatDayShort(task.meta.schedule.day))}</span>` : ''}
-                ${deps.length > 0 ? `<span class="task-card-deps mono" title="Depende de: ${escapeHtml(deps.join(', '))}">${icon('link', 12)} ${deps.length}</span>` : ''}
-              </div>
-            </div>`
-          : ''
-      }
-    </article>
-  `;
-}
+export const renderTaskCard = (task, state, ui) => (task.family ? renderFamilyCard(task, state, ui) : renderSimpleCard(task, state, ui));
 
 function renderInlineQuickCreate(laneId, roster) {
   const assignable = (roster || []).filter((a) => !a.readOnly && a.name !== '@committer');
@@ -1185,6 +1080,9 @@ function renderKanbanColumn(col, cards, state, ui, { allowQuickCreate = false } 
   const autoRunOn = Boolean(state.config?.autoRunOnInProgress);
   const isQuickOpen = ui.quickCreateLane === col.id;
   const writeDisabled = writeBlock(state, ui) ? 'disabled' : '';
+  const weight = new Map(cards.map((t) => [t, pesoNoQuadro(t, state, ui)]));
+  const ordered = [...cards].sort((a, b) => weight.get(a) - weight.get(b)); // who waits for the user, who has an agent, the rest
+  const busy = col.status === 'IN_PROGRESS' ? cards.filter((t) => pesoNoQuadro(t, state, ui, { onlyAgents: true })).length : 0;
 
   return `
     <div
@@ -1197,6 +1095,7 @@ function renderKanbanColumn(col, cards, state, ui, { allowQuickCreate = false } 
         <div class="kanban-col-title-wrap">
           <span class="kanban-col-title">${escapeHtml(col.title)}</span>
           <span class="kanban-col-count mono">${cards.length}</span>
+          ${busy ? `<span class="t-com">${busy} com agente</span>` : ''}
         </div>
         ${
           allowQuickCreate
@@ -1214,7 +1113,7 @@ function renderKanbanColumn(col, cards, state, ui, { allowQuickCreate = false } 
         ${
           cards.length === 0 && !isQuickOpen
             ? `<div class="kanban-col-empty">${escapeHtml(col.hint || 'Solte uma tarefa aqui')}</div>`
-            : cards.map((t) => renderTaskCard(t, state, ui)).join('')
+            : ordered.map((t) => renderTaskCard(t, state, ui)).join('')
         }
       </div>
       ${
@@ -1288,22 +1187,16 @@ const PIPELINE_COLUMNS = [
   { id: 'done', title: 'Concluído', lane: 'ready', status: 'READY_TO_COMMIT', accent: 'var(--life-committed)', hint: 'Pronto ou comitado' },
 ];
 
-function isDepSatisfied(depId, allTasks) {
-  const dep = allTasks.find((t) => t.id === depId);
-  if (!dep) return true; // unknown dependency never blocks
-  return dep.status === 'COMMITTED' || dep.status === 'SHIPPED';
-}
-
 function renderPipelinePlanned(planned, allTasks, state, ui) {
   const ready = [];
   const waiting = [];
   const cannotStart = (t) => {
     // A main card can start when one of its subtasks can.
     if (t.family?.total) return t.family.children.filter((c) => c.counted).every((c) => cannotStart(allTasks.find((x) => x.id === c.id) || c));
-    const deps = Array.isArray(t.meta?.dependsOn) ? t.meta.dependsOn : [];
-    return Boolean(t.filesPending) || deps.some((d) => !isDepSatisfied(d, allTasks));
+    return Boolean(faltaParaComecar(t, allTasks));
   };
-  for (const t of planned) (cannotStart(t) ? waiting : ready).push(t);
+  const weight = new Map(planned.map((t) => [t, pesoNoQuadro(t, state, ui)]));
+  for (const t of [...planned].sort((a, b) => weight.get(a) - weight.get(b))) (cannotStart(t) ? waiting : ready).push(t);
   const writeDisabled = writeBlock(state, ui) ? 'disabled' : '';
   const expanded = isAccordionOpen(ui, 'pipeline-waiting', false);
   const shown = expanded ? waiting : waiting.slice(0, 3);
@@ -1606,19 +1499,7 @@ function renderKanbanBoard(state, ui) {
         <div class="blocked-cards-row">
           ${filteredBlocked
             .map(
-              (t) => t.family ? renderFamilyCard(t) : `
-            <div class="task-card" data-task-card="${escapeHtml(t.id)}" data-priority="${escapeHtml(t.meta?.priority || 'P2')}">
-              <div class="task-card-top">
-                <div class="task-card-badges">
-                  <span class="badge badge-danger">estava em ${escapeHtml(t.blockedFrom || 'PLANNING')}</span>
-                  <span class="badge ${prioClass(t.meta?.priority)} mono">${escapeHtml(t.meta?.priority || 'P2')}</span>
-                </div>
-                <button type="button" class="btn btn-secondary btn-sm" data-action="unblock-task" data-task-id="${escapeHtml(t.id)}" ${writeBlock(state, ui) ? 'disabled' : ''}>Desbloquear</button>
-              </div>
-              <div class="task-card-title">${escapeHtml(t.title)}</div>
-              <div style="font-size:12px;color:var(--status-danger-text);">${escapeHtml(t.blockedReason || 'Motivo não informado')}</div>
-            </div>
-          `
+              (t) => renderTaskCard(t, state, ui)
             )
             .join('')}
         </div>
@@ -2067,7 +1948,7 @@ export function renderGithubPreviewModal(iss, { imported = false, disabled = fal
    ========================================================================== */
 
 /** Why the server would refuse to run this card, or '' (also while the engine list is not loaded). */
-function engineBlockReason(state, ui, task) {
+export function engineBlockReason(state, ui, task) {
   const engine = task?.meta?.aiEngine || state.config?.defaultEngine || 'mock';
   if (ui.engines?.find((e) => e.id === engine)?.approved !== false) return '';
   return `IA ${engine} não aprovada: execuções com IA real exigem aprovação explícita do usuário.`;
@@ -2184,10 +2065,10 @@ export function renderQueueView(state, ui) {
                             <button type="button" class="btn btn-secondary btn-sm" data-action="open-task" data-task-id="${escapeHtml(item.taskId)}">Abrir</button>
                             ${
                               dType === 'commit'
-                                ? `<button type="button" class="btn btn-primary btn-sm" data-action="commit-task-now" data-task-id="${escapeHtml(item.taskId)}" ${writeBlock(state, ui) ? 'disabled' : ''}>${icon('git-commit', 12)} Comitar</button>`
+                                ? `<button type="button" class="btn btn-primary btn-sm" data-action="ask-commit" data-task-id="${escapeHtml(item.taskId)}" ${writeBlock(state, ui) ? 'disabled' : ''}>${icon('git-commit', 12)} Comitar</button>`
                                 : agents.length
                                 ? ''
-                                : `<button type="button" class="btn btn-primary btn-sm" data-action="run-task-now" data-task-id="${escapeHtml(item.taskId)}" data-agent="${escapeHtml(agent || '')}" ${blockReason ? `disabled title="${escapeHtml(blockReason)}"` : writeBlock(state, ui) ? 'disabled' : ''}>${icon('play', 12)} Executar</button>`
+                                : `<button type="button" class="btn btn-primary btn-sm" data-action="${acaoDeComecar(taskOf(state, item.taskId) || item, state)}" data-task-id="${escapeHtml(item.taskId)}" data-agent="${escapeHtml(agent || '')}" ${blockReason ? `disabled title="${escapeHtml(blockReason)}"` : writeBlock(state, ui) ? 'disabled' : ''}>${icon('play', 12)} Executar</button>`
                             }
                           </td>
                         </tr>`;
@@ -2844,7 +2725,7 @@ function renderCardText(task, ui, { field, label, rows, value, placeholder, writ
 }
 
 /** The card file says "TBD: ..." where nobody has written the text yet. */
-const isGap = (text) => !String(text || '').trim() || /^TBD\b/.test(String(text).trim());
+export const isGap = (text) => !String(text || '').trim() || /^TBD\b/.test(String(text).trim());
 
 /** Why the user cannot approve this card yet; '' when he can. */
 function approvalBlock(task) {
@@ -2909,6 +2790,7 @@ export function renderTaskDrawer(task, state, ui) {
           : ''
       }
 
+      ${renderFatos(task, state)}
       ${renderLastRun(task)}
       ${inReview ? `<div class="needs-user-card">${escapeHtml(cannotApprove || 'Todos os critérios têm evidência. Confira e aprove a revisão.')}</div>` : ''}
 
@@ -3117,14 +2999,14 @@ export function renderTaskDrawer(task, state, ui) {
         ${blockReason ? `<div class="queue-why">${escapeHtml(blockReason)}</div>` : ''}
         ${
           task.status === 'READY_TO_COMMIT'
-            ? `<button type="button" class="btn btn-primary btn-sm" data-action="commit-task-now" data-task-id="${escapeHtml(task.id)}" ${writeDisabled}>${icon('git-commit', 13)} Comitar (@committer)</button>`
+            ? `<button type="button" class="btn btn-primary btn-sm" data-action="ask-commit" data-task-id="${escapeHtml(task.id)}" ${writeDisabled}>${icon('git-commit', 13)} Comitar (@committer)</button>`
             : inReview
               ? `<button type="button" class="btn btn-primary btn-sm" data-action="approve-task" data-task-id="${escapeHtml(task.id)}" ${cannotApprove ? 'disabled' : writeDisabled}>${icon('check', 13)} Aprovar revisão</button>`
               : ''
         }
         ${
           canRun
-            ? `<button type="button" class="btn ${inReview ? 'btn-secondary' : 'btn-primary'} btn-sm" data-action="run-task-now" data-task-id="${escapeHtml(task.id)}" ${task.filesPending ? 'disabled title="Preencha os arquivos em escopo antes"' : blockReason ? `disabled title="${escapeHtml(blockReason)}"` : writeDisabled}>${icon('play', 13)} Executar agora</button>`
+            ? `<button type="button" class="btn ${inReview ? 'btn-secondary' : 'btn-primary'} btn-sm" data-action="${acaoDeComecar(task, state)}" data-task-id="${escapeHtml(task.id)}" ${task.filesPending ? 'disabled title="Preencha os arquivos em escopo antes"' : blockReason ? `disabled title="${escapeHtml(blockReason)}"` : writeDisabled}>${icon('play', 13)} Executar agora</button>`
             : ''
         }
         ${

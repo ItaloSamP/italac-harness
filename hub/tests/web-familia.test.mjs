@@ -7,7 +7,7 @@ import { groupBoard, renderFamilyCard, renderFamilyWindow } from '../web/trama/f
 
 const NOW = Date.parse('2026-12-30T12:00:00.000Z');
 const task = (id, status = 'PLANNING', { meta, ...extra } = {}) => ({
-  id, title: `Título ${id}`, status, files: [], acceptanceCriteria: [], valid: true, ...extra, meta: { priority: 'P2', assignee: '@developer', ...meta },
+  id, title: `Título ${id}`, status, files: [], problem: 'x', acceptanceCriteria: [{ text: 'abre', done: false }], valid: true, ...extra, meta: { priority: 'P2', assignee: '@developer', ...meta },
 });
 const FILL = { COMMITTED: 'full', SHIPPED: 'full', PLANNING: 'empty', BLOCKED: 'empty', CANCELLED: 'empty' };
 const child = (t) => ({ id: t.id, title: t.title, status: t.status, assignee: t.meta.assignee, archived: Boolean(t.meta.archived), counted: t.status !== 'CANCELLED', fill: FILL[t.status] || 'half' });
@@ -103,6 +103,29 @@ test('each kind of notice has a sentence; one about the whole opens the window',
   assert.match(text(say('proof_missing', 'main', 'abre em 390 px')), /Falta provar: abre em 390 px/);
   assert.match(text(say('idle')), /Ninguém trabalhando/);
   assert.match(text(say('all_cancelled')), /Todas canceladas/);
+});
+
+test('with nobody and no notice, the line says the last step, what can start or what is in review', () => {
+  const plan = (id, extra) => task(id, 'PLANNING', { problem: 'x', acceptanceCriteria: [{ text: 'abre', done: false }], ...extra });
+  const line = (parts, extra, ui = {}) => {
+    const all = [task('main'), ...parts];
+    const families = { main: family(parts, extra) };
+    return text(renderFamilyCard(groupBoard(all, all, families)[0], { tasks: all, families, workspace: { id: 'p' } }, ui).match(/<div class="t-situ" data-situacao="main">[\s\S]*?<\/div>/)[0]);
+  };
+  const idle = { notice: { kind: 'idle', taskId: 'main', reason: null } };
+  assert.equal(line([task('a', 'IN_PROGRESS'), plan('b')], idle), 'Ninguém trabalhando. Pode começar: Título b');
+  assert.equal(line([task('a', 'IN_PROGRESS')], idle, { live: { error: new Error('x') } }), 'Não deu para ver se alguém trabalha agora');
+  assert.equal(line([plan('a'), plan('b')], { status: 'PLANNING' }), '2 podem começar');
+  assert.equal(line([task('z', 'IN_PROGRESS'), plan('b', { meta: { dependsOn: ['z'] } })], idle), 'Ninguém trabalhando. Espera Título z');
+  assert.equal(line([task('a', 'IN_REVIEW'), task('b', 'READY_TO_COMMIT')], { status: 'IN_REVIEW' }), '1 em revisão, 1 para gravar');
+  assert.equal(line([task('a', 'COMMITTED')], { status: 'COMMITTED' }), 'Conjunto gravado');
+
+  const step = (id, card, agent, minutes) => ({ id: `agent:${id}`, project: { id: 'p' }, agent, state: 'working', startedAt: new Date(Date.now() - 9e5).toISOString(), activity: { tool: 'Edit', path: `src/${id}.js`, at: new Date(Date.now() - minutes * 6e4 - 1000).toISOString() }, cards: [{ id: card }] });
+  const running = [step('old', 'a', '@qa-engineer', 5), step('new', 'b', '@developer', 2)];
+  const busy = { agents: [{ agent: '@developer', taskId: 'b', startedAt: null }] };
+  const parts = [task('a', 'IN_PROGRESS'), task('b', 'IN_PROGRESS', { title: 'UPL-04 Links' })];
+  assert.equal(line(parts, busy, { live: { data: { running } } }), 'UPL-04: @developer mexeu em new.js, há 2 min, e outro agente');
+  assert.equal(line(parts, { ...busy, notice: { kind: 'blocked', taskId: 'a', reason: 'sem acesso' } }, { live: { data: { running } } }), 'Bloqueada: Título a · sem acesso', 'the notice wins');
 });
 
 test('a filter that finds only the subtask shows the main card and says which one', () => {

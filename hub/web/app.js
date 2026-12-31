@@ -58,7 +58,7 @@ import {
 import { renderRodando, runningCount, trackingWarning, watchStopped } from './trama/rodando.js';
 import { agentAddress, agentInAddress, renderJanelaAgente } from './trama/janela-agente.js';
 import { lembrar } from './trama/trabalho.js';
-import { groupBoard, renderFamilyWindow, withFamilyStatus } from './trama/familia.js';
+import { groupBoard, renderConfirmaComecar, renderConfirmaGravar, renderFamilyWindow, situacaoNoQuadro, withFamilyStatus } from './trama/familia.js';
 
 const VIEW_TITLES = {
   mission: 'Visão geral',
@@ -631,6 +631,20 @@ function openAgentInAddress() {
   return true;
 }
 window.addEventListener('hashchange', openAgentInAddress);
+
+/** On the board only the last step changes between two answers: the line of each card with its button, and nothing around it. */
+function drawCardLines() {
+  const box = document.createElement('template');
+  for (const line of el.main.querySelectorAll('[data-situacao]')) {
+    box.innerHTML = situacaoNoQuadro(line.getAttribute('data-situacao'), state, ui);
+    const fresh = box.content.firstElementChild;
+    if (!fresh || fresh.isEqualNode(line)) continue;
+    const card = line.closest('article');
+    const focused = line.contains(document.activeElement) ? document.activeElement.getAttribute('data-action') : null;
+    line.replaceWith(fresh);
+    if (focused) (fresh.querySelector(`[data-action="${focused}"]`) || card.querySelector('h3 button')).focus({ preventScroll: true });
+  }
+}
 
 /** Redraws "Execuções" only when it changed, and keeps the focus and the scroll where they were. */
 let liveHtml = '';
@@ -1291,6 +1305,7 @@ async function loadLive() {
   try {
     updateLiveChrome();
     if (ui.view === 'live') drawLive();
+    if (ui.view === 'kanban') drawCardLines();
     drawAgentWork();
   } finally {
     // A drawing that fails must not end the polling: the warning depends on it.
@@ -2397,13 +2412,28 @@ document.addEventListener('click', async (e) => {
         }
         break;
       }
+      case 'ask-run': {
+        const task = (state.tasks || []).find((t) => t.id === actionEl.getAttribute('data-task-id'));
+        if (!task) break;
+        const agent = actionEl.getAttribute('data-agent') || task.meta?.assignee;
+        if (agent) openModal(renderConfirmaComecar(task, state, agent));
+        else await handleRunTaskNow(task.id); // it asks who, in a window of its own
+        break;
+      }
       case 'run-task-now':
+        if (el.modalRoot.contains(actionEl)) closeModal();
         await handleRunTaskNow(actionEl.getAttribute('data-task-id'), actionEl.getAttribute('data-agent') || '');
         break;
       case 'approve-task':
         await handleApproveTask(actionEl.getAttribute('data-task-id'));
         break;
+      case 'ask-commit': {
+        const task = (state.tasks || []).find((t) => t.id === actionEl.getAttribute('data-task-id'));
+        if (task) openModal(renderConfirmaGravar(task));
+        break;
+      }
       case 'commit-task-now':
+        if (el.modalRoot.contains(actionEl)) closeModal();
         await handleCommitTaskNow(actionEl.getAttribute('data-task-id'));
         break;
       case 'stop-run':

@@ -55,14 +55,15 @@ test('every static class="..." in web templates has a CSS rule', () => {
 
 test('a card whose files are not known yet is not listed as ready to start', async () => {
   const { renderKanban } = await import('../web/components.js');
-  const card = (id, extra) => ({ id, title: id, status: 'PLANNING', meta: {}, files: [], acceptanceCriteria: [], ...extra });
+  const card = (id, extra) => ({ id, title: id, status: 'PLANNING', meta: {}, files: [], problem: 'x', acceptanceCriteria: [{ text: 'a', done: false }], ...extra });
   const html = renderKanban(
-    { tasks: [card('detalhado'), card('sem-arquivos', { filesPending: '@tech-lead define' })], roster: [] },
+    { tasks: [card('detalhado'), card('sem-arquivos', { filesPending: '@tech-lead define' }), card('sem-problema', { problem: 'TBD: alguém' })], roster: [] },
     { kanbanFilters: { quick: 'all' }, kanbanMode: 'pipeline' },
   );
   const ready = html.slice(html.indexOf('Pronto para começar'), html.indexOf('Ainda não pode começar'));
   assert.match(ready, /detalhado/);
-  assert.doesNotMatch(ready, /sem-arquivos/);
+  assert.doesNotMatch(ready, /sem-arquivos|sem-problema/);
+  assert.match(html, /sem-problema/);
 });
 
 test('the GitHub tab says the token is missing only when the server said so', async () => {
