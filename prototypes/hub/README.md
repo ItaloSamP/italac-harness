@@ -1,8 +1,29 @@
 # Trama: marca e protótipo do Hub
 
-Vinte e um arquivos: Hoje, Sua vez (`Conferir`), Sessões, Quadro com backlog, Dividir entre IAs, Execuções, Experimentos, Agenda, Estudo, GitHub, Equipe, Projetos, Ajustes, Cartão e sete peças. Os dados são de exemplo.
+Vinte e dois arquivos: Hoje, Sua vez (`Conferir`), Sessões, Quadro com backlog, Dividir entre IAs, Execuções, Experimentos, Agenda, Estudo, GitHub, Equipe, Projetos, Ajustes, Cartão e oito peças. Os dados são de exemplo.
 
 **Regra desta rodada:** identidade nova, ferramentas preservadas. O Hub é backlog, quadro e monitor. A matriz abaixo diz onde ficou cada coisa.
+
+## Rodada sete: o cartão resume, a janela explica
+
+O cartão responde "preciso agir aqui?" sem abrir. A janela responde "o que é, em que pé está e o que eu decido?". **Abra** `Quadro.dc.html?exemplo=streamgate`.
+
+| Onde | O que mostra |
+|---|---|
+| Cartão, sempre | Título, quem faz, **uma** linha de situação e no máximo um botão |
+| A linha de situação | Nesta ordem: espera você, falhou, bloqueado, sem sinal, situação da coluna. Com agente, é o último passo: "Rodou os testes da fila, há 30 s". Sem passo: "Começou há 34 min, sem passo visto" |
+| "A seguir" e "Em revisão" | Também o objetivo: a primeira frase do problema. Sem problema escrito, "Falta detalhar: o problema" |
+| Conta de provas | "2 de 5 provados, 1 só dito", igual no quadro e na janela. "Só dito" não soma |
+| Ordem de "Em andamento" | Quem espera você, quem tem agente, quem está parado. No alto da coluna, quantos têm agente |
+| Cartão principal | A faixa mostra gravada, em andamento, falta e, em laranja, bloqueada ou esperando você |
+
+**A janela, de cima para baixo:** topo com um botão principal, "Precisa de você", "Para quê", "Agora", subtarefas, "Pronto quando", "O que aconteceu", e ao lado o combinado e os ajustes. Seção vazia não aparece; problema, critérios e arquivos em falta aparecem como "Falta escrever".
+
+- **Uma forma só:** a página inteira e a gaveta saíram. O endereço é `?cartao=<id>`; `Cartao.dc.html?id=<id>` leva a ele.
+- **Bloqueada** diz o que segura, contando a cadeia inteira. **Gravada** diz o que entregou e o commit.
+- **"Desde ontem, 18h"** abre o histórico do conjunto, já filtrado.
+- **Simulador:** com `?ia=simulador` o botão diz "Simular" e avisa que nenhum arquivo muda.
+- **Exemplo:** passos, entregas, commits, critérios e horários são inventados para mostrar o desenho.
 
 ## Rodada seis: Execuções responde o que está sendo feito
 
@@ -19,13 +40,15 @@ O dono viu a versão anterior em uso e não soube o que os agentes faziam. **Abr
 | Quem chamou? | O coordenador, no alto do projeto: desde quando foi visto, quantos agentes, última ação. Aparece também sem agente |
 | E quem terminou? | Fica 24 h em "Terminou", com o que entregou e o próximo passo |
 
+- **A lista só conclui; o detalhe abre.** Na lista ficam o desfecho, o último passo com a hora, o aviso que pede ação e a contagem de critérios. "Para quê", a parte de cada agente, o critério que falta, o texto da entrega, duração e consumo aparecem ao abrir. Onde a tabela acima diz que algo está na lista e é um desses, vale esta regra.
 - **Quem roda nunca some.** Com alguém trabalhando não há "Mandar para revisão", na lista, na janela nem no cartão; há a frase "Pronto para revisão quando o @designer terminar". "Já encerrei" só existe em "Sem sinal", com confirmação.
 - **Traço dos últimos 30 minutos:** só na janela, com legenda à vista. Saiu da lista.
 - **Celular:** números em uma linha que rola, abas em menu, uma espera e "Mais 1", cada agente em uma frase corrida.
-- **Estados**, no alto do exemplo ou pelo endereço: `caso=reiniciado`, `caso=leitura`, `estado=vazio|carregando|caiu`, `textos=nao`, `provavel=1`, `ia=nenhuma`. "Bloqueado" e "Terminou sem dizer o resultado" estão na faixa "Terminou". `caso=leitura` cobre esta tela e a janela do trabalho, não a ficha do cartão.
+- **Estados**, no alto do exemplo ou pelo endereço: `caso=reiniciado`, `caso=leitura`, `estado=vazio|carregando|caiu`, `textos=nao`, `provavel=1`, `ia=nenhuma`. "Bloqueado" e "Terminou sem dizer o resultado" estão na faixa "Terminou". `caso=leitura` desliga Delegar, a resposta e as ações do cartão, com o motivo à vista.
 - **UPL-12** mostra só código e contagem: é assunto de segurança e esta pasta vai para o repositório.
 - **"Com" e "Sem, como hoje":** com e sem os textos curtos que o gancho só envia com o sim do dono.
-- **Conferir:** `node provas/execucoes.cjs 1440` e `390`.
+- **Responder** (`Pergunta.dc.html`): a mesma caixa na janela de quem terminou e na janela do cartão. Pergunta, opções, outra resposta e um botão que diz para onde vai ("Responder e chamar o @ai-engineer"; sem IA autorizada, "Copiar resposta para o terminal"). Depois mostra o que foi respondido, grava no histórico do cartão e dá para desfazer. Não abre o Delegar.
+- **Conferir:** `node provas/execucoes.cjs 1440` e `390` (só no computador do protótipo; ver "Provas").
 
 ## Rodada cinco: um cartão principal guarda as subtarefas
 
@@ -40,9 +63,7 @@ Base: `.specs/docs/feature-requirement-hub-subtarefas.md`. A identidade é a da 
 | Arrumar o que existe | "Agrupar cartões", uma família por vez; "Mover para dentro de…", "Virar principal" e "Dividir em subtarefas", com Desfazer |
 | Pedido grande | Delegar, "Ver as subtarefas": junte, tire ou renomeie antes de aceitar. Nasce um cartão só |
 
-**Para o dono escolher.** Dois botões no alto do exemplo trocam na hora: abrir em **janela** (recomendada) ou **gaveta**; subtarefas em **cartões** (recomendado) ou **lista**. A janela dá largura para três cartões por linha com os critérios do conjunto ao lado; a gaveta deixa o quadro à vista e empilha tudo. A lista mostra mais linhas; os cartões mostram melhor quem espera.
-
-Mudou para todos os cartões: eles abrem na janela, não mais na gaveta. Com "Gaveta" escolhida, volta a ser como era. Esc no registro de uma execução volta ao cartão.
+**Escolhido na rodada sete:** janela e, no computador, subtarefas em cartões. No celular elas viram lista. Esc no registro de uma execução volta ao cartão.
 
 Ainda não: recusa de cartão solto criado por agente, "Virar critério" e o quadro do próprio Hub reagrupado. A divisão da frase em subtarefas é uma regra simples do navegador, não uma IA.
 
@@ -106,7 +127,7 @@ Ordem combinada a partir da comparação com o Hub atual. "Feito" quer dizer des
 | # | Item | Situação |
 |---|---|---|
 | 1 | Passe de sobriedade | Feito. Fio fino na cor do ambiente; faixas lisas, o tecido grande só em "Trama fechada"; alertas em linhas; Equipe e Execuções em lista; lançadeira corre duas vezes e descansa. O jogo ficou em progresso e marco: faixa por critério, tecido do mês em Hoje, horas por matéria |
-| 2 | Delegar com "Detalhar" e gaveta completa | Feito. A mesma ficha (`Ficha.dc.html`) na gaveta e na página |
+| 2 | Delegar com "Detalhar" e gaveta completa | Feito. A ficha (`Ficha.dc.html`) fica na janela do cartão |
 | 3 | Painel das IAs e estados de autorização | Feito: `Ajustes.dc.html?s=ias`. Claude por projeto, Gemini por cartão |
 | 4 | Quadro no volume real, busca e frente | Feito: `Quadro.dc.html?volume=1` (71 cartões) |
 | 5 | Demais itens perdidos ou piores | Feito, menos o que está em "O que ainda falta" |
@@ -124,7 +145,7 @@ Fora desta rodada, com motivo:
 
 - Passo a passo ao vivo de agente aberto em terminal: depende de gancho novo, que pede autorização do dono.
 - Medida de desempenho: o runtime do protótipo não representa a implementação.
-- Das carências que nem o Hub atual nem o Trama cobriam, na comparação: responder ao agente pelo Hub está desenhado só para as opções que ele oferece, e a resposta livre ainda não tem rota no servidor; captura de ideia sem projeto usa o Delegar (tecla N); ler documentos e buscar no conteúdo deles não foi desenhado; cópia de segurança do calendário também não.
+- Das carências que nem o Hub atual nem o Trama cobriam, na comparação: responder ao agente pelo Hub está desenhado, com opções e resposta livre, mas a resposta livre ainda não tem rota no servidor; captura de ideia sem projeto usa o Delegar (tecla N); ler documentos e buscar no conteúdo deles não foi desenhado; cópia de segurança do calendário também não.
 
 ### Sete pontos que a matriz anterior dava como prontos e não estavam
 
@@ -321,7 +342,7 @@ Enviar commits, gravar no Git, criar issue, fechar issue, ligar "Levar cartões"
 ## Como a tela mostra só o que se quer ver
 
 - **Hoje** tem 11 blocos. Seis vêm ligados; a pessoa escolhe em "Escolher o que aparece".
-- **Cartão** abre em janela no centro, ou em gaveta se a pessoa preferir. Cada linha é um resumo; abrir é escolha.
+- **Cartão** abre em janela no centro. Cada linha é um resumo; abrir é escolha.
 - **Filtros** ficam num botão. Só o filtro ligado aparece na tela.
 - **Tear do dia** é compacto e amplia a pedido. Passar o mouse ou focar um bloco diz projeto, horário e resultado.
 - **Mais de 5 agentes** deixam de ser colunas e viram linhas por projeto.
@@ -410,17 +431,17 @@ Diário por dia, primeira visita e ajuda, que faltavam naquela etapa, estão em 
 
 ## Provas
 
-Em `provas/`, no runtime real do formato (`support-real.js`).
+Em `provas/`, no runtime real do formato (`support-real.js`). **A pasta não vai para o repositório:** existe só no computador onde o protótipo é feito. Em uma cópia baixada, o protótipo abre e é clicável, e estes comandos não rodam.
 
 | Comando | Confere |
 |---|---|
 | `node telas.cjs 1440` e `node telas.cjs 390` | Telas abrem, sem erro de console, sem rolagem lateral, texto de 13 px ou mais, alvo de 44 px no celular, controles com nome |
 | `node fluxos.cjs` | Fluxos das telas, confirmações, arrastar, teclado, os itens da rodada três, estados vazio e claro, 1024/768/320, movimento reduzido, contraste |
 | `node jornadas.cjs 1440` e `node jornadas.cjs 390` | As cinco jornadas do gatilho ao fim, com a contagem de passos |
-| `node familias.cjs 1440` e `node familias.cjs 390` | Cartão principal e subtarefas: estados calculados, janela única, trilha, Esc, foco, agrupar, mover, variantes, 1024/768/320 |
+| `node familias.cjs 1440` e `node familias.cjs 390` | Cartão principal e subtarefas: estados calculados, janela única, trilha, Esc, foco, agrupar, mover, as regras da rodada sete, 1024/768/320 |
 | `node execucoes.cjs 1440` e `node execucoes.cjs 390` | Execuções e o trabalho de um agente: agrupamento, avisos, janela, endereço, ligar e criar cartão, com e sem os textos do gancho, estados |
 | `node canvas.cjs` | Toda tela está no `canvas.json` |
 
 Se o Playwright estiver em outro lugar, aponte com a variável `PLAYWRIGHT`.
 
-Endereços úteis: `Execucoes.dc.html?exemplo=hub` (some `&textos=nao`, `&provavel=1`, `&abre=agente:developer-15.20`), `Quadro.dc.html?exemplo=streamgate` (some `&soltas=1`, `&abrir=gaveta`, `&sub=lista`, `&muitas=1`, `&abre=cartao:sg-processamento`; `?exemplo=0` sai), `Conferir.dc.html`, `Conferir.dc.html?fila=detalhar`, `Quadro.dc.html?abre=juntos`, `Hoje.dc.html?ia=nenhuma`, `Estudo.dc.html`, `Quadro.dc.html?volume=1`, `Quadro.dc.html?modo=etapas`, `Agenda.dc.html?vista=mes`, `Ajustes.dc.html?s=ias`, `?estado=quebrado`, `?limpo` (recomeça), `?estado=vazio|carregando|caiu`, `?tema=claro`, `?amb=estudo`, `?abre=cartao:telas-entrada`, `Quadro.dc.html?modo=backlog`, `Execucoes.dc.html?agentes=12`, `GitHub.dc.html?github=fora`, `Dividir.dc.html?passo=3`, `Dividir.dc.html?prot=falhou`, `Experimentos.dc.html?tipo=prompts`, `Agenda.dc.html?vista=dia`, `Agenda.dc.html?importar=1`, `Hoje.dc.html?primeira=1`. O estado fica em `localStorage`, chave `trama.demo.1`.
+Endereços úteis: `Execucoes.dc.html?exemplo=hub` (some `&textos=nao`, `&provavel=1`, `&abre=agente:developer-15.20`), `Quadro.dc.html?exemplo=streamgate` (some `&soltas=1`, `&muitas=1`, `&cartao=sg-processamento`; `?exemplo=0` sai), `Conferir.dc.html`, `Conferir.dc.html?fila=detalhar`, `Quadro.dc.html?abre=juntos`, `Hoje.dc.html?ia=nenhuma`, `Estudo.dc.html`, `Quadro.dc.html?volume=1`, `Quadro.dc.html?modo=etapas`, `Agenda.dc.html?vista=mes`, `Ajustes.dc.html?s=ias`, `?estado=quebrado`, `?limpo` (recomeça), `?estado=vazio|carregando|caiu`, `?tema=claro`, `?amb=estudo`, `Quadro.dc.html?cartao=telas-entrada`, `Quadro.dc.html?modo=backlog`, `Execucoes.dc.html?agentes=12`, `GitHub.dc.html?github=fora`, `Dividir.dc.html?passo=3`, `Dividir.dc.html?prot=falhou`, `Experimentos.dc.html?tipo=prompts`, `Agenda.dc.html?vista=dia`, `Agenda.dc.html?importar=1`, `Hoje.dc.html?primeira=1`. O estado fica em `localStorage`, chave `trama.demo.1`.

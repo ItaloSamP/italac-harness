@@ -172,6 +172,15 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "Pergunta.dc.html": {
+   "x": 6280,
+   "y": 3400,
+   "w": 640,
+   "h": 360,
+   "title": "Peça: responder uma pergunta",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "Topo.dc.html": {
    "x": 0,
    "y": 3400,
@@ -213,6 +222,7 @@
   "Familia.dc.html",
   "Trabalho.dc.html",
   "Console.dc.html",
+  "Pergunta.dc.html",
   "Topo.dc.html",
   "Janelas.dc.html",
   "Base.dc.html"

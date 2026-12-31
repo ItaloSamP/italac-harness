@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Peça: responder uma pergunta</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+/* A mesma caixa para toda pergunta, venha de um cartão ou de uma entrega: pergunta, opções, outra resposta e um botão que diz para onde a resposta vai. Depois de respondida, mostra o que foi dito */
+.pr1{background:var(--urucum-pano);border-left:8px solid var(--urucum);padding:16px 20px 18px;display:flex;flex-direction:column;gap:10px;min-width:0;line-height:1.4}
+.pr1.dada{background:var(--pano2);border-left:3px solid var(--fio);padding:12px 18px;gap:4px}
+.pr1 h2{font:700 24px/1.2 var(--disp);letter-spacing:0;margin:0;overflow-wrap:anywhere}
+.pr1 form{display:flex;flex-direction:column;gap:10px;align-items:flex-start;margin:0}
+.pr1 fieldset{border:0;padding:0;margin:0;min-width:0;display:flex;gap:8px;flex-wrap:wrap}
+.pr1 .op{display:inline-flex;gap:9px;align-items:center;min-height:44px;padding:0 16px 0 12px;background:var(--tear);border:1px solid var(--linha2);border-radius:var(--r);font-weight:600;cursor:pointer}
+.pr1 .op:has(input:checked){border-color:var(--algodao);box-shadow:inset 0 0 0 1px var(--algodao)}
+.pr1 .op:has(input:focus-visible){outline:3px solid var(--algodao);outline-offset:2px}.pr1 .op input:focus-visible{outline:0}
+.pr1 .op input{width:18px;height:18px;flex:none;margin:0;accent-color:var(--algodao)}
+.pr1 fieldset:disabled .op{cursor:not-allowed;opacity:.55}
+.pr1 label.cp{width:100%}.pr1 textarea{resize:vertical}
+@media (max-width:760px){.pr1{padding:14px 14px 16px;border-left-width:5px}.pr1 h2{font-size:21px}.pr1 .b{width:100%;white-space:normal}}
+</style>
+</helmet>
+<sc-if value="{{aberta}}" hint-placeholder-val="{{true}}">
+<section class="pr1" aria-label="Pergunta para você">
+  <sc-if value="{{de}}" hint-placeholder-val="{{true}}"><p class="p medio">{{de}}</p></sc-if>
+  <h2>{{q}}</h2>
+  <sc-if value="{{d}}" hint-placeholder-val="{{true}}"><p>{{d}}</p></sc-if>
+  <sc-if value="{{rec}}" hint-placeholder-val="{{false}}"><p class="p medio">A equipe recomenda: {{rec}}</p></sc-if>
+  <form onSubmit="{{envia}}" noValidate="{{true}}">
+    <sc-if value="{{temOp}}" hint-placeholder-val="{{true}}"><fieldset disabled="{{ro}}"><legend class="so">{{q}}</legend><sc-for list="{{ops}}" as="o" hint-placeholder-count="2"><label class="op"><input type="radio" name="{{grupo}}" checked="{{o.on}}" onChange="{{o.ir}}">{{o.r}}</label></sc-for></fieldset></sc-if>
+    <label class="cp">{{campo}}<textarea class="in" rows="2" value="{{txt}}" onChange="{{escreve}}" disabled="{{ro}}"></textarea></label>
+    <sc-if value="{{erro}}" hint-placeholder-val="{{false}}"><p role="alert"><b>{{erro}}</b></p></sc-if>
+    <button class="b b1" type="submit" disabled="{{ro}}">{{botao}}</button>
+    <sc-if value="{{nota}}" hint-placeholder-val="{{false}}"><p class="p medio">{{nota}}</p></sc-if>
+  </form>
+</section>
+</sc-if>
+<sc-if value="{{dada}}" hint-placeholder-val="{{false}}">
+<section class="pr1 dada" aria-label="Sua resposta" role="status">
+  <p class="p medio">{{dq}}</p>
+  <p><b>Você respondeu às {{dh}}: {{dw}}</b></p>
+  <p class="medio">{{dr}}</p>
+</section>
+</sc-if>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"cid":{"editor":"text","default":"hb-cor"},"fid":{"editor":"text","default":""},"$preview":{"width":640,"height":360}}'>
+class Component extends DCLogic{
+state={ref:'',i:-1,txt:'',erro:''};
+componentWillUnmount(){window.trama&&window.trama.larga(this);}
+renderVals(){const t=window.trama;if(!t){(window.tramaEspera=window.tramaEspera||[]).push(this);return {};}t.usar(this);
+const ref=String(this.props.fid||this.props.cid||''),p=t.perg(ref),r=t.resp(ref);
+if(!p){if(!r)return {aberta:false,dada:false};return {aberta:false,dada:true,dq:r.q,dh:r.h,dw:r.w,dr:t.destinoR(r)};}
+/* a janela passa de um cartão para outro sem remontar: o que foi escrito vale só para a pergunta em que foi escrito */
+const s=this.state.ref===ref?this.state:{i:-1,txt:'',erro:''},ro=t.le0(),poe=(x)=>this.setState({ref,i:s.i,txt:s.txt,erro:'',...x}),txt=s.txt.trim();
+return {aberta:true,dada:false,de:p.de,q:p.q,d:p.d,rec:p.rec,ro,temOp:p.op.length>0,grupo:'op-'+ref,campo:p.op.length?'Outra resposta':'Sua resposta',txt:s.txt,erro:s.erro,
+ops:p.op.map((o,i)=>({r:o,on:s.i===i,ir:()=>poe({i,txt:''})})),escreve:(e)=>poe({txt:e.target.value,i:e.target.value.trim()?-1:s.i}),
+botao:t.destinoB(p,s.i,txt),nota:ro?'Só leitura: nada muda por aqui. Responda no computador em que o Hub roda.':p.envio?'Escrever uma resposta não envia nada. O envio só sai pela primeira opção, depois da confirmação.':'',
+envia:(e)=>{e.preventDefault();if(ro)return;if(s.i<0&&!txt){poe({erro:p.op.length?'Escolha uma opção ou escreva a resposta.':'Escreva a resposta.'});const c=e.target.querySelector('textarea');c&&c.focus();return;}/* o que foi escolhido fica: serve a quem cancela a confirmação do envio ou desfaz a resposta */t.responder(ref,s.i,txt);}};}
+}
+</script>
+</body>
+</html>
