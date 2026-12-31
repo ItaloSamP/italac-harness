@@ -161,6 +161,24 @@ describe('describeFamily', () => {
     assert.deepEqual(f.agents, [], 'an agent without a sign is not working');
   });
 
+  it('an open subtask with a question for the user waits for the user, blocked or not', () => {
+    const noticeOf = (status, extra) => describeFamily(card('main'), [child('a', status, extra)]).notice;
+    const asks = { needsFromUser: ' Qual cor? ' };
+    const waiting = { kind: 'waiting_user', taskId: 'a', reason: 'Qual cor?' };
+    for (const s of ['PLANNING', 'IN_PROGRESS', 'IN_REVIEW', 'READY_TO_COMMIT']) assert.deepEqual(noticeOf(s, asks), waiting, s);
+    assert.deepEqual(noticeOf('BLOCKED', { ...asks, blockedReason: 'CI fora' }), waiting, 'the question, not the block');
+    for (const text of ['', 'Nada.', '- none', 'N/A', '-']) assert.equal(noticeOf('IN_PROGRESS', { needsFromUser: text }), null, text);
+    for (const s of ['COMMITTED', 'SHIPPED', 'CANCELLED', 'SUPERSEDED']) assert.notEqual(noticeOf(s, asks)?.kind, 'waiting_user', s);
+    assert.equal(noticeOf('IN_PROGRESS', { ...asks, meta: { archived: true } }), null);
+  });
+
+  it('a block or a question written on the main card itself is told too', () => {
+    const noticeOf = (status, extra) => describeFamily(card('main', status, extra), [child('a', 'IN_PROGRESS')]).notice;
+    assert.deepEqual(noticeOf('BLOCKED', { blockedReason: 'CI fora' }), { kind: 'blocked', taskId: 'main', reason: 'CI fora' });
+    assert.deepEqual(noticeOf('BLOCKED', { blockedReason: 'qual?', meta: { blockedNeedsUser: true } }), { kind: 'waiting_user', taskId: 'main', reason: 'qual?' });
+    assert.deepEqual(noticeOf('IN_PROGRESS', { needsFromUser: 'Qual cor?' }), { kind: 'waiting_user', taskId: 'main', reason: 'Qual cor?' });
+  });
+
   it('separates waiting for the acceptance from a missing proof', () => {
     const saved = [child('a', 'COMMITTED')];
     assert.equal(describeFamily(card('main', 'PLANNING', { acceptanceCriteria: proven }), saved).notice.kind, 'accept');

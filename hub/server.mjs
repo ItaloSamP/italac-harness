@@ -26,6 +26,7 @@ import {
   togglePack,
 } from './lib/mcp.mjs';
 import { assertClosable, createImprovementCard, isImprovement, listImprovements } from './lib/improvements.mjs';
+import { describeFamily, indexFamilies } from './lib/families.mjs';
 import { diagnose } from './lib/keeper.mjs';
 import { QUIET_MS, listLive, trackingOf } from './lib/live.mjs';
 import { applyReconciliation, detectDivergence, undoReconciliation } from './lib/reconcile.mjs';
@@ -193,6 +194,15 @@ export function deriveOrigin(task, byId) {
   const front = (String(task.title || '').match(/^([A-Z][A-Z0-9]{1,9})-\d+\b/) || [])[1] || null;
   const milestone = (task.meta?.labels || []).find((l) => /^(m\d+[a-z]?|fase-\d+)$/.test(l)) || null;
   return { parentId, parentTitle: parentId ? byId.get(parentId)?.title || parentId : null, front, milestone };
+}
+
+/** `families` and `familyProblems` of one project. Without `running` (null) nothing is said about who works. */
+function familiesOf(tasks, running = null) {
+  const index = indexFamilies(tasks);
+  return {
+    families: Object.fromEntries([...index.mains].map(([id, children]) => [id, describeFamily(index.byId.get(id), children, { running, index })])),
+    familyProblems: Object.fromEntries(index.problems),
+  };
 }
 
 function hasTraversalAttempt(rawUrlPath, decodedPath) {
@@ -397,6 +407,7 @@ export function createServer(options = {}) {
     if (!tracker) {
       tracker = createTracker({
         store: ctx.store,
+        lastToolAt: activity.lastToolAt,
         onChange: (reason) => sse.broadcast('state:changed', { reason: `tracker_${reason}`, workspaceId: ctx.id }),
         route: (event, ts) => {
           const owner = projectOfAgentEvent(event, ctx);
@@ -536,6 +547,7 @@ export function createServer(options = {}) {
       workspacesDir: wsList.workspacesDir,
       config,
       tasks,
+      ...familiesOf(base.tasks, runningInProject(ctx)),
       queue: base.queue,
       roster,
       agents: roster,
@@ -575,9 +587,16 @@ export function createServer(options = {}) {
             acDone: t.acceptanceCriteria.filter((a) => a.done).length, acTotal: t.acceptanceCriteria.length,
             project, origin: deriveOrigin(t, byId),
           }));
-        return { ...project, isActive: w.id === workspaceManager.activeId, tasks };
+        return { ...project, isActive: w.id === workspaceManager.activeId, tasks, ...familiesOf(all) };
       })
       .filter((p) => p.tasks.length);
+  }
+
+  /** Who works now in an open project; null when that cannot be known: a linked worktree, or records that cannot be read. */
+  function runningInProject({ id, name, path, runner }) {
+    if (!hasOwnBoard(path)) return null;
+    const { running, unreadable } = listLive({ activity: activity.snapshot(), projects: [{ id, name, path, runs: runner.listRuns() }] });
+    return unreadable.length ? null : running;
   }
 
   /** What runs now in every listed project, and whether each is being watched. Opens none of them and starts no tracker. */

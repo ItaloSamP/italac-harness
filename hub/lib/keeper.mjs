@@ -2,6 +2,7 @@
 // Pure functions over the task list. Fixes that need no judgement come as `fix`; the tracker applies them.
 // Zero dependencies — Node.js v24 native ESM.
 
+import { indexFamilies } from './families.mjs';
 import {
   READ_ONLY_AGENTS,
   findFileOverlaps,
@@ -73,7 +74,7 @@ function cycleOf(start, byId) {
 export function diagnose({ tasks, tracking = new Map(), today = localDay(), fileExists = () => true }) {
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const open = tasks.filter((t) => !t.meta?.archived && !['COMMITTED', 'SHIPPED', 'CANCELLED', 'SUPERSEDED'].includes(t.status));
-  const parents = new Set(tasks.filter((t) => !t.meta?.archived && t.meta?.parentTaskId).map((t) => t.meta.parentTaskId));
+  const { mains } = indexFamilies(tasks);
   const firstByTitle = new Map();
   for (const t of [...open].sort((a, b) => String(a.meta?.createdAt || '').localeCompare(String(b.meta?.createdAt || '')) || a.id.localeCompare(b.id))) {
     const key = normTitle(t.title);
@@ -82,6 +83,10 @@ export function diagnose({ tasks, tracking = new Map(), today = localDay(), file
   const name = (id) => byId.get(id)?.title || id;
 
   return open.map((task) => {
+    // Nobody works on a main card, its subtasks say what is missing. Only an error in its own file is still told here.
+    if (mains.has(task.id) && task.valid !== false) {
+      return { taskId: task.id, code: 'ready', kind: 'ok', why: 'Agrupa outros cards.', missing: 'Nada', who: 'Hub', action: 'Nenhuma', options: [], fix: null, fixCode: null, fixSummary: null, others: [] };
+    }
     const meta = task.meta || {};
     const found = [];
     const add = (code, kind, why, missing, who, action, extra = {}) => found.push({ code, kind, why, missing, who, action, options: [], fix: null, ...extra });
@@ -130,7 +135,7 @@ export function diagnose({ tasks, tracking = new Map(), today = localDay(), file
         add('files_fake', 'fix', 'O arquivo listado é um texto padrão, não deste projeto.', 'Nada', 'Hub', 'Marcar os arquivos como a definir', { fix: { files: [FILES_TBD] }, fixSummary: 'Arquivo padrão trocado por "a definir"' });
       }
       if (task.filesPending) add('files_pending', 'work', 'Planejado, falta detalhar os arquivos.', task.filesPending, (task.filesPending.match(/@[a-z-]+/) || ['@tech-lead'])[0], 'Preencher "Arquivos em escopo" no card');
-      if (!parents.has(task.id)) {
+      if (!mains.has(task.id)) {
         if (!agent) add('no_agent', 'ask', 'Ninguém é responsável.', 'Um agente', 'Você ou @tech-lead', 'Escolher o agente');
         else if (READ_ONLY_AGENTS.has(agent) || agent === '@committer') add('wrong_agent', 'ask', `${agent} não constrói.`, 'Um agente que escreve', 'Você ou @tech-lead', 'Trocar o agente');
       }
@@ -159,8 +164,7 @@ export function diagnose({ tasks, tracking = new Map(), today = localDay(), file
     }
     if (task.status === 'READY_TO_COMMIT') add('commit', 'work', 'Pronto para comitar.', 'Nada', '@committer', 'Comitar');
     if (!found.length) {
-      if (planning && parents.has(task.id)) add('ready', 'ok', 'Agrupa outros cards e anda com eles.', 'Nada', 'Hub', 'Nenhuma');
-      else if (planning) add('ready', 'ok', 'Pode começar.', 'Nada', agent, 'Executar');
+      if (planning) add('ready', 'ok', 'Pode começar.', 'Nada', agent, 'Executar');
       else add('working', 'ok', 'Em andamento.', openAcs ? `${openAcs} ${openAcs === 1 ? 'critério' : 'critérios'} de aceite com evidência` : 'Nada', agent || 'Hub', 'Nenhuma');
     }
 

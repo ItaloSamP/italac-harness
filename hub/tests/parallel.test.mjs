@@ -112,6 +112,29 @@ describe('who holds the files', () => {
     assert.deepEqual(findFileOverlaps(parent, [parent, child]), []);
   });
 
+  it('a main card holds no file of another family and waits for none, but its subtasks hold each other', () => {
+    const main = card('pai', ['hub/**'], { status: 'IN_REVIEW' });
+    const one = card('um', ['hub/lib/a.mjs'], { status: 'IN_PROGRESS', meta: { parentTaskId: 'pai' } });
+    const two = card('dois', ['hub/lib/**'], { meta: { parentTaskId: 'pai' } });
+    const outside = card('fora', ['hub/web/a.js'], { status: 'IN_PROGRESS' });
+    const all = [main, one, two, outside];
+    assert.deepEqual(findFileOverlaps(outside, all), []);
+    assert.deepEqual(findFileOverlaps(main, all), []);
+    assert.deepEqual(findFileOverlaps(two, all).map((o) => o.taskId), ['um']);
+  });
+
+  it('a card somebody works on keeps its files when it gets a subtask, but not from that subtask', () => {
+    const child = card('um', ['hub/lib/a.mjs'], { status: 'IN_PROGRESS', meta: { parentTaskId: 'pai' } });
+    const outside = card('fora', ['hub/web/a.js'], { status: 'IN_PROGRESS' });
+    for (const work of [{ lock: { agent: '@developer' } }, { activeRun: { runId: 'run-1' } }]) {
+      const main = card('pai', ['hub/**'], { status: 'IN_PROGRESS', ...work });
+      const all = [main, child, outside];
+      assert.deepEqual(findFileOverlaps(outside, all).map((o) => o.taskId), ['pai']);
+      assert.deepEqual(findFileOverlaps(main, all).map((o) => o.taskId), ['fora']);
+      assert.deepEqual(findFileOverlaps(child, all), []);
+    }
+  });
+
   it('a card does not come back to review while another one holds its files', () => {
     const back = card('a', ['hub/lib/'], { status: 'BLOCKED', blockedFrom: 'IN_REVIEW' });
     const other = card('b', ['hub/lib/a.mjs'], { status: 'IN_PROGRESS' });

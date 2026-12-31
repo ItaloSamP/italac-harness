@@ -1,6 +1,7 @@
 // Dual-Board state machine, harness invariants (RN-01..08), required reviewers, and demand queue.
 // Zero dependencies — Node.js v24 native ESM.
 
+import { indexFamilies } from './families.mjs';
 import { collidingFiles } from './scope.mjs';
 
 export const STATUSES = Object.freeze([
@@ -378,7 +379,8 @@ export function findUnmetDependencies(task, allTasks = []) {
 
 /**
  * Finds RN-05 file overlaps between `task` and any other card that holds files (HOLDING_STATUSES).
- * A parent card only groups its children, so the two never hold each other.
+ * A main card only groups its subtasks: it holds no file and waits for none, unless somebody works on it (a lock or a run).
+ * It and its own subtasks never hold each other.
  */
 export function findFileOverlaps(task, allTasks = []) {
   const overlaps = [];
@@ -386,11 +388,14 @@ export function findFileOverlaps(task, allTasks = []) {
     if (!other || other.id === task.id) continue;
     // An archived card is off the board: holding files from there would block with something nobody sees.
     if (!HOLDING_STATUSES.has(other.status) || other.meta?.archived) continue;
-    if (other.meta?.parentTaskId === task.id || task.meta?.parentTaskId === other.id) continue;
     const files = collidingFiles(task.files, other.files);
     if (files.length > 0) overlaps.push({ taskId: other.id, title: other.title || other.id, files });
   }
-  return overlaps;
+  if (overlaps.length === 0) return overlaps; // the common case, and this runs for every card
+  const { mains, parentOf, byId } = indexFamilies(allTasks);
+  const onlyGroups = (t) => mains.has(t.id) && !t.lock && !t.activeRun;
+  if (onlyGroups(task)) return [];
+  return overlaps.filter(({ taskId }) => !onlyGroups(byId.get(taskId)) && parentOf.get(taskId) !== task.id && parentOf.get(task.id) !== taskId);
 }
 
 /**
@@ -729,15 +734,11 @@ export function computeQueue(tasks = [], { agent = null, today = null } = {}) {
     }
   };
 
-  const parentIds = new Set(
-    (tasks || [])
-      .filter((t) => t && !t.meta?.archived && t.meta?.parentTaskId)
-      .map((t) => t.meta.parentTaskId),
-  );
+  const { mains } = indexFamilies(tasks);
 
   for (const task of tasks) {
     const meta = task.meta || {};
-    if (meta.archived === true) continue;
+    if (meta.archived === true || mains.has(task.id)) continue;
     const priority = PRIORITIES.includes(meta.priority) ? meta.priority : 'P2';
     const order = typeof meta.order === 'number' ? meta.order : 0;
     const createdAt = meta.createdAt || '';
@@ -746,7 +747,6 @@ export function computeQueue(tasks = [], { agent = null, today = null } = {}) {
     const isScheduledTodayOrPast = Boolean(scheduleDay && scheduleDay <= todayStr);
 
     if (task.status === 'PLANNING') {
-      if (parentIds.has(task.id)) continue;
       const targetAgent = meta.schedule?.agent || meta.assignee || null;
       const reasons = [];
       if (!targetAgent) reasons.push('Sem agente atribuído');

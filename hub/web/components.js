@@ -5,6 +5,7 @@
 
 import { ISSUE_TYPES, TYPE_ORDER, RISKS, buildIssueMarkdown, buildPrMarkdown } from './issue-template.js';
 import { draftKey } from './session.js';
+import { backToFamily, groupBoard, looseSwitch, mainOfTask, renderFamilyCard, renderFamilyRow, withFamilyStatus } from './trama/familia.js';
 
 export function escapeHtml(value) {
   if (value === null || value === undefined) return '';
@@ -426,7 +427,7 @@ export function renderLoading() {
 export function renderMissionControl(state, ui) {
   const tasks = (state.tasks || []).filter((t) => !t.meta?.archived);
   const activeRuns = state.activeRuns || [];
-  const working = tasks.filter((t) => !activeRuns.some((r) => r.taskId === t.id) && (t.tracking?.agents?.length || t.lock));
+  const working = tasks.filter((t) => !isClosedStatus(t.status) && !activeRuns.some((r) => r.taskId === t.id) && (t.tracking?.agents?.length || t.lock));
   const gates = state.gates || [];
   const incidents = state.incidents || { open: [], fixedCount: 0 };
   const activity = state.activity || [];
@@ -488,7 +489,7 @@ export function renderMissionControl(state, ui) {
     { key: 'CANCELLED', label: 'Canceladas', color: 'var(--life-terminal)', count: countsByStatus.CANCELLED + countsByStatus.SUPERSEDED },
   ];
 
-  const writeDisabled = ui.disconnected ? 'disabled' : '';
+  const writeDisabled = writeBlock(state, ui) ? 'disabled' : '';
 
   return `
     <div class="mc-stack">
@@ -789,11 +790,36 @@ function renderOriginTag(task) {
 const keeperOf = (state, taskId) => (state.keeper || []).find((k) => k.taskId === taskId) || null;
 const taskOf = (state, taskId) => (state.tasks || []).find((t) => t.id === taskId) || null;
 
+const isClosedStatus = (status) => isTerminalStatus(status) || status === 'COMMITTED' || status === 'SHIPPED';
+const joinNames = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} e ${names.at(-1)}` : names[0] || '');
+
+/** Why nothing can be saved now; '' when it can. */
+export const writeBlock = (state, ui) => (ui.disconnected || state.boardProblem ? 'As ações estão desligadas: o Hub não consegue gravar agora.' : '');
+
+/** Who works on an open card right now: the agents the tracker sees and the runs of this hub. A reservation alone is not work. */
+function liveAgents(task, state) {
+  if (!task || isClosedStatus(task.status)) return [];
+  const seen = task.tracking?.agents || [];
+  const runs = [...(state.activeRuns || []).filter((r) => r.taskId === task.id), ...(task.activeRun ? [task.activeRun] : [])]
+    .filter((r) => !r.status || r.status === 'running')
+    .map((r) => ({ agent: r.agent || '@developer', startedAt: r.startedAt }));
+  return [...seen, ...runs.filter((r, i) => ![...seen, ...runs.slice(0, i)].some((a) => a.agent === r.agent))];
+}
+
 /** Why the card is where it is, what is missing, who acts and the action, with the answers the user can give. */
-function renderKeeperNote(k, { writeDisabled = '' } = {}) {
-  if (!k) return '';
+function renderKeeperNote(keeper, { writeDisabled = '', agents = [] } = {}) {
+  if (!keeper) return '';
+  let k = keeper;
+  if (agents.length) {
+    k = { ...k, now: `Agora: ${agents.map((a) => `${a.agent}, ${formatRelativeTime(a.startedAt)}`).join(', e ')}`, options: (k.options || []).filter((o) => o.action !== 'archive-task') };
+    // A block still needs its answer; everything else becomes a notice while somebody works.
+    if (k.code !== 'blocked') {
+      k = { ...k, kind: 'wait', why: '', who: joinNames([...new Set(agents.map((a) => a.agent))]), action: 'Nenhuma: espere o trabalho terminar', others: [keeper.why, ...(k.others || [])] };
+    }
+  }
   return `<div class="keeper-note is-${escapeHtml(k.kind)}">
-    <p class="keeper-why">${escapeHtml(k.why)}</p>
+    ${k.now ? `<p class="keeper-why">${escapeHtml(k.now)}</p>` : ''}
+    ${k.why ? `<p class="keeper-why">${escapeHtml(k.why)}</p>` : ''}
     <dl class="keeper-facts">
       <div><dt>Falta</dt><dd>${escapeHtml(k.missing)}</dd></div>
       <div><dt>Quem age</dt><dd>${escapeHtml(k.who)}</dd></div>
@@ -840,21 +866,25 @@ const ALL_COLUMNS = [
   ['Bloqueado', ['BLOCKED']],
   ['Entregue', ['COMMITTED', 'SHIPPED']],
 ];
+/** The families the board groups by; null shows every subtask as a card of its own, as when the server sends none. */
+export const boardFamilies = (families, ui, projectId) => (ui.looseSubtasks?.[projectId] ? null : families || null);
+
 /** Every project side by side, read-only: opening a card switches to its project. */
 function renderAllProjects(state, ui) {
   if (!ui.allProjects) return renderLoading();
   if (!ui.allProjects.length) return '<section class="panel"><div class="panel-body"><p class="panel-subtitle">Nenhum projeto com cards nesta pasta.</p></div></section>';
   return ui.allProjects
     .map((p) => {
-      const columns = ALL_COLUMNS.map(([label, statuses]) => ({ label, cards: p.tasks.filter((t) => statuses.includes(t.status)) })).filter((c) => c.cards.length);
+      const cards = groupBoard(p.tasks, p.tasks, boardFamilies(p.families, ui, p.id));
+      const columns = ALL_COLUMNS.map(([label, statuses]) => ({ label, cards: cards.filter((t) => statuses.includes(t.status)) })).filter((c) => c.cards.length);
       return `<section class="panel all-project">
         <div class="panel-header">
           <h2 class="panel-title">${icon('folder', 16)} ${escapeHtml(p.name)}</h2>
-          <span class="panel-subtitle">${p.tasks.length} ${p.tasks.length === 1 ? 'card' : 'cards'}${p.isActive ? ', projeto aberto' : ''}</span>
+          <span class="panel-subtitle">${cards.length} ${cards.length === 1 ? 'card' : 'cards'}${p.isActive ? ', projeto aberto' : ''}</span>
         </div>
         <div class="all-columns">${columns
           .map((c) => `<div class="all-column"><h3 class="all-column-title">${c.label} <span class="mono tabular">${c.cards.length}</span></h3>
-            ${c.cards.slice(0, 12).map((t) => `<button type="button" class="all-card" data-action="open-project-task" data-workspace-id="${escapeHtml(p.id)}" data-task-id="${escapeHtml(t.id)}">
+            ${c.cards.slice(0, 12).map((t) => t.family ? renderFamilyRow(t, p.id) : `<button type="button" class="all-card" data-action="open-project-task" data-workspace-id="${escapeHtml(p.id)}" data-task-id="${escapeHtml(t.id)}">
               ${renderOriginTag(t)}
               <span class="all-card-title">${escapeHtml(t.title)}</span>
               <span class="track-row"><span class="mono">${escapeHtml(t.priority)}</span><span>${escapeHtml(t.assignee || 'Sem agente')}</span><span class="mono tabular">${t.acDone}/${t.acTotal}</span>${t.valid === false ? '<span class="track-stale">Arquivo com erro</span>' : ''}</span>
@@ -899,8 +929,20 @@ function renderImprovements(ui, writeDisabled) {
     <h3 class="all-column-title">Incidentes e seus cards</h3><ul class="imp-list">${items}</ul></div>`;
 }
 
-/** Who is on the card now, and whether it went quiet. */
+/** When a saved card was saved and its commit, read from the log of the card; '' when the log does not say. */
+function savedText(task) {
+  const log = (task.log || []).map(String);
+  const day = log.findLast((l) => /→ (COMMITTED|SHIPPED)/.test(l))?.match(/\d{4}-(\d{2})-(\d{2})/);
+  const commit = log.filter((l) => /commit|merge/i.test(l)).map((l) => l.match(/\b(?=\d*[a-f])(?=[a-f]*\d)[0-9a-f]{7,40}\b/)?.[0]).findLast(Boolean);
+  return [day && `Gravado em ${day[2]}/${day[1]}`, commit && `commit ${commit.slice(0, 7)}`].filter(Boolean).join(' · ');
+}
+
+/** Who is on the card now, and whether it went quiet. A closed card has nobody on it, whatever was left behind. */
 function renderTrackingRow(task) {
+  if (isClosedStatus(task.status)) {
+    const saved = isTerminalStatus(task.status) ? '' : savedText(task);
+    return saved ? `<div class="track-row"><span class="track-facts">${escapeHtml(saved)}</span></div>` : '';
+  }
   const t = task.tracking || {};
   const agents = t.agents?.length ? t.agents : task.lock ? [{ agent: task.lock.agent, startedAt: task.lock.acquiredAt, claimed: true }] : [];
   const bits = agents.map((a) => `<span class="track-agent"><span class="pulse-dot"></span>${escapeHtml(a.agent)} ${a.claimed ? 'reservou' : 'trabalhando'} · ${escapeHtml(formatRelativeTime(a.startedAt))}</span>`);
@@ -919,6 +961,7 @@ function renderEventDetail(e) {
     v.command ? `<div class="tl-files"><span>Comando</span> <code>${escapeHtml(v.command)}</code></div>` : '',
     list('Existem', v.filesFound),
     list('Não encontrados', v.filesMissing),
+    list('Fora deste projeto, não conferidos', v.filesOutside),
     list('Arquivos', v.files),
     v.needs?.length ? `<div class="tl-files"><span>Pede</span> ${escapeHtml(v.needs.join(', '))}</div>` : '',
     e.note ? `<div class="tl-note">${escapeHtml(e.note)}</div>` : '',
@@ -995,11 +1038,12 @@ function renderLastRun(task) {
 }
 
 export function renderTaskCard(task, state, ui, { compact = false } = {}) {
+  if (task.family) return renderFamilyCard(task);
   const activeRun = (state.activeRuns || []).find((r) => r.taskId === task.id && r.status === 'running') || task.activeRun;
   const isRunning = Boolean(activeRun);
   const isTerminal = isTerminalStatus(task.status);
   const isInvalid = task.valid === false && !isTerminal; // nobody will fix a cancelled card
-  const draggable = !isTerminal && !ui.disconnected;
+  const draggable = !isTerminal && !writeBlock(state, ui);
   const prio = task.meta?.priority || 'P2';
   const tier = task.meta?.tier || 'T2';
   const env = task.meta?.environment || 'work';
@@ -1140,7 +1184,7 @@ function renderInlineQuickCreate(laneId, roster) {
 function renderKanbanColumn(col, cards, state, ui, { allowQuickCreate = false } = {}) {
   const autoRunOn = Boolean(state.config?.autoRunOnInProgress);
   const isQuickOpen = ui.quickCreateLane === col.id;
-  const writeDisabled = ui.disconnected ? 'disabled' : '';
+  const writeDisabled = writeBlock(state, ui) ? 'disabled' : '';
 
   return `
     <div
@@ -1253,11 +1297,14 @@ function isDepSatisfied(depId, allTasks) {
 function renderPipelinePlanned(planned, allTasks, state, ui) {
   const ready = [];
   const waiting = [];
-  for (const t of planned) {
+  const cannotStart = (t) => {
+    // A main card can start when one of its subtasks can.
+    if (t.family?.total) return t.family.children.filter((c) => c.counted).every((c) => cannotStart(allTasks.find((x) => x.id === c.id) || c));
     const deps = Array.isArray(t.meta?.dependsOn) ? t.meta.dependsOn : [];
-    (t.filesPending || deps.some((d) => !isDepSatisfied(d, allTasks)) ? waiting : ready).push(t);
-  }
-  const writeDisabled = ui.disconnected ? 'disabled' : '';
+    return Boolean(t.filesPending) || deps.some((d) => !isDepSatisfied(d, allTasks));
+  };
+  for (const t of planned) (cannotStart(t) ? waiting : ready).push(t);
+  const writeDisabled = writeBlock(state, ui) ? 'disabled' : '';
   const expanded = isAccordionOpen(ui, 'pipeline-waiting', false);
   const shown = expanded ? waiting : waiting.slice(0, 3);
   const hidden = waiting.length - shown.length;
@@ -1376,10 +1423,13 @@ export function renderReconcileModal(state, ui) {
 }
 
 function renderKanbanBoard(state, ui) {
-  const allTasks = state.tasks || [];
-  const filtered = filterTasks(allTasks, ui.kanbanFilters);
+  const families = boardFamilies(state.families, ui, state.workspace?.id);
+  const allTasks = withFamilyStatus(state.tasks || [], families);
+  const matched = filterTasks(allTasks, ui.kanbanFilters);
+  // The lists of archived and of cancelled cards stay one by one.
+  const filtered = ['archived', 'closed'].includes(ui.kanbanFilters.quick) ? matched : groupBoard(allTasks, matched, families);
   const archivedAll = allTasks.filter((t) => Boolean(t.meta?.archived));
-  const blockedAll = allTasks.filter((t) => !t.meta?.archived && isBlockedStatus(t.status));
+  const blockedAll = allTasks.filter((t) => !t.meta?.archived && isBlockedStatus(t.status) && !families?.[t.id]?.total); // a main card is blocked by subtasks already counted
   const closedAll = allTasks.filter((t) => !t.meta?.archived && isTerminalStatus(t.status));
   const filteredBlocked = filtered.filter((t) => !t.meta?.archived && isBlockedStatus(t.status));
   const filteredClosed = filtered.filter((t) => !t.meta?.archived && isTerminalStatus(t.status));
@@ -1434,6 +1484,7 @@ function renderKanbanBoard(state, ui) {
               (f) => `<button type="button" class="filter-pill ${ui.kanbanFilters.quick === f.id ? 'is-active' : ''}" data-action="set-quick-filter" data-filter="${f.id}">${escapeHtml(f.label)}</button>`
             )
             .join('')}
+          ${Object.keys(state.families || {}).length ? looseSwitch(!families) : ''}
         </div>
 
         <div class="filter-selects">
@@ -1555,14 +1606,14 @@ function renderKanbanBoard(state, ui) {
         <div class="blocked-cards-row">
           ${filteredBlocked
             .map(
-              (t) => `
+              (t) => t.family ? renderFamilyCard(t) : `
             <div class="task-card" data-task-card="${escapeHtml(t.id)}" data-priority="${escapeHtml(t.meta?.priority || 'P2')}">
               <div class="task-card-top">
                 <div class="task-card-badges">
                   <span class="badge badge-danger">estava em ${escapeHtml(t.blockedFrom || 'PLANNING')}</span>
                   <span class="badge ${prioClass(t.meta?.priority)} mono">${escapeHtml(t.meta?.priority || 'P2')}</span>
                 </div>
-                <button type="button" class="btn btn-secondary btn-sm" data-action="unblock-task" data-task-id="${escapeHtml(t.id)}" ${ui.disconnected ? 'disabled' : ''}>Desbloquear</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-action="unblock-task" data-task-id="${escapeHtml(t.id)}" ${writeBlock(state, ui) ? 'disabled' : ''}>Desbloquear</button>
               </div>
               <div class="task-card-title">${escapeHtml(t.title)}</div>
               <div style="font-size:12px;color:var(--status-danger-text);">${escapeHtml(t.blockedReason || 'Motivo não informado')}</div>
@@ -1667,7 +1718,7 @@ function renderKanbanBoard(state, ui) {
             </div>
           </div>
           <div class="board-section-head-right">
-            <button type="button" class="btn btn-secondary btn-sm" data-action="open-quick-create" data-lane="planned" ${ui.disconnected ? 'disabled' : ''}>
+            <button type="button" class="btn btn-secondary btn-sm" data-action="open-quick-create" data-lane="planned" ${writeBlock(state, ui) ? 'disabled' : ''}>
               ${icon('plus', 13)} Adição rápida
             </button>
           </div>
@@ -2101,6 +2152,7 @@ export function renderQueueView(state, ui) {
                         if (agent) seenAgentFirst.add(agent);
                         const schedDay = item.scheduleDay || item.scheduledDay;
                         const blockReason = dType === 'commit' ? '' : engineBlockReason(state, ui, taskOf(state, item.taskId));
+                        const agents = liveAgents(taskOf(state, item.taskId), state);
                         const typeBadge =
                           dType === 'commit'
                             ? `<span class="badge badge-pass">${icon('lock', 11)} Comitar</span>`
@@ -2117,7 +2169,7 @@ export function renderQueueView(state, ui) {
                           <td>
                             ${renderOriginTag(taskOf(state, item.taskId) || {})}
                             <div style="font-weight:600;">${escapeHtml(item.title || item.taskId)}</div>
-                            ${keeperOf(state, item.taskId) ? `<div class="queue-why">${escapeHtml(keeperOf(state, item.taskId).why)}</div>` : ''}
+                            ${agents.length ? `<div class="queue-why">Agora: ${escapeHtml(joinNames(agents.map((a) => a.agent)))}</div>` : keeperOf(state, item.taskId) ? `<div class="queue-why">${escapeHtml(keeperOf(state, item.taskId).why)}</div>` : ''}
                             ${blockReason ? `<div class="queue-why">${escapeHtml(blockReason)}</div>` : ''}
                             <div style="display:flex;gap:5px;margin-top:3px;">
                               <span class="badge ${prioClass(item.priority)} mono">${escapeHtml(item.priority || 'P2')}</span>
@@ -2132,8 +2184,10 @@ export function renderQueueView(state, ui) {
                             <button type="button" class="btn btn-secondary btn-sm" data-action="open-task" data-task-id="${escapeHtml(item.taskId)}">Abrir</button>
                             ${
                               dType === 'commit'
-                                ? `<button type="button" class="btn btn-primary btn-sm" data-action="commit-task-now" data-task-id="${escapeHtml(item.taskId)}" ${ui.disconnected ? 'disabled' : ''}>${icon('git-commit', 12)} Comitar</button>`
-                                : `<button type="button" class="btn btn-primary btn-sm" data-action="run-task-now" data-task-id="${escapeHtml(item.taskId)}" data-agent="${escapeHtml(agent || '')}" ${blockReason ? `disabled title="${escapeHtml(blockReason)}"` : ui.disconnected ? 'disabled' : ''}>${icon('play', 12)} Executar</button>`
+                                ? `<button type="button" class="btn btn-primary btn-sm" data-action="commit-task-now" data-task-id="${escapeHtml(item.taskId)}" ${writeBlock(state, ui) ? 'disabled' : ''}>${icon('git-commit', 12)} Comitar</button>`
+                                : agents.length
+                                ? ''
+                                : `<button type="button" class="btn btn-primary btn-sm" data-action="run-task-now" data-task-id="${escapeHtml(item.taskId)}" data-agent="${escapeHtml(agent || '')}" ${blockReason ? `disabled title="${escapeHtml(blockReason)}"` : writeBlock(state, ui) ? 'disabled' : ''}>${icon('play', 12)} Executar</button>`
                             }
                           </td>
                         </tr>`;
@@ -2166,7 +2220,7 @@ export function renderQueueView(state, ui) {
                     <div class="live-row-main">
                       ${renderOriginTag(taskOf(state, item.taskId) || {})}
                       <div class="live-row-title">${escapeHtml(item.title || item.taskId)}</div>
-                      ${renderKeeperNote(keeperOf(state, item.taskId), { writeDisabled: ui.disconnected ? 'disabled' : '' }) || `<p class="keeper-why">${escapeHtml(item.reason || '')}</p>`}
+                      ${renderKeeperNote(keeperOf(state, item.taskId), { writeDisabled: writeBlock(state, ui) ? 'disabled' : '', agents: liveAgents(taskOf(state, item.taskId), state) }) || `<p class="keeper-why">${escapeHtml(item.reason || '')}</p>`}
                     </div>
                     <button type="button" class="btn btn-secondary btn-sm" data-action="open-task" data-task-id="${escapeHtml(item.taskId)}">Abrir</button>
                   </div>
@@ -2811,9 +2865,12 @@ export function renderTaskDrawer(task, state, ui) {
   const labels = Array.isArray(m.labels) ? m.labels : [];
   const dependsOn = Array.isArray(m.dependsOn) ? m.dependsOn : [];
   const childTasks = (state.tasks || []).filter((t) => t.meta?.parentTaskId === task.id);
+  const main = mainOfTask(task.id, state.tasks || [], boardFamilies(state.families, ui, state.workspace?.id));
   const isBlocked = isBlockedStatus(task.status);
   const isTerminal = isTerminalStatus(task.status);
-  const writeDisabled = ui.disconnected ? 'disabled' : '';
+  const cannotWrite = writeBlock(state, ui);
+  const writeDisabled = cannotWrite ? 'disabled' : '';
+  const agents = liveAgents(task, state);
   const tdTab = ['criteria', 'evidence', 'deps', 'activity'].includes(ui.taskTab) ? ui.taskTab : 'criteria';
   const stageStatus = isBlocked ? task.blockedFrom || 'PLANNING' : task.status;
   const stageIdx = { PLANNING: 0, IN_PROGRESS: 1, IN_REVIEW: 2, READY_TO_COMMIT: 3, COMMITTED: 4, SHIPPED: 4 }[stageStatus] ?? 0;
@@ -2821,11 +2878,11 @@ export function renderTaskDrawer(task, state, ui) {
   const acDisabled = writeDisabled || isClosed || task.status === 'READY_TO_COMMIT' ? 'disabled' : '';
   const inReview = task.status === 'IN_REVIEW';
   const cannotApprove = inReview ? approvalBlock(task) : '';
-  const canRun = !isClosed && !isBlocked && task.status !== 'READY_TO_COMMIT';
+  const canRun = !isClosed && !isBlocked && task.status !== 'READY_TO_COMMIT' && !agents.length;
   const blockReason = canRun ? engineBlockReason(state, ui, task) : '';
   const cliCmd = `node scripts/hub.mjs claim ${task.id} --agent ${m.assignee || '@developer'} --engine ${m.aiEngine || 'claude'}`;
 
-  return `
+  return `${main ? backToFamily(main) : ''}
     <div class="drawer-header">
       <div style="min-width:0;display:flex;flex-direction:column;gap:4px;">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -2835,7 +2892,7 @@ export function renderTaskDrawer(task, state, ui) {
         </div>
         ${renderOriginTag(task)}
         <h2 style="font-size:var(--text-md);line-height:1.3;">${escapeHtml(task.title)}</h2>
-        ${renderKeeperNote(keeperOf(state, task.id), { writeDisabled })}
+        ${renderKeeperNote(keeperOf(state, task.id), { writeDisabled, agents })}
       </div>
       <div style="display:flex;gap:6px;flex-shrink:0;">
         <button type="button" class="btn btn-secondary btn-sm" data-action="copy-text" data-copy="${escapeHtml(cliCmd)}" title="Copiar comando CLI">
@@ -3056,6 +3113,7 @@ export function renderTaskDrawer(task, state, ui) {
 
     <div class="drawer-footer">
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        ${cannotWrite ? `<div class="queue-why">${escapeHtml(cannotWrite)}</div>` : ''}
         ${blockReason ? `<div class="queue-why">${escapeHtml(blockReason)}</div>` : ''}
         ${
           task.status === 'READY_TO_COMMIT'
@@ -3081,6 +3139,8 @@ export function renderTaskDrawer(task, state, ui) {
         ${
           m.archived
             ? `<button type="button" class="btn btn-secondary btn-sm" data-action="unarchive-task" data-task-id="${escapeHtml(task.id)}" ${writeDisabled}>Desarquivar</button>`
+            : agents.length
+            ? ''
             : `<button type="button" class="btn btn-ghost btn-sm" data-action="archive-task" data-task-id="${escapeHtml(task.id)}" ${writeDisabled}>Arquivar</button>`
         }
         ${
@@ -3507,7 +3567,11 @@ export function renderAgentDrawer(agent, state) {
   `;
 }
 
-export function renderCardContextMenu(task) {
+export function renderCardContextMenu(task, state = {}, ui = {}) {
+  const cannotWrite = writeBlock(state, ui);
+  const off = cannotWrite ? 'disabled' : '';
+  const agents = liveAgents(task, state);
+  const busy = agents.length ? `${joinNames(agents.map((a) => a.agent))} já ${agents.length === 1 ? 'trabalha' : 'trabalham'} neste cartão` : '';
   const destinations = [
     { group: 'Planejamento', items: [
       { lane: 'planned', status: 'PLANNING', label: 'Planejado' },
@@ -3525,13 +3589,15 @@ export function renderCardContextMenu(task) {
   ];
 
   return `
+    ${cannotWrite ? `<div class="queue-why" style="padding:6px 8px;">${escapeHtml(cannotWrite)}</div>` : ''}
     ${destinations
       .map(
         (grp) => `
       <div class="context-menu-label">Mover para · ${escapeHtml(grp.group)}</div>
       ${grp.items
         .map((it) => {
-          const check = isTransitionAllowed(task, it.lane, it.status);
+          const starts = it.lane === 'queued' || it.lane === 'in_progress';
+          const check = cannotWrite ? { allowed: false, reason: cannotWrite } : busy && starts ? { allowed: false, reason: busy } : isTransitionAllowed(task, it.lane, it.status);
           return `
           <button
             type="button"
@@ -3555,11 +3621,13 @@ export function renderCardContextMenu(task) {
     <button type="button" role="menuitem" class="context-menu-item" data-action="open-task" data-task-id="${escapeHtml(task.id)}">Abrir detalhes</button>
     ${
       task.meta?.archived
-        ? `<button type="button" role="menuitem" class="context-menu-item" data-action="unarchive-task" data-task-id="${escapeHtml(task.id)}">Desarquivar</button>`
-        : `<button type="button" role="menuitem" class="context-menu-item" data-action="archive-task" data-task-id="${escapeHtml(task.id)}">Arquivar</button>`
+        ? `<button type="button" role="menuitem" class="context-menu-item" data-action="unarchive-task" data-task-id="${escapeHtml(task.id)}" ${off}>Desarquivar</button>`
+        : agents.length
+        ? ''
+        : `<button type="button" role="menuitem" class="context-menu-item" data-action="archive-task" data-task-id="${escapeHtml(task.id)}" ${off}>Arquivar</button>`
     }
-    <button type="button" role="menuitem" class="context-menu-item" data-action="open-block-modal" data-task-id="${escapeHtml(task.id)}">Bloquear…</button>
-    <button type="button" role="menuitem" class="context-menu-item is-danger" data-action="cancel-task" data-task-id="${escapeHtml(task.id)}">Cancelar tarefa</button>
+    <button type="button" role="menuitem" class="context-menu-item" data-action="open-block-modal" data-task-id="${escapeHtml(task.id)}" ${off}>Bloquear…</button>
+    <button type="button" role="menuitem" class="context-menu-item is-danger" data-action="cancel-task" data-task-id="${escapeHtml(task.id)}" ${off}>Cancelar tarefa</button>
   `;
 }
 

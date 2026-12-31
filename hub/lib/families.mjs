@@ -18,6 +18,13 @@ const blockedFrom = (task) => task.blockedFrom || task.meta?.blockedFrom || 'PLA
 const started = (task) => (task.status === 'BLOCKED' ? blockedFrom(task) !== 'PLANNING' : task.status !== 'PLANNING');
 const proven = (ac) => Boolean(ac.done && String(ac.evidence || '').trim());
 
+/** The question a card has for the user, or ''. Same rule as needFromUser and isWaitingUser of web/components.js. */
+const needFromUser = (task) => {
+  const text = String(task.needsFromUser || '').trim();
+  return /^[-*]?\s*(nada|nenhum[a]?|não|none|no|n\/?a|-|—)?[.!\s]*$/i.test(text) ? '' : text;
+};
+const isOpen = (task) => counts(task) && !SAVED.has(task.status) && !task.meta?.archived;
+
 /**
  * Groups cards by family. Archived subtasks stay in; a bad link makes the card a loose one, listed in `problems`.
  * `byId` holds every card received, for whoever needs the title of a card outside the family.
@@ -144,7 +151,13 @@ export function describeFamily(main, children, { running = null, index = null } 
 
   const notices = [];
   const add = (kind, taskId, reason = null) => notices.push({ kind, taskId, reason });
-  for (const c of children) if (c.status === 'BLOCKED') add(c.meta?.blockedNeedsUser ? 'waiting_user' : 'blocked', c.id, c.blockedReason || null);
+  for (const c of [main, ...children]) {
+    const need = needFromUser(c);
+    const blocked = c.status === 'BLOCKED';
+    if (isOpen(c) && blocked && c.meta?.blockedNeedsUser) add('waiting_user', c.id, c.blockedReason || need || null);
+    else if (isOpen(c) && need) add('waiting_user', c.id, need);
+    else if (blocked) add('blocked', c.id, c.blockedReason || null);
+  }
   for (const a of present) if (a.silent) add('no_signal', a.taskId, a.agent);
   if (family.total > 0 && family.done === family.total && family.status !== 'COMMITTED') {
     if (acs.length > 0 && missing.length === 0) add('accept', main.id);

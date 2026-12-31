@@ -1,0 +1,57 @@
+/* Trama: the main card of the board and the window with its subtasks. Tokens come from base.css. */
+
+.t-pano .t-meio { background: color-mix(in srgb, var(--fio) 50%, var(--linha)); }
+.t-quem { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.t-quem .t-mk, .t-vivos .t-mk { width: 18px; height: 18px; }
+
+/* main card: the title leads, the band counts subtasks, one notice only */
+.t-pri {
+  position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; width: 100%; padding: 12px 12px 12px 17px;
+  border: 0; border-left: 3px solid var(--fio); box-shadow: inset 3px 0 0 var(--tear), inset 5px 0 0 color-mix(in srgb, var(--fio) 60%, var(--tear)), 0 0 0 1px var(--linha);
+  background: var(--pano); text-align: left; overflow-wrap: anywhere;
+}
+.t-pri:hover { background: var(--pano2); }
+.t-pri h3, .t-pri > strong { font: 600 18px/1.22 var(--txt); }
+.t-pri .t-abre, .t-sub .t-abre { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.t-pri .t-pano { height: 10px; margin: 0 0 4px; }
+.t-pri .t-lk { position: relative; z-index: 1; font-weight: 600; color: var(--algodao); }
+button.t-pri { cursor: pointer; }
+.t-aviso {
+  position: relative; z-index: 1; display: block; width: 100%; padding: 8px 0 0; border: 0; border-top: 1px solid var(--linha);
+  background: none; color: var(--algodao2); font: 14px/1.32 var(--txt); text-align: left; overflow-wrap: anywhere; cursor: pointer;
+}
+.t-aviso b { color: var(--algodao); }
+.t-aviso.t-urge b { color: var(--urucum); }
+.t-aviso:hover { color: var(--algodao); text-decoration: underline; text-underline-offset: 3px; }
+.t-aviso small { display: block; font-size: 13px; }
+
+/* window */
+.t-resumo { display: flex; flex-direction: column; gap: 8px; }
+.t-resumo .t-pano { height: 22px; margin: 0; }
+.t-vivos { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 15px; }
+.t-vivos li { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.t-larga { grid-template-columns: minmax(0, 2.3fr) minmax(240px, 1fr); margin-top: 22px; }
+.t-grupo-sub + .t-grupo-sub { margin-top: 18px; }
+.t-grupo-sub h3 { margin-bottom: 8px; }
+.t-grupo-sub summary { display: flex; align-items: center; min-height: 44px; color: var(--algodao2); font-weight: 600; cursor: pointer; }
+.t-subs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(226px, 100%), 1fr)); gap: 6px; }
+.t-sub { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 104px; padding: 10px 12px; border-left: 3px solid var(--fio); background: var(--pano2); }
+.t-sub:hover { background: var(--linha); }
+.t-sub .t-abre { font: 600 15px/1.28 var(--txt); }
+.t-sub .t-quem { margin-top: auto; font-size: 13px; }
+.t-sit { color: var(--algodao2); font-size: 14px; line-height: 1.3; }
+.t-conta { margin-left: auto; white-space: nowrap; }
+.t-g-espera { border-left-color: var(--urucum); }
+.t-g-espera .t-sit { color: var(--urucum); font-weight: 600; }
+.t-g-fim { background: none; box-shadow: inset 0 0 0 1px var(--linha); }
+.t-g-fora .t-abre { color: var(--algodao2); text-decoration: line-through; }
+.t-g-bloq, .t-g-falta { border-left-color: var(--linha2); }
+
+/* way back, in the details of a subtask */
+.t-volta { padding: 10px 20px; border-bottom: 1px solid var(--linha); background: var(--pano); }
+
+@media (max-width: 1000px) { .t-larga { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .t-aviso { min-height: 44px; }
+  .t-sub { min-height: 88px; }
+}

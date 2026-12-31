@@ -12,6 +12,7 @@ import {
   icon,
   isTerminalStatus,
   isBlockedStatus,
+  boardFamilies,
   isTransitionAllowed,
   formatElapsed,
   getTodayIso,
@@ -51,11 +52,13 @@ import {
   renderConflictModal,
   renderAgentDrawer,
   renderCardContextMenu,
+  writeBlock,
   renderCommandPalette,
 } from './components.js';
 import { renderRodando, runningCount, trackingWarning, watchStopped } from './trama/rodando.js';
 import { agentAddress, agentInAddress, renderJanelaAgente } from './trama/janela-agente.js';
 import { lembrar } from './trama/trabalho.js';
+import { groupBoard, renderFamilyWindow, withFamilyStatus } from './trama/familia.js';
 
 const VIEW_TITLES = {
   mission: 'Visão geral',
@@ -98,6 +101,8 @@ const ui = {
   accordions: loadJsonPref('harness-hub-accordions', {}),
   kanbanFilters: { quick: 'all', origin: '', agent: '', priority: '', tier: '', engine: '' },
   projectScope: 'active', // active | all
+  looseSubtasks: loadJsonPref('harness-hub-subtarefas-soltas', {}), // by project: subtasks as cards of their own on the board
+  familyId: null, // the main card whose window is open
   allProjects: null,
   improvements: null,
   live: { data: null, loadedAt: null, error: null, stopped: null }, // who runs now in every project
@@ -363,7 +368,9 @@ function updateChrome() {
   if (ui.wsDropdownOpen) renderNavDropdown();
 
   // Sidebar badges
-  const nonTerminal = (state.tasks || []).filter((t) => !t.meta?.archived && !isTerminalStatus(t.status)).length;
+  const families = boardFamilies(state.families, ui, state.workspace?.id);
+  const onBoard = withFamilyStatus(state.tasks || [], families).filter((t) => !t.meta?.archived);
+  const nonTerminal = groupBoard(state.tasks || [], onBoard, families).filter((t) => !isTerminalStatus(t.status)).length;
   el.navBadgeKanban.textContent = String(nonTerminal);
   el.navBadgeQueue.textContent = String((state.queue?.eligible || []).length);
 
@@ -421,6 +428,15 @@ function updateChrome() {
   document.querySelectorAll('[data-write-control="true"]').forEach((ctrl) => {
     ctrl.disabled = ui.disconnected || Boolean(state.boardProblem);
   });
+  const newTask = document.getElementById('btn-new-task');
+  if (newTask) newTask.title = writeBlock(state, ui);
+}
+
+/** New task by the N key or the palette: with the hub unable to save, says why instead of opening a form that cannot be sent. */
+function openNewTask() {
+  const reason = writeBlock(state, ui);
+  if (reason) showToast('Nova tarefa desligada', reason, { type: 'error' });
+  else openModal(renderNewTaskModal(state));
 }
 
 function updateSseStatus(status, customMsg = '') {
@@ -486,6 +502,7 @@ function renderView() {
     default:
       el.main.innerHTML = renderMissionControl(state, ui);
   }
+  drawFamily(); // its window can be open over any screen
 
   // Autofocus quick-create input if open
   if (ui.quickCreateLane) {
@@ -543,7 +560,9 @@ function drawAgentWork() {
   const from = el.modalRoot.contains(document.activeElement) ? document.activeElement : null;
   const key = from?.getAttribute('data-foco');
   const top = el.modalRoot.querySelector('.t-corpo')?.scrollTop ?? 0;
+  const unfolded = [...el.modalRoot.querySelectorAll('details[open]')].map((d) => d.getAttribute('data-grupo'));
   el.modalRoot.innerHTML = html;
+  for (const d of el.modalRoot.querySelectorAll('details')) d.open = unfolded.includes(d.getAttribute('data-grupo'));
   const body = el.modalRoot.querySelector('.t-corpo');
   body.scrollTop = top;
   if (from) ((key && el.modalRoot.querySelector(`[data-foco="${CSS.escape(key)}"]`)) || body).focus({ preventScroll: true });
@@ -557,6 +576,48 @@ function leaveAgentWork() {
   ui.agentRef = null;
   agentOpener = null;
   history.replaceState(null, '', location.pathname + location.search);
+  return opener;
+}
+
+/* The window of a main card, with its subtasks. */
+let familyHtml = '';
+function familyWindowHtml(id) {
+  const main = (state.tasks || []).find((t) => t.id === id);
+  return main && state.families?.[id] ? renderFamilyWindow(main, { tasks: state.tasks, families: state.families, now: Date.now() }) : null;
+}
+
+function openFamily(id) {
+  const html = familyWindowHtml(id);
+  if (!html) return openTaskDrawer(id); // it lost its last subtask: a simple card again
+  if (ui.activeTaskId || ui.githubDrawerOpen || ui.activeAgentName) closeDrawers();
+  familyHtml = html;
+  openModal(html);
+  ui.familyId = id;
+}
+
+/** The open window follows the board, keeping the focus, the scroll and the groups that were unfolded. */
+function drawFamily() {
+  if (!ui.familyId) return;
+  const html = familyWindowHtml(ui.familyId);
+  if (!html) return closeModal();
+  if (html === familyHtml) return;
+  familyHtml = html;
+  const from = el.modalRoot.contains(document.activeElement) ? document.activeElement : null;
+  const key = from?.getAttribute('data-foco');
+  const top = el.modalRoot.querySelector('.t-corpo')?.scrollTop ?? 0;
+  const unfolded = [...el.modalRoot.querySelectorAll('details[open]')].map((d) => d.getAttribute('data-grupo'));
+  el.modalRoot.innerHTML = html;
+  for (const d of el.modalRoot.querySelectorAll('details')) d.open = unfolded.includes(d.getAttribute('data-grupo'));
+  const body = el.modalRoot.querySelector('.t-corpo');
+  body.scrollTop = top;
+  if (from) ((key && el.modalRoot.querySelector(`[data-foco="${CSS.escape(key)}"]`)) || body).focus({ preventScroll: true });
+}
+
+/** Forgets the window of the main card; returns its card on the board, which may have been drawn again since. */
+function leaveFamily() {
+  if (!ui.familyId) return null;
+  const opener = el.main.querySelector(`[data-foco="${CSS.escape(`familia|${ui.familyId}`)}"]`);
+  ui.familyId = null;
   return opener;
 }
 
@@ -743,7 +804,7 @@ function dismissModal() {
 
 function openModal(html, { unsaved = false } = {}) {
   ui.modalUnsaved = unsaved;
-  const opener = leaveAgentWork();
+  const opener = leaveAgentWork() || leaveFamily();
   // Re-rendering an already open modal (prev/next/back) must keep the original focus target.
   if (el.modalBackdrop.hidden) ui.lastFocusedEl = document.activeElement;
   else if (opener) ui.lastFocusedEl = opener;
@@ -842,7 +903,7 @@ function closeModal() {
   ui.modalNav = null;
   ui.modalKind = null;
   ui.pendingLevelC = null;
-  ui.lastFocusedEl = leaveAgentWork() || ui.lastFocusedEl;
+  ui.lastFocusedEl = leaveAgentWork() || leaveFamily() || ui.lastFocusedEl;
   if (ui.lastFocusedEl && typeof ui.lastFocusedEl.focus === 'function') {
     try { ui.lastFocusedEl.focus(); } catch { /* ignore */ }
     ui.lastFocusedEl = null;
@@ -1056,7 +1117,7 @@ async function handleSelectWorkspace(id, { path = null } = {}) {
 function openCardContextMenu(taskId, anchorEl) {
   const task = (state.tasks || []).find((t) => t.id === taskId);
   if (!task) return;
-  el.contextMenu.innerHTML = renderCardContextMenu(task);
+  el.contextMenu.innerHTML = renderCardContextMenu(task, state, ui);
   el.contextMenu.hidden = false;
 
   const rect = anchorEl.getBoundingClientRect();
@@ -2107,7 +2168,8 @@ document.addEventListener('click', async (e) => {
         if (!el.modalBackdrop.hidden) closeModal();
         ui.projectScope = 'active';
         renderView();
-        openTaskDrawer(id);
+        if (actionEl.hasAttribute('data-familia')) openFamily(id);
+        else openTaskDrawer(id);
         break;
       }
       case 'keeper-drop-dep': {
@@ -2187,10 +2249,24 @@ document.addEventListener('click', async (e) => {
         drawLive();
         break;
       }
-      case 'open-task':
+      case 'open-task': {
+        const inFamily = Boolean(actionEl.closest('[data-familia]'));
         if (!el.modalBackdrop.hidden) closeModal();
         openTaskDrawer(actionEl.getAttribute('data-task-id'));
+        if (inFamily) (document.getElementById('t-volta') || el.taskDrawer.querySelector('[data-action="close-drawers"]'))?.focus();
         break;
+      }
+      case 'open-family':
+        openFamily(actionEl.getAttribute('data-task-id'));
+        break;
+      case 'toggle-loose-subtasks': {
+        const project = state.workspace?.id;
+        ui.looseSubtasks[project] = !ui.looseSubtasks[project];
+        saveJsonPref('harness-hub-subtarefas-soltas', ui.looseSubtasks);
+        renderView();
+        document.getElementById('t-soltas')?.focus();
+        break;
+      }
       case 'open-agent-drawer':
         openAgentDrawer(actionEl.getAttribute('data-agent'));
         break;
@@ -3188,7 +3264,7 @@ function executePaletteCommand(cmdId) {
   } else if (cmdId.startsWith('task:')) {
     openTaskDrawer(cmdId.slice(5));
   } else if (cmdId === 'act:new-task') {
-    openModal(renderNewTaskModal(state));
+    openNewTask();
   } else if (cmdId === 'act:new-workspace') {
     if (!ui.disconnected) openModal(renderNewWorkspaceModal(state));
   } else if (cmdId === 'act:new-calendar-event') {
@@ -3267,9 +3343,9 @@ document.addEventListener('keydown', (e) => {
     return;
   }
 
-  // Behind the window of an agent the list keeps changing: Tab stays inside the window.
-  if (e.key === 'Tab' && ui.agentRef && !el.modalBackdrop.hidden) {
-    const stops = [...el.modalRoot.querySelectorAll('button:not(:disabled), .t-corpo')];
+  // Behind these windows the screen keeps changing: Tab stays inside the window.
+  if (e.key === 'Tab' && (ui.agentRef || ui.familyId) && !el.modalBackdrop.hidden) {
+    const stops = [...el.modalRoot.querySelectorAll('button:not(:disabled), summary, .t-corpo')].filter((x) => x.checkVisibility());
     const edge = e.shiftKey ? stops[0] : stops.at(-1);
     if (document.activeElement === edge || !el.modalRoot.contains(document.activeElement)) {
       e.preventDefault();
@@ -3284,7 +3360,7 @@ document.addEventListener('keydown', (e) => {
   // 'N' opens New Task modal outside inputs
   if (!inInput && el.modalBackdrop.hidden && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault();
-    if (!ui.disconnected) openModal(renderNewTaskModal(state));
+    openNewTask();
     return;
   }
 
