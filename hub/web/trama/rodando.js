@@ -113,7 +113,7 @@ function avisoDe(cards, agents, opts) {
 
 function progresso(card) {
   if (!card?.acTotal) return '';
-  return `<p class="t-prog"><span>${card.acDone} de ${card.acTotal}</span><span class="t-barra" aria-hidden="true"><i style="width:${Math.round((card.acDone / card.acTotal) * 100)}%"></i></span></p>`;
+  return `<p class="t-prog"><span>${card.acDone} de ${plural(card.acTotal, 'critério', 'critérios')}</span><span class="t-barra" aria-hidden="true"><i style="width:${Math.round((card.acDone / card.acTotal) * 100)}%"></i></span></p>`;
 }
 
 /** One line is one work: a card with everybody on it, or an agent without a card. */

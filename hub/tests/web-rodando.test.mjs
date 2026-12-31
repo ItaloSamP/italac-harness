@@ -35,14 +35,15 @@ const confirmed = { at: NOW, byId: { alfa: { since: NOW - 20_000, confirmed: tru
 test('the line of a work says who, for how long, how much is done, and only what is out of the ordinary', () => {
   const waits = (who, extra) => ({ cards: [card({ waitingFor: { who, reason: 'servidor fora', cards: [], ...extra } })] });
   const cases = [
-    [agent(), 'Card X @developer · há 12 min 2 de 5'],
-    [agent({ startedAt: local(28, 9, 2), resumedAt: minAgo(8) }), '@developer · há 8 min 2 de 5'],
-    [agent({ activity: { tool: 'Edit', path: 'a.js', at: minAgo(14) } }), 'há 12 min Sem passo há 14 min 2 de 5'],
+    [agent(), 'Card X @developer · há 12 min 2 de 5 critérios'],
+    [agent({ startedAt: local(28, 9, 2), resumedAt: minAgo(8) }), '@developer · há 8 min 2 de 5 critérios'],
+    [agent({ activity: { tool: 'Edit', path: 'a.js', at: minAgo(14) } }), 'há 12 min Sem passo há 14 min 2 de 5 critérios'],
     [agent({ state: 'no_signal', lastSignalAt: minAgo(47) }), 'Card X @developer · sem sinal há 47 min'],
     [agent(waits('user')), 'Espera você'],
     [agent(waits('card')), 'Espera outro cartão'],
     [agent(waits('other')), 'Bloqueado'],
-    [agent({ cards: [card(), card({ id: 'task-y', title: 'Card Y', acDone: 0 })] }), 'há 12 min · mais 1 cartão 2 de 5'],
+    [agent({ cards: [card({ acDone: 0, acTotal: 1 })] }), 'há 12 min 0 de 1 critério'],
+    [agent({ cards: [card(), card({ id: 'task-y', title: 'Card Y', acDone: 0 })] }), 'há 12 min · mais 1 cartão 2 de 5 critérios'],
   ];
   for (const [a, sentence] of cases) assert.ok(screen(live({ running: [a] })).includes(sentence), `${sentence} in: ${screen(live({ running: [a] }))}`);
   assert.doesNotMatch(render(live({ running: [agent()] })), /t-atencao/, 'nothing out of the ordinary, no warning');
