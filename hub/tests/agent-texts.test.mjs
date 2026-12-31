@@ -298,7 +298,7 @@ describe('what the hub keeps', () => {
     send('dispatch', { dispatchId: 'd2', title: 'SINAL tres' });
     clock.now += 29 * DAY;
     await p.tracker.scan();
-    assert.equal(saved(p).match(/SINAL/g).length, 3);
+    assert.equal(JSON.stringify(stateOf(p)).match(/SINAL/g).length, 3); // and as many in its last good copy
     clock.now += DAY;
     await p.tracker.scan();
     assert.ok(!saved(p).includes('SINAL'));

@@ -85,6 +85,49 @@ describe('createActivity', () => {
     assert.ok(!JSON.stringify(s.recent).includes('PRIVATE'));
   });
 
+  it('keeps the last 20 steps of an agent and 40 files, those it changed apart from those it only read', () => {
+    const a = createActivity({ now: () => NOW });
+    const use = (tool, path, extra) => a.record({ session: 's', agentId: 'a1', agent: 'developer', root: '/r', tool, path, ...extra }, 'app');
+    for (let i = 0; i < 50; i += 1) use('Read', `r${i}.js`);
+    use('Edit', 'r49.js');
+    use('Read', 'r49.js');
+    use('Write', 'w.js');
+    use('Grep', 'x.js');
+    use('Bash', undefined, { note: 'Rodar os testes', command: 'PRIVATE' });
+    a.record({ session: 's', tool: 'Edit', path: 'mine.js' }, 'app');
+    const s = a.snapshot();
+    const t = s.trails.get('agent:a1');
+    assert.deepEqual([...s.trails.keys()], ['agent:a1'], 'only of agents');
+    assert.equal(t.steps.length, 20);
+    assert.deepEqual(t.steps[0], { tool: 'Bash', path: null, note: 'Rodar os testes', at: new Date(NOW).toISOString() });
+    assert.deepEqual(t.steps.slice(1, 4).map((x) => [x.tool, x.path]), [['Grep', 'x.js'], ['Write', 'w.js'], ['Read', 'r49.js']]);
+    assert.deepEqual(t.filesWritten, ['w.js', 'r49.js']);
+    assert.deepEqual([t.filesRead.length, t.filesRead[0]], [39, 'r48.js']);
+    assert.equal(s.since, new Date(NOW).toISOString());
+    assert.ok(!JSON.stringify(t).includes('PRIVATE'));
+  });
+
+  it('says since when an agent only reads, and of a session when it was first seen and how many agents it called', () => {
+    let now = NOW;
+    const a = createActivity({ now: () => now });
+    const at = (minutes) => new Date(NOW + minutes * 60_000).toISOString();
+    const use = (minutes, tool) => {
+      now = NOW + minutes * 60_000;
+      a.record({ session: 's', agentId: 'a1', agent: 'developer', tool }, 'app');
+      return a.snapshot().trails.get('agent:a1').readOnlySince;
+    };
+    assert.deepEqual([use(0, 'Read'), use(1, 'Grep')], [at(0), at(0)], 'nothing else was seen');
+    assert.deepEqual([use(2, 'Bash'), use(3, 'Read')], [null, at(2)], 'a command is not taken for reading');
+    for (let i = 4; i < 40; i += 1) use(i, 'Read');
+    assert.equal(use(40, 'Read'), at(2), 'also after that step left the list');
+    assert.equal(use(41, 'Edit'), null);
+    for (const tool of ['Agent', 'Read', 'Task']) a.record({ session: 's', tool }, 'app');
+    now = NOW + 50 * 60_000;
+    a.record({ session: 's', tool: 'Bash' }, 'app');
+    const { sessions } = listLive({ projects: [{ id: 'app', name: 'App', path: tempDir() }], activity: a.snapshot(), now });
+    assert.deepEqual([sessions[0].firstSeenAt, sessions[0].agentsCalled], [at(41), 2]);
+  });
+
   it('refuses a malformed event and drops a path that leaves the project', () => {
     const a = createActivity();
     for (const bad of [null, {}, { session: 's' }, { session: 's', tool: 'rm -rf x' }, { tool: 'Read' }, { session: 's', agentId: null, tool: 'Read' }, { session: 's', agentId: 'a b', tool: 'Read' }]) {
@@ -174,10 +217,17 @@ describe('API', () => {
     const { at, ...latest } = body.running[0].activity;
     assert.deepEqual([body.running[0].id, latest], ['agent:a1', { tool: 'Edit', path: 'src/a.js', note: null }]);
     assert.equal(body.running[0].lastSignalAt, at);
-    assert.deepEqual(body.sessions, [{ id: 'session:1', project: { id: 'app', name: 'app' }, state: 'working', resumedAt: null, activity: { tool: 'Bash', path: null, note: null, at: body.sessions[0].activity.at } }]);
+    assert.deepEqual([body.running[0].number, body.running[0].role, body.running[0].filesWritten, body.running[0].steps], [1, 'builds', ['src/a.js'], [{ ...latest, at }]]);
+    assert.ok(Date.parse(body.stepsSince) <= Date.parse(at));
+    assert.deepEqual(body.sessions, [{ id: 'session:1', project: { id: 'app', name: 'app' }, state: 'working', resumedAt: null, firstSeenAt: body.sessions[0].activity.at, agentsCalled: 0, activity: { tool: 'Bash', path: null, note: null, at: body.sessions[0].activity.at } }]);
     assert.deepEqual(body.recent.map((r) => [r.id, r.agent, r.tool, r.path]), [['session:1', null, 'Bash', null], ['agent:a1', '@developer', 'Edit', 'src/a.js']]);
     assert.ok(!text.includes('PRIVATE') && !text.includes('hash-of-session'));
     assert.equal((await call('GET', '/api/timeline')).body.events.length, before);
+
+    await send({ event: 'finish', agent: 'developer', agentId: 'a1', status: 'DONE' }); // no text at all
+    const after = (await call('GET', '/api/live')).body;
+    assert.deepEqual(after.running, []);
+    assert.deepEqual(after.finished.map((f) => [f.id, f.number, f.status, f.title, f.summary, f.filesWritten]), [['agent:a1', 1, 'DONE', null, null, ['src/a.js']]]);
   });
 
   it('GET /api/runs/history lists the recorded runs of this project, by card, without machine paths', async () => {

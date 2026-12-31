@@ -1,6 +1,6 @@
 // What is running now, across every project the hub lists.
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -44,9 +44,10 @@ describe('listLive', () => {
     assert.deepEqual(running.map((r) => [r.project.id, r.agent, r.startedAt]), [['beta', '@explorer', ago(5)], ['alfa', '@developer', ago(10)]]);
     assert.deepEqual(running[0].cards, []);
     assert.deepEqual(running[1], {
-      id: 'agent:a1', project: { id: 'alfa', name: 'alfa' }, agent: '@developer', title: null, goal: null, titleSure: null, origin: 'terminal', runId: null,
+      id: 'agent:a1', project: { id: 'alfa', name: 'alfa' }, agent: '@developer', number: null, role: 'builds', title: null, goal: null, titleSure: null, origin: 'terminal', runId: null,
       startedAt: ago(10), resumedAt: null, lastSignalAt: ago(10), state: 'working', activity: null,
-      cards: [{ id: card.id, title: 'Um', status: 'PLANNING', acDone: 1, acTotal: 2, missing: ['imprime 2'], waitingFor: null }],
+      steps: [], readOnlySince: null, filesWritten: [], filesRead: [], sameFiles: [],
+      cards: [{ id: card.id, title: 'Um', status: 'PLANNING', main: null, problem: null, criteria: [{ text: 'imprime 1', state: 'proven' }, { text: 'imprime 2', state: 'open' }], acDone: 1, acTotal: 2, missing: ['imprime 2'], waitingFor: null }],
     });
   });
 
@@ -183,10 +184,119 @@ describe('listLive', () => {
     const out = live(p.entry);
     assert.deepEqual(out.running.map((r) => [r.id, r.title, r.goal, r.titleSure]), [['agent:old', null, null, null], ['agent:a1', 'Capturar telas', 'as telas existem', false]]);
     assert.deepEqual(out.finished, [{
-      id: 'agent:e1', project: { id: 'alfa', name: 'alfa' }, agent: '@developer', endedAt: ago(2), status: 'BLOCKED',
+      id: 'agent:e1', project: { id: 'alfa', name: 'alfa' }, agent: '@developer', number: null, role: 'builds', startedAt: null, endedAt: ago(2), status: 'BLOCKED',
       title: 'Capturar telas', goal: 'as telas existem', titleSure: true, summary: 'parou em [REDACTED]', userDecision: 'Pode publicar?',
+      filesFound: [], filesMissing: [], filesOutside: 0, filesHidden: 0, needs: [], confirmed: null, steps: [], readOnlySince: null, filesWritten: [], filesRead: [], cards: [],
     }]);
     assert.doesNotMatch(JSON.stringify(out), /PRIVATE|toolu_private|Users/);
+  });
+
+  it('everyone who ended is told, once and with all its cards, also without any text', () => {
+    const p = folder('alfa');
+    const [one, two] = [p.card('Um'), p.card('Dois')];
+    const end = (id, agentId, minutes, taskId, evidence = {}, extra = {}) => JSON.stringify({
+      id, ts: ago(minutes), source: 'agent', type: 'agent_finish', taskId, undoneAt: null,
+      evidence: { agent: '@developer', agentId, status: 'DONE', filesFound: [], filesMissing: [], needs: [], durationMs: 60_000, ...evidence }, ...extra,
+    });
+    const files = { filesFound: [join(p.dir, 'src', 'Um.js'), join(p.dir, '..', 'fora.js'), 'src/a.js'], filesMissing: ['src/sumiu.js', '~/x', '../y'], filesOutside: ['C:/Users/x/z.md'] };
+    write(p.dir, EVENTS, [
+      end('ev-1', 'mute', 30, one.id, { status: 'BLOCKED' }), // before it came back
+      end('ev-2', 'mute', 5, one.id, { number: 2, needs: ['@tech-lead', 'C:/Users/x'], ...files }),
+      end('ev-3', 'mute', 5, two.id, { number: 2, confirmed: true, ...files }),
+      end('ev-4', '', 6, null, { agent: '@code-reviewer' }),
+      end('ev-5', 'old', 24 * 60 + 1, null),
+      end('ev-6', 'back', 7, null),
+      end('ev-7', 'noStart', 8, null, { durationMs: null, confirmed: false }),
+    ].join('\n'));
+    write(p.dir, STATE, JSON.stringify({
+      agents: { back: { agent: '@developer', session: 's', taskIds: [], startedAt: ago(1) } },
+      texts: { 's:@code-reviewer:x': { agent: '@code-reviewer', at: ago(9), endedAt: ago(6), status: 'DONE', summary: 'nada grave' } },
+    }));
+    const { finished, finishedTotal } = live(p.entry);
+    assert.equal(finishedTotal, 3);
+    assert.deepEqual(finished.map((f) => [f.id, f.role, f.number, f.status, f.startedAt, f.confirmed, f.summary, f.cards.map((c) => c.id)]), [
+      ['agent:mute', 'builds', 2, 'DONE', ago(6), true, null, [one.id, two.id]],
+      ['agent:ev-4', 'reviews', null, 'DONE', ago(7), null, 'nada grave', []],
+      ['agent:noStart', 'builds', null, 'DONE', null, false, null, []],
+    ]);
+    const { filesFound, filesMissing, filesOutside, needs } = finished[0];
+    assert.deepEqual({ filesFound, filesMissing, filesOutside, needs }, { filesFound: ['src/Um.js', 'src/a.js'], filesMissing: ['src/sumiu.js'], filesOutside: 4, needs: ['@tech-lead'] });
+    assert.ok(!JSON.stringify(finished).includes(JSON.stringify(p.dir).slice(1, -1)));
+
+    p.agents({});
+    write(p.dir, EVENTS, Array.from({ length: 120 }, (_, i) => end(`ev-${i}`, `m${i}`, i + 1, null)).join('\n'));
+    const many = live(p.entry);
+    assert.deepEqual([many.finished.length, many.finishedTotal, many.finished[0].id], [100, 120, 'agent:m0'], 'the newest, and how many there are');
+  });
+
+  it('a file in a linked worktree is told by its path there, and one with a private-looking name is hidden, not "outside"', () => {
+    const p = folder('alfa');
+    const beside = join(p.dir, '..', 'alfa-v2');
+    const within = join(p.dir, '.claude', 'worktrees', 'v3');
+    const files = [join(beside, 'src', 'a.js'), join(within, 'src', 'b.js'), join(p.dir, 'notas', 'fulano@exemplo.com.md'), join(p.dir, '..', 'alfa-v20', 'c.js'), '$HOME/x', '%TEMP%\\x', 'file:///c/x', 'routes/$id.tsx'];
+    write(p.dir, STATE, JSON.stringify({ agents: {}, worktrees: { [p.dir]: {}, [beside]: {}, [within]: {} } }));
+    write(p.dir, EVENTS, JSON.stringify({ id: 'ev-1', ts: ago(1), source: 'agent', type: 'agent_finish', taskId: null, evidence: { agent: '@developer', agentId: 'a1', status: 'DONE', filesFound: files, filesMissing: [], needs: [] } }));
+    const [f] = live(p.entry).finished;
+    assert.deepEqual([f.filesFound, f.filesOutside, f.filesHidden], [['src/a.js', 'src/b.js', 'routes/$id.tsx'], 4, 1]);
+    assert.doesNotMatch(JSON.stringify(f), /fulano|HOME/);
+  });
+
+  it('the texts of a card leave without machine paths or what looks private', () => {
+    const p = folder('alfa');
+    const bad = (what) => `${what} em C:/Users/fulano/x.md com senha: segredo9`;
+    const main = p.card(bad('Familia'));
+    const child = p.card(bad('Parte'), { parentTaskId: main.id, problem: bad('Quebra'), acceptanceCriteria: [bad('imprime')] });
+    const next = p.card('Depois', { dependsOn: [main.id] });
+    const stuck = p.card('Parado');
+    p.store.blockTask(stuck.id, { reason: bad('Falta algo') });
+    p.agents({ a: { agent: '@developer', session: 's', taskIds: [child.id, next.id, stuck.id], startedAt: ago(1) } });
+    const { cards } = live(p.entry).running[0];
+    assert.match(cards[0].title, /^Parte em \[REDACTED\]/);
+    assert.match(cards[0].problem, /^Quebra em/);
+    assert.match(cards[0].criteria[0].text, /^imprime em/);
+    assert.equal(cards[0].missing[0], cards[0].criteria[0].text);
+    assert.match(cards[1].waitingFor.cards[0].title, /^Familia em/);
+    assert.match(cards[2].waitingFor.reason, /^Falta algo em/);
+    assert.doesNotMatch(JSON.stringify(cards.map(({ id, ...c }) => ({ ...c, main: c.main?.title, waitingFor: { ...c.waitingFor, cards: c.waitingFor?.cards.map((x) => x.title) } }))), /fulano|segredo9|Users/);
+  });
+
+  it('a card tells its problem, its main card and which criteria are proven, only said or open', () => {
+    const p = folder('alfa');
+    const main = p.card('Familia');
+    const child = p.card('Parte', { parentTaskId: main.id, problem: `Falta  isto\n${'x'.repeat(400)}`, acceptanceCriteria: ['a', 'b', 'c'] });
+    p.store.toggleAc(child.id, 0, { done: true, evidence: 'teste x' });
+    const file = join(p.dir, '.specs/tasks', `${child.id}.md`);
+    writeFileSync(file, readFileSync(file, 'utf8').replace('- [ ] b', '- [x] b'));
+    p.agents({ a: { agent: '@developer', session: 's', taskIds: [child.id, main.id], startedAt: ago(1) } });
+    const [told, own] = live(p.entry).running[0].cards;
+    assert.deepEqual(told.main, { id: main.id, title: 'Familia' });
+    assert.deepEqual(told.criteria, [{ text: 'a', state: 'proven' }, { text: 'b', state: 'claimed' }, { text: 'c', state: 'open' }]);
+    assert.match(told.problem, /^Falta isto x+$/);
+    assert.equal(told.problem.length, 300);
+    assert.deepEqual([own.main, own.problem], [null, null]);
+  });
+
+  it('warns the two that changed the same file, not who only read it nor one in another worktree', () => {
+    const p = folder('alfa');
+    const activity = createActivity({ now: () => NOW });
+    const use = (agentId, tool, path, root = 'C:/Users/x') => activity.record({ tool, agentId, agent: 'developer', path, root }, 'alfa');
+    use('a', 'Edit', 'q.ts');
+    use('a', 'Write', 'only-a.ts');
+    use('b', 'Write', 'q.ts');
+    use('reader', 'Read', 'q.ts');
+    use('elsewhere', 'Edit', 'q.ts', 'C:/Users/y');
+    use('gone', 'Edit', 'q.ts'); // ended: not on the list of running
+    const agent = (number) => ({ agent: '@developer', session: 's', taskIds: [], startedAt: ago(number), number });
+    p.agents({ a: agent(1), b: agent(2), reader: agent(3), elsewhere: agent(4) });
+    const out = listLive({ projects: [p.entry], activity: activity.snapshot(), now: NOW });
+    assert.deepEqual(Object.fromEntries(out.running.map((r) => [r.id, r.sameFiles])), {
+      'agent:a': [{ id: 'agent:b', agent: '@developer', number: 2, files: ['q.ts'] }],
+      'agent:b': [{ id: 'agent:a', agent: '@developer', number: 1, files: ['q.ts'] }],
+      'agent:reader': [],
+      'agent:elsewhere': [],
+    });
+    assert.deepEqual([out.running[0].filesWritten, out.running[0].steps.length, out.stepsSince], [['only-a.ts', 'q.ts'], 2, ago(0)]);
+    assert.doesNotMatch(JSON.stringify(out), /Users/);
   });
 
   it('tells waiting for the user from waiting for another card', () => {
@@ -269,7 +379,7 @@ describe('listLive', () => {
     const p = folder('alfa');
     p.agents({ a: { agent: '@developer', session: 's', taskIds: [], startedAt: ago(1) } });
     write(p.dir, `${EVENTS}/x`, ''); // a folder in its place
-    assert.deepEqual(live(p.entry), { running: [], finished: [], unreadable: [{ id: 'alfa', name: 'alfa' }], busy: [], sessions: [], recent: [] });
+    assert.deepEqual(live(p.entry), { running: [], finishedTotal: 0, stepsSince: null, finished: [], unreadable: [{ id: 'alfa', name: 'alfa' }], busy: [], sessions: [], recent: [] });
   });
 
   it('drops what is not a checked field, and names a project it cannot read', () => {

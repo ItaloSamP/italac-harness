@@ -11,6 +11,7 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   renameSync,
   statSync,
   unlinkSync,
@@ -22,7 +23,7 @@ import { LOG_FORMAT, gitStatus, matchCommit, parseGitLog, patchIds, runGit } fro
 import { redactSecrets } from './runner.mjs';
 import { scopeMatch } from './scope.mjs';
 import { READ_ONLY_AGENTS } from './state-machine.mjs';
-import { StoreError, TASK_ID_RE, atomicWriteFile } from './store.mjs';
+import { StoreError, TASK_ID_RE, atomicWriteFile, renameWithRetry } from './store.mjs';
 
 const MAX_EVENTS = 4000;
 const MAX_FILES_SCANNED = 5000;
@@ -91,12 +92,13 @@ export const DRAFT_LABEL = 'rascunho';
 export const AGENT_RE = /^@?[a-z0-9][a-z0-9-]{0,60}$/;
 const HANDOFF_STATUSES = new Set(['DONE', 'DONE_WITH_CONCERNS', 'NEEDS_HELP', 'BLOCKED']);
 const ACTIVE = new Set(['IN_PROGRESS', 'IN_REVIEW', 'READY_TO_COMMIT', 'BLOCKED']);
-const REVIEWERS = new Set([...READ_ONLY_AGENTS, '@qa-engineer']);
+export const REVIEWERS = new Set([...READ_ONLY_AGENTS, '@qa-engineer']);
 const FORWARD = ['PLANNING', 'IN_PROGRESS', 'IN_REVIEW'];
 // The hub's own bookkeeping and the cards themselves are not product work.
 const IGNORED_RE =
   /^(\.specs\/(tasks|hub|logs|harness)\/|\.specs\/(STATE|ROADMAP)\.md$|\.gstack\/|\.git\/)|(^|\/)node_modules\//;
 
+const kindOf = (v) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
 const samePath = (a, b) => {
   const n = (p) => resolve(p).replace(/[\\/]+$/, '');
   return process.platform === 'win32' ? n(a).toLowerCase() === n(b).toLowerCase() : n(a) === n(b);
@@ -219,24 +221,32 @@ export function logsIgnored(root) {
   return lines.some((l) => ['.specs', '.specs/logs', '.specs/logs/hub'].includes(l.replace(/^\//, '').replace(/\/\*{0,2}$/, '')));
 }
 
+/** A path that starts at a home folder, a variable or an address: this hub does not know where it leads, so it is never of a project. */
+export const startsElsewhere = (p) => /^(?:~(?:[\w.-]*(?=[\\/]))?|%\w+%|\$(?:env:)?\w+|\$\{[\w:]+\})(?:[\\/]|$)|^file:|^[a-z][\w+.-]+:\/\//i.test(p);
+
 /** An id sent by the hook, safe to store and to use as a key. */
 const ident = (v, max) => (typeof v === 'string' && /^[\w.:-]+$/.test(v) && !v.startsWith('__') ? v.slice(0, max) : '');
 
 /**
+ * `lastToolAt` tells when an agent last used a tool, or null: the tracker itself only hears of starts and ends.
  * `route` takes an event read from this project's spool that belongs to another one, and says so.
- * @param {{ store: any, staleAfterMs?: number, now?: () => number, onChange?: (reason: string) => void, route?: (event: object, ts: string) => boolean }} options
+ * @param {{ store: any, staleAfterMs?: number, now?: () => number, onChange?: (reason: string) => void, route?: (event: object, ts: string) => boolean, lastToolAt?: (agentId: string) => string | null }} options
  */
-export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.now, onChange = () => {}, route = () => false }) {
+export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.now, onChange = () => {}, route = () => false, lastToolAt = () => null }) {
   const root = store.rootDir;
   const dir = join(root, '.specs', 'logs', 'hub');
   const eventsPath = join(dir, 'events.jsonl');
   const statePath = join(dir, 'tracker-state.json');
+  const copyPath = join(dir, 'tracker-state.last-good.json');
+  const DAMAGED_PREFIX = 'tracker-state.json.corrupt-';
   const lockPath = join(dir, 'tracker.lock');
   const spoolPath = join(dir, 'agent-spool.jsonl');
 
   /** @type {Map<string, any>} */
   let events = new Map();
   let state = null;
+  let damaged = false; // the state file holds something unreadable: it is set aside before the next save
+  let copied = null; // what the last good copy holds
   let timer = null;
   let scanning = null;
   let holdsLock = false;
@@ -249,6 +259,24 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
   let passiveSince = null;
 
   // ---- persistence ----
+  /** The object saved in a file; null when there is no file, undefined when what it holds is damaged. Any other failure throws: the file may be fine. */
+  function readSaved(path) {
+    let text;
+    try {
+      text = readFileSync(path, 'utf8');
+    } catch (err) {
+      if (err.code === 'ENOENT') return null;
+      throw err;
+    }
+    try {
+      const saved = JSON.parse(text);
+      return kindOf(saved) === 'object' ? saved : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Throws, leaving the state as it was, when the file cannot be read now: starting empty would erase it at the next save. */
   function load() {
     events = new Map();
     try {
@@ -265,12 +293,11 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
       // no events yet
     }
     trim();
-    try {
-      state = JSON.parse(readFileSync(statePath, 'utf8'));
-    } catch {
-      state = null;
-    }
-    state = {
+    let saved = readSaved(statePath);
+    const isDamaged = saved === undefined;
+    saved ??= readSaved(copyPath); // damaged, erased, or set aside by a hub that stopped before writing the new one
+    damaged = isDamaged;
+    const empty = {
       worktrees: {}, gates: {}, cardWorktree: {}, agents: {}, pending: [], hold: {}, drafts: {}, ignoredPaths: [], keeperOff: [],
       done: {}, // agent id -> cards it had: a resumed agent comes back without a dispatch
       texts: {}, // agent id -> its short texts, the dispatch they came from and whether that is certain
@@ -281,15 +308,17 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
       commits: [], // hashes and patch ids already counted, in any worktree
       undoneCommits: [], // hashes and patch ids whose effect somebody undid: never counted again
       closedDrafts: [], // drafts this hub archived; one that is open again was brought back by the user
-      ...(state && typeof state === 'object' ? state : {}),
     };
-    if (!Array.isArray(state.closedDrafts)) state.closedDrafts = [];
-    if (!state.texts || typeof state.texts !== 'object' || Array.isArray(state.texts)) state.texts = {};
+    const usable = Object.entries(saved ?? {}).filter(([name, v]) => !Object.hasOwn(empty, name) || kindOf(v) === kindOf(empty[name]));
+    state = { ...empty, ...Object.fromEntries(usable) };
+    state.agents = Object.fromEntries(Object.entries(state.agents).filter(([, a]) => kindOf(a) === 'object').map(([key, a]) => [key, { ...a, taskIds: Array.isArray(a.taskIds) ? a.taskIds : [] }]));
     dropOldTexts();
+    // Agents an earlier version saw start.
+    const unnumbered = Object.entries(state.agents).filter(([, a]) => !a.number);
+    for (const [key, a] of unnumbered.sort(([, a], [, b]) => (Date.parse(a.startedAt) || 0) - (Date.parse(b.startedAt) || 0))) a.number = numberFor(a.agent, key);
     // Earlier versions kept one draft for each worktree, under its path.
-    const rawDrafts = state.drafts && typeof state.drafts === 'object' && !Array.isArray(state.drafts) ? state.drafts : {};
     state.drafts = Object.fromEntries(
-      Object.entries(rawDrafts)
+      Object.entries(state.drafts)
         .filter(([, d]) => d && typeof d === 'object' && !Array.isArray(d))
         .map(([key, d]) => (d.taskId ? [d.taskId, { worktree: key, paths: d.paths, files: d.files }] : [key, d])),
     );
@@ -301,7 +330,39 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
 
   function saveState() {
     mkdirSync(dir, { recursive: true });
-    atomicWriteFile(statePath, JSON.stringify(state));
+    if (damaged) {
+      if (existsSync(statePath)) renameWithRetry(statePath, join(dir, `${DAMAGED_PREFIX}${new Date(now()).toISOString().replace(/[:.]/g, '-')}`));
+      damaged = false;
+    }
+    const text = JSON.stringify(state);
+    atomicWriteFile(statePath, text);
+    if (text === copied) return;
+    try {
+      atomicWriteFile(copyPath, text); // only now: a crash while saving finds the one before
+      copied = text;
+    } catch {
+      // the state itself is saved; the copy is tried again at the next save
+    }
+  }
+
+  /** The damaged files set aside may hold short texts, so they are kept no longer than those. */
+  function dropOldDamaged() {
+    for (const f of readdirSync(dir)) {
+      try {
+        if (f.startsWith(DAMAGED_PREFIX) && !(now() - statSync(join(dir, f)).mtimeMs < TEXT_TTL_MS)) unlinkSync(join(dir, f));
+      } catch {
+        // open somewhere: tried again at the next scan
+      }
+    }
+  }
+
+  /** For a view: what can be shown is shown, also while the state file cannot be read. */
+  function loadForView() {
+    try {
+      if (!state) load();
+    } catch {
+      // the next scan or event tries again, and says so
+    }
   }
 
   function write(event) {
@@ -704,6 +765,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     tidy();
     dropOldTexts();
     saveState();
+    dropOldDamaged();
     lastScanAt = new Date(now()).toISOString(); // only now: one that could not be saved is not complete
     if (events.size !== size || appended !== mark) onChange('tracking');
   }
@@ -718,7 +780,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
       return scopeMatch(task.files, rel) >= 0 && state.seen[`${wt.path}|${rel}`] >= Date.parse(startedAt);
     }));
     const moved = confirmed ? advance(taskId, 'IN_REVIEW', 'agent') : { note: 'O Hub não viu mudança nos arquivos deste card desde que o agente começou; card não movido.' };
-    write({ ...event, change: null, note: null, ...moved });
+    write({ ...event, evidence: { ...event.evidence, confirmed }, change: null, note: outsideNote(event.evidence.filesOutside?.length), ...moved });
   }
 
   /** Applies the keeper fixes that need no judgement. A card somebody holds is left alone. */
@@ -748,14 +810,15 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
   // ---- agent dispatches ----
   const cleanText = (v, max) => redactSecrets(typeof v === 'string' ? v : '').replace(/\s+/g, ' ').trim().slice(0, max);
 
-  /** Resolves a path an agent listed and says whether it exists inside one of this project's worktrees. */
-  function fileExists(p) {
-    const roots = [root, ...Object.keys(state.worktrees)];
-    return roots.some((r) => {
-      const abs = resolve(r, p);
-      return inside(r, abs) && existsSync(abs);
-    });
+  /** Where a path an agent listed is: 'found' or 'missing' in this project's worktrees; 'outside' of them it is never looked up. */
+  function locateFile(p) {
+    if (startsElsewhere(p)) return 'outside';
+    const own = [root, ...Object.keys(state.worktrees)].map((r) => [r, resolve(r, p)]).filter(([r, abs]) => inside(r, abs));
+    if (!own.length) return 'outside';
+    return own.some(([, abs]) => existsSync(abs)) ? 'found' : 'missing';
   }
+
+  const outsideNote = (n) => (n ? `${n} arquivo(s) fora deste projeto: não conferido.` : null);
 
   const ageAt = (at, dispatch) => Date.parse(at) - Date.parse(dispatch.at);
 
@@ -904,8 +967,29 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     const started = Date.parse(at);
     if (!running || started > now() + CLOCK_SLACK_MS || !(started - Date.parse(running.resumedAt ?? running.startedAt) >= QUIET_MS)) return;
     running.resumedAt = at;
+    running.number = numberFor(running.agent, agentId); // it may have been given to another meanwhile
     saveState();
     onChange('agent');
+  }
+
+  const lastSignOf = (key, a) => Math.max(Date.parse(a.resumedAt ?? a.startedAt), Date.parse(lastToolAt(key)) || 0);
+
+  /**
+   * The number that tells agents of one name apart in this project, kept until the end and when one comes back.
+   * The lowest free one: running agents and those that ended in the last 24 h, still on the screen, hold theirs.
+   * One whose end was never told holds it as long as it is taken for running.
+   */
+  function numberFor(agent, key) {
+    const ended = [...events.values()].filter((e) => e.type === 'agent_finish' && e.evidence?.agent === agent && e.evidence.number);
+    const taken = new Set([
+      ...Object.entries(state.agents).filter(([k, a]) => k !== key && a.agent === agent && now() - lastSignOf(k, a) < AGENT_TTL_MS).map(([, a]) => a.number),
+      ...ended.filter((e) => e.evidence.agentId !== key && now() - Date.parse(e.ts) < SEEN_TTL_MS).map((e) => e.evidence.number),
+    ]);
+    const own = state.agents[key]?.number ?? ended.findLast((e) => e.evidence.agentId === key)?.evidence.number;
+    if (own && !taken.has(own)) return own;
+    let number = 1;
+    while (taken.has(number)) number += 1;
+    return number;
   }
 
   /** The agent begins on each card: moves it, unless a reviewer, and leaves the event. */
@@ -994,7 +1078,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
       if (taken) state.pending.splice(state.pending.indexOf(taken), 1);
       const key = agentId || `${session}:${agent}:${at}`;
       noteStart(key, taken, at, { session, agent, agentId, dispatchId, named: taskIds.length > 0 });
-      state.agents[key] = { agent, session, taskIds: ids, startedAt: at, ...(earlier && { resumedAt: at }) };
+      state.agents[key] = { agent, session, taskIds: ids, startedAt: at, number: numberFor(agent, key), ...(earlier && { resumedAt: at }) };
       for (const old of Object.keys(state.agents).slice(0, -MAX_AGENTS)) delete state.agents[old];
       out.push(...beginOn(ids.length ? ids : [null], agent, agentId, at));
     } else {
@@ -1017,11 +1101,11 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
         state.done[agentId] = ids;
         for (const old of Object.keys(state.done).slice(0, -MAX_AGENTS)) delete state.done[old];
       }
-      const found = files.filter(fileExists);
-      const missing = files.filter((f) => !found.includes(f));
+      const { found = [], missing = [], outside = [] } = Object.groupBy(files, locateFile);
       const evidence = {
-        agent, agentId, status, filesFound: found, filesMissing: missing, needs,
+        agent, agentId, status, filesFound: found, filesMissing: missing, ...(outside.length && { filesOutside: outside }), needs,
         durationMs: started ? Math.max(0, Date.parse(at) - Date.parse(started.startedAt)) : null,
+        ...(started?.number && { number: started.number }),
       };
       for (const taskId of ids.length ? ids : [null]) {
         const others = Object.values(state.agents).some((a) => a.taskIds.includes(taskId) && now() - Date.parse(a.startedAt) < AGENT_TTL_MS);
@@ -1029,6 +1113,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
         let settle = false;
         if (taskId && !REVIEWERS.has(agent) && status.startsWith('DONE')) {
           if (missing.length) moved = { note: `${missing.length} arquivo(s) citados não existem; card não movido.` };
+          else if (!found.length && outside.length) moved = { note: `${outsideNote(outside.length)} Card não movido.` };
           else if (!found.length) moved = { note: 'O agente não listou arquivos; card não movido.' };
           else if (others) moved = { note: 'Outro agente ainda trabalha neste card.' };
           else if (!started) moved = { note: 'O Hub não viu este agente começar; card não movido.' };
@@ -1119,7 +1204,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
 
   // ---- views ----
   function list({ taskId = null, limit = 100 } = {}) {
-    if (!state) load();
+    loadForView();
     const max = Math.min(Math.max(Number(limit) || 100, 1), 500);
     return [...events.values()]
       .filter((e) => !taskId || e.taskId === taskId)
@@ -1129,7 +1214,8 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
 
   /** Per-card digest shown on the board. */
   function summarize(tasks) {
-    if (!state) load();
+    loadForView();
+    const { agents: started = {}, cardWorktree = {} } = state ?? {};
     const byTask = new Map();
     for (const e of events.values()) {
       if (!e.taskId || e.undoneAt) continue;
@@ -1143,7 +1229,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     for (const t of tasks) {
       const s = byTask.get(t.id);
       const lastMs = Math.max(s?.last ? Date.parse(s.last.ts) : 0, t.mtimeMs || 0);
-      const agents = Object.values(state.agents)
+      const agents = Object.values(started)
         .filter((a) => a.taskIds.includes(t.id) && now() - Date.parse(a.startedAt) < AGENT_TTL_MS)
         .map((a) => ({ agent: a.agent, startedAt: a.startedAt }));
       out.set(t.id, {
@@ -1152,7 +1238,7 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
         lastActivityAt: lastMs ? new Date(lastMs).toISOString() : null,
         lastSummary: s?.last?.summary || null,
         agents,
-        worktree: state.cardWorktree[t.id] ? basename(state.cardWorktree[t.id]) : null,
+        worktree: cardWorktree[t.id] ? basename(cardWorktree[t.id]) : null,
         stale: ['IN_PROGRESS', 'IN_REVIEW'].includes(t.status) && !t.meta?.archived && !agents.length && now() - lastMs > staleAfterMs,
         draft: isDraft(t),
       });
@@ -1201,11 +1287,18 @@ export function createTracker({ store, staleAfterMs = 24 * 3600_000, now = Date.
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         writeFileSync(lockPath, lockLine(), { flag: 'wx' });
+        try {
+          load();
+        } catch (err) {
+          state = null; // what this hub had may be old: never saved over the file
+          reason = 'O registro do acompanhamento não pôde ser lido agora; nada foi gravado por cima dele.';
+          unlinkSync(lockPath);
+          throw err;
+        }
         holdsLock = true;
         mode = 'active';
         if (passiveSince !== null) watchingSince = now(); // the scans of the other hub were not ours to make
         passiveSince = null;
-        load();
         return true;
       } catch (err) {
         if (err.code !== 'EEXIST') return false;

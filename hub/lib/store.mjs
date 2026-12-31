@@ -9,6 +9,7 @@ import {
   closeSync,
   existsSync,
   fstatSync,
+  fsyncSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -203,7 +204,8 @@ export function renameWithRetry(from, to, rename = renameSync) {
 }
 
 /**
- * Atomic file write (write temp file in same directory + rename).
+ * Atomic file write (write temp file in same directory + flush to disk + rename).
+ * Without the flush, a crash right after the rename can leave a file of the right size and only zeros.
  */
 export function atomicWriteFile(targetPath, content) {
   const dir = dirname(targetPath);
@@ -211,7 +213,13 @@ export function atomicWriteFile(targetPath, content) {
   const suffix = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const tmpPath = `${targetPath}.tmp-${suffix}`;
   try {
-    writeFileSync(tmpPath, content, 'utf8');
+    const fd = openSync(tmpPath, 'w');
+    try {
+      writeFileSync(fd, content, 'utf8');
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
     renameWithRetry(tmpPath, targetPath);
   } catch (err) {
     try {

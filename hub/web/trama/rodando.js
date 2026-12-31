@@ -1,13 +1,13 @@
 /**
  * Trama: "Execuções", who is running now in every project, and the warning shown on every screen when tracking stops.
- * Pure functions from GET /api/live to HTML. The unit is the work, not the agent: the words for it are in trabalho.js, its window in janela-agente.js.
+ * Pure functions from GET /api/live to HTML. A summary: one line per work, not per agent. The details are in its window, janela-agente.js.
  */
 
 import { escapeHtml } from '../components.js';
 import { marca } from './marcas.js';
 import {
-  PROVAVEL, ago, at, botoesDaExecucao, clock, comCartoes, criteriosDe, dateOf, day, duvidoso, esperaDe, isToday, isWorking, list, nomeDe,
-  paraQue, parteDe, passoDe, pergunta, plural, quandoPasso, refOf, resultadoDe, tituloDe,
+  PROVAVEL, ago, at, clock, comCartoes, dateOf, day, duvidoso, isToday, isWorking, list, nomeDe, passoDe, pergunta, plural, refOf, resultadoDe,
+  semPasso, soLendo, tituloDe,
 } from './trabalho.js';
 
 const MIN = 60_000;
@@ -84,52 +84,47 @@ export function runningCount(live) {
 const abre = (ref, foco, extra = '') => `data-action="open-agent-work" data-agent-ref="${escapeHtml(ref)}" data-foco="${escapeHtml(`${foco}|${ref}`)}"${extra}`;
 const marcaDe = (agent) => `<span class="t-mk" style="--m:url('${marca(agent)}')" aria-hidden="true"></span>`;
 
-/** Since when, with the return after a pause. */
-function desde(a, now) {
-  if (!a.resumedAt) return `começou ${ago(a.startedAt, now)}`;
-  const before = Date.parse(a.startedAt) < Date.parse(a.resumedAt) ? `, começou ${at(a.startedAt, now)}` : '';
-  return `voltou ${ago(a.resumedAt, now)}${before}`;
+const provavel = (a, title) => (title.source !== 'card' && duvidoso(a) ? ` ${PROVAVEL}` : '');
+const abrir = (a, title) => `<h4><button type="button" class="t-abre" ${abre(refOf(a), 'abre')}>${escapeHtml(title.text)}</button>${provavel(a, title)}</h4>`;
+
+/** "@developer", "@developer e @guardian", "@developer e mais 2". */
+function quem(agents, known) {
+  const names = agents.map((a) => nomeDe(a, known));
+  return names.length > 2 ? `${names[0]} e mais ${names.length - 1}` : names.join(' e ');
 }
 
-/** One agent inside an entry: the last step, who, and since when. Alone, the title of the entry already opens its window. */
-function agentLine(a, title, alone, opts) {
-  const part = parteDe(a, title);
-  const when = quandoPasso(a, opts.now);
-  const name = nomeDe(a, opts.known);
-  return `<div class="t-agente">${marcaDe(a.agent)}<div>
-    ${part ? `<p class="t-medio">Parte: ${escapeHtml(part)}${duvidoso(a) ? ` ${PROVAVEL}` : ''}</p>` : ''}
-    <p><span class="t-passo">${escapeHtml(passoDe(a.activity))}</span>${when ? `<span class="t-medio">, ${when}</span>` : ''}</p>
-    <p class="t-medio">${alone ? name : `<button type="button" class="t-lk" ${abre(refOf(a), 'agente')}>${name}</button>`} · ${desde(a, opts.now)}${a.origin === 'hub' ? ' · pelo Hub' : ''}</p>
-    ${botoesDaExecucao(a, opts)}
-  </div></div>`;
+/** The longest of the group: since it came back, for who paused. */
+const desde = (agents, now) => ago(agents.map((a) => a.resumedAt || a.startedAt).sort()[0], now);
+
+const cardsOf = (agents) => [...new Map(agents.flatMap((a) => list(a.cards)).map((c) => [c.id, c])).values()];
+
+/** Only what is out of the ordinary, in one line; the reason is in the window. */
+function avisoDe(cards, agents, opts) {
+  const waits = cards.map((c) => c.waitingFor?.who).filter(Boolean);
+  if (waits.includes('user')) return '<p class="t-voce">Espera você</p>';
+  const says = waits.map((who) => (who === 'card' ? 'Espera outro cartão' : 'Bloqueado'));
+  for (const a of agents) {
+    const late = !isWorking(a) ? `sem sinal ${ago(a.lastSignalAt, opts.now)}` : semPasso(a, opts.now) ? `sem passo ${ago(a.activity.at, opts.now)}`
+      : soLendo(a, opts.now) ? `só lendo ${ago(a.readOnlySince, opts.now)}` : '';
+    if (late) says.push(agents.length > 1 ? `${nomeDe(a, opts.known)} ${late}` : late.charAt(0).toUpperCase() + late.slice(1));
+  }
+  return says.length ? `<p class="t-atencao">${says[0]}${says.length > 1 ? `, e mais ${plural(says.length - 1, 'aviso', 'avisos')}` : ''}</p>` : '';
 }
 
-/** Everything marked and somebody still on it: said, with no button that would move the card away from who is working. */
-function pronto(card, agents) {
-  if (card.status !== 'IN_PROGRESS' || !card.acTotal || card.acDone < card.acTotal) return '';
-  return `<p>Pronto para revisão quando ${agents.length > 1 ? 'os agentes terminarem' : `${escapeHtml(agents[0].agent)} terminar`}</p>`;
+function progresso(card) {
+  if (!card?.acTotal) return '';
+  return `<p class="t-prog"><span>${card.acDone} de ${card.acTotal}</span><span class="t-barra" aria-hidden="true"><i style="width:${Math.round((card.acDone / card.acTotal) * 100)}%"></i></span></p>`;
 }
 
-function falta(card) {
-  const open = list(card.missing);
-  if (!open.length) return '';
-  return `<p class="t-falta">Falta: ${escapeHtml(open[0])}${open.length > 1 ? `, e mais ${open.length - 1}` : ''}</p>`;
-}
-
-/** One entry is one work: a card with everybody on it, or an agent without a card. */
+/** One line is one work: a card with everybody on it, or an agent without a card. */
 function entry(agents, opts) {
-  const first = agents[0];
-  const cards = [...new Map(agents.flatMap((a) => list(a.cards)).map((c) => [c.id, c])).values()];
-  const title = tituloDe(first);
-  const aim = cards.length ? '' : paraQue(first, title.text);
-  const unsure = !cards.length && duvidoso(first);
-  return `<li class="t-linha" tabindex="-1" data-linha="${escapeHtml(refOf(first))}">
-    <div class="t-trab"><h4><button type="button" class="t-abre" ${abre(refOf(first), 'abre')}>${escapeHtml(title.text)}</button>${unsure ? ` ${PROVAVEL}` : ''}</h4>
-      ${aim ? `<p class="t-medio t-curto">Para quê: ${escapeHtml(aim)}</p>` : ''}</div>
-    <div>${agents.map((a) => agentLine(a, title.text, agents.length === 1, opts)).join('')}</div>
-    <div class="t-card">${cards.length
-      ? cards.map((c, i) => `<div>${i ? `<p><strong>${escapeHtml(c.title || c.id)}</strong></p>` : ''}${criteriosDe(c)}${falta(c)}${pronto(c, agents)}${esperaDe(c.waitingFor, { reason: false })}</div>`).join('')
-      : '<p class="t-medio">Sem cartão</p>'}</div>
+  const working = agents.filter(isWorking);
+  const [first] = working;
+  const cards = cardsOf(agents);
+  return `<li class="t-fila" tabindex="-1" data-linha="${escapeHtml(refOf(first))}">${marcaDe(first.agent)}
+    <div>${abrir(first, tituloDe(first))}
+      <p class="t-medio">${quem(working, opts.known)} · ${desde(working, opts.now)}${cards.length > 1 ? ` · mais ${plural(cards.length - 1, 'cartão', 'cartões')}` : ''}</p>${avisoDe(cards, [...working, ...agents.filter((a) => !isWorking(a))], opts)}</div>
+    ${progresso(cards.find((c) => c.id === first.cards?.[0]?.id))}
   </li>`;
 }
 
@@ -143,31 +138,33 @@ function groupBy(items, keyOf) {
   return [...groups.values()];
 }
 
-/** By project, then by card; who has no card comes last in its project. */
-function works(agents, opts) {
-  const projects = groupBy(agents, (a) => a.project?.id);
-  return `<div class="t-colunas" aria-hidden="true"><span>Trabalho</span><span>Último passo</span><span>Cartão</span></div>${projects.map((inProject) => {
-    const entries = groupBy(inProject, (a) => (list(a.cards).length ? `card|${a.cards[0].id}` : refOf(a)))
-      .sort((x, y) => Number(!list(x[0].cards).length) - Number(!list(y[0].cards).length));
-    return `${projects.length > 1 ? `<h4 class="t-grupo">${escapeHtml(inProject[0].project?.name)}</h4>` : ''}<ul class="t-lista">${entries.map((e) => entry(e, opts)).join('')}</ul>`;
-  }).join('')}`;
+/** Everybody on one card of one project, or an agent without a card. */
+const trabalhosDe = (agents) => groupBy(agents, (a) => (list(a.cards).length ? `${a.project?.id}|card|${a.cards[0].id}` : refOf(a)));
+
+/** By project; who has no card comes last in its project. */
+function works(entries, opts) {
+  return groupBy(entries, ([a]) => a.project?.id).map((inProject) => {
+    const sorted = [...inProject].sort(([x], [y]) => Number(!list(x.cards).length) - Number(!list(y.cards).length));
+    return `${opts.severalProjects ? `<h4 class="t-grupo">${escapeHtml(inProject[0][0].project?.name)}</h4>` : ''}<ul class="t-lista">${sorted.map((e) => entry(e, opts)).join('')}</ul>`;
+  }).join('');
 }
 
 const onde = (item, opts) => (opts.severalProjects ? ` · ${escapeHtml(item.project?.name)}` : '');
 
-function silentRow(a, opts) {
-  const title = tituloDe(a);
-  const step = a.activity?.tool ? `Último passo conhecido: ${escapeHtml(passoDe(a.activity))} ${at(a.activity.at, opts.now)}` : 'Não vi nenhum passo';
+function silentRow(agents, opts) {
+  const [a] = agents;
+  const last = agents.map((x) => x.lastSignalAt).sort().at(-1);
   return `<li class="t-fila t-calado" tabindex="-1" data-linha="${escapeHtml(refOf(a))}">${marcaDe(a.agent)}
-    <div><h4><button type="button" class="t-abre" ${abre(refOf(a), 'abre')}>${escapeHtml(title.text)}</button>${title.source !== 'card' && duvidoso(a) ? ` ${PROVAVEL}` : ''}</h4>
-      <p class="t-medio">${step} · ${nomeDe(a, opts.known)}${onde(a, opts)} · sem sinal ${ago(a.lastSignalAt, opts.now)}</p></div>
+    <div>${abrir(a, tituloDe(a))}
+      <p class="t-medio">${quem(agents, opts.known)}${onde(a, opts)} · sem sinal ${ago(last, opts.now)}</p></div>
   </li>`;
 }
 
-function sessionRow(s, opts) {
-  const step = s.activity?.tool ? `Último passo: ${escapeHtml(passoDe(s.activity))}, ${ago(s.activity.at, opts.now)}` : 'Ainda não vi nenhum passo';
+/** A second session of the same project says it is another one. Which agents a session called is not known here, so it is not said. */
+function sessionRow(s, another, opts) {
+  const step = s.activity?.tool ? `Última ação ${ago(s.activity.at, opts.now)}: ${escapeHtml(passoDe(s.activity))}` : 'Ainda não vi nenhuma ação';
   return `<li class="t-fila${isWorking(s) ? '' : ' t-calado'}" tabindex="-1" data-linha="${escapeHtml(s.id)}">${marcaDe(null)}
-    <div><h4>Sessão em ${escapeHtml(s.project?.name)}</h4><p class="t-medio">${step}${isWorking(s) ? '' : ' · sem sinal'}${s.resumedAt ? ` · voltou ${ago(s.resumedAt, opts.now)}` : ''}</p></div>
+    <div><h4>${another ? 'Outra sessão aberta' : 'Sessão aberta'} em ${escapeHtml(s.project?.name)}</h4><p class="t-medio">${step}${isWorking(s) ? '' : ' · sem sinal'}${s.resumedAt ? ` · voltou ${ago(s.resumedAt, opts.now)}` : ''}</p></div>
   </li>`;
 }
 
@@ -189,15 +186,14 @@ function waitingItems(live, finished, opts) {
   const fromCards = [...cards].map(([key, c]) => {
     const mine = c.project?.id === opts.activeProjectId;
     const target = mine ? 'data-action="open-task"' : `data-action="open-project-task" data-workspace-id="${escapeHtml(c.project?.id)}"`;
-    return `<li tabindex="-1" data-linha="${escapeHtml(`voce|${key}`)}"><div><h4 class="t-curto">${escapeHtml(c.reason || c.title || c.id)}</h4>
+    return `<li tabindex="-1" data-linha="${escapeHtml(`voce|${key}`)}"><div><h4 class="t-corta">${escapeHtml(c.reason || c.title || c.id)}</h4>
       <p class="t-medio">${c.reason ? `${escapeHtml(c.title || c.id)}` : 'O cartão está parado esperando você'}${onde(c, opts)}</p></div>
       <div class="t-acoes"><button type="button" class="t-b t-b1" ${target} data-task-id="${escapeHtml(c.id)}" data-foco="${escapeHtml(`voce|${key}`)}">${mine ? 'Abrir o cartão' : `Abrir em ${escapeHtml(c.project?.name)}`}</button></div></li>`;
   });
   const fromAgents = finished.filter((f) => asks(f, opts)).map((f) => {
     const ref = refOf(f);
-    const title = tituloDe(f);
-    return `<li tabindex="-1" data-linha="${escapeHtml(ref)}"><div><h4 class="t-curto">${escapeHtml(pergunta(f))}</h4>
-      <p class="t-medio">${title.source === 'none' ? '' : `${escapeHtml(title.text)} · `}${nomeDe(f, opts.known)}${onde(f, opts)} · terminou ${at(f.endedAt, opts.now)}</p></div>
+    return `<li tabindex="-1" data-linha="${escapeHtml(ref)}"><div><h4 class="t-corta">${escapeHtml(pergunta(f))}</h4>
+      <p class="t-medio">${nomeDe(f, opts.known)}${onde(f, opts)}</p></div>
       <div class="t-acoes"><button type="button" class="t-b t-b1" ${abre(ref, 'voce')}>Ver resultado</button>
       <button type="button" class="t-b t-b0" data-action="live-seen" data-seen="${escapeHtml(seenKey(f))}" title="Sai daqui e fica em Terminou">Tirar daqui</button></div></li>`;
   });
@@ -218,15 +214,12 @@ function waitingSection(live, finished, opts) {
 
 const STOPPED = new Set(['NEEDS_HELP', 'BLOCKED']);
 
-function finishedRow(f, opts) {
+/** Who did it is said only when another line has the same title. */
+function finishedRow(f, repeated, opts) {
   const title = tituloDe(f);
-  const part = parteDe(f, title.text);
   return `<li class="t-fila t-calado" tabindex="-1" data-linha="${escapeHtml(refOf(f))}">${marcaDe(f.agent)}
-    <div><h4>${escapeHtml(title.text)}${title.source !== 'card' && duvidoso(f) ? ` ${PROVAVEL}` : ''}</h4>
-      ${part ? `<p class="t-medio">Parte: ${escapeHtml(part)}${duvidoso(f) ? ` ${PROVAVEL}` : ''}</p>` : ''}
-      <p class="t-curto"><strong>${resultadoDe(f)}</strong>${f.summary ? `. ${escapeHtml(f.summary)}` : ''}</p>
-      <p class="t-medio">${nomeDe(f, opts.known)}${onde(f, opts)} · ${at(f.endedAt, opts.now)}</p></div>
-    <div class="t-acoes"><button type="button" class="t-b t-abre" ${abre(refOf(f), 'abre', ` aria-label="Ver resultado: ${escapeHtml(title.text)}, ${escapeHtml(f.agent)}"`)}>Ver resultado</button></div>
+    <div>${abrir(f, title)}<p class="t-medio">${resultadoDe(f)}${repeated ? ` · ${nomeDe(f, opts.known)}` : ''}${onde(f, opts)}</p></div>
+    <p class="t-medio t-hora">${at(f.endedAt, opts.now)}</p>
   </li>`;
 }
 
@@ -234,8 +227,10 @@ function finishedSection(finished, opts) {
   const items = finished.filter((f) => !asks(f, opts)).sort((x, y) => Number(STOPPED.has(y.status)) - Number(STOPPED.has(x.status)));
   if (!items.length) return '';
   const open = Boolean(opts.open?.fim);
-  return `<section class="t-bloco" aria-labelledby="t-terminou"><h3 id="t-terminou" tabindex="-1">Terminou</h3><p class="t-medio">Últimas 24 horas. O resultado é o que o agente disse.</p>
-    <ul class="t-lista">${(open ? items : items.slice(0, FINISHED_SHOWN)).map((f) => finishedRow(f, opts)).join('')}</ul>${items.length > FINISHED_SHOWN ? more('fim', items.length, open) : ''}</section>`;
+  const shown = open ? items : items.slice(0, FINISHED_SHOWN);
+  const titles = shown.map((f) => tituloDe(f).text);
+  return `<section class="t-bloco" aria-labelledby="t-terminou"><h3 id="t-terminou" tabindex="-1">Terminou</h3><p class="t-medio">Últimas 24 horas.</p>
+    <ul class="t-lista">${shown.map((f, i) => finishedRow(f, titles.filter((t) => t === titles[i]).length > 1, opts)).join('')}</ul>${items.length > FINISHED_SHOWN ? more('fim', items.length, open) : ''}</section>`;
 }
 
 /** Nobody seen is only "nobody working" when tracking is known to work and the answer is fresh. */
@@ -293,13 +288,15 @@ export function renderRodando(live, options = {}) {
   const stale = opts.error
     ? `<p class="t-velho" role="status">${opts.loadedAt ? `Atualizado ${at(opts.loadedAt, opts.now)}. ` : ''}Não consegui atualizar agora.</p>`
     : '';
-  const now = working.length ? works(working, opts) : `<p class="t-vazio">${nobody(live, opts, sessions.some(isWorking))}</p>`;
+  const entries = trabalhosDe(running);
+  const quiet = entries.filter((e) => !e.some(isWorking)); // with somebody still working, the silence is a warning on the line of the work
+  const now = working.length ? works(entries.filter((e) => e.some(isWorking)), opts) : `<p class="t-vazio">${nobody(live, opts, sessions.some(isWorking))}</p>`;
 
   return page(summary(working, silent), `${stale}
     ${waitingSection(live, finished, opts)}
     <section class="t-bloco" aria-labelledby="t-agora"><h3 id="t-agora">Rodando</h3>${now}</section>
-    ${sessions.length ? `<section class="t-bloco" aria-labelledby="t-sessoes"><h3 id="t-sessoes">Sessões abertas</h3><ul class="t-lista">${sessions.map((s) => sessionRow(s, opts)).join('')}</ul></section>` : ''}
-    ${silent.length ? `<section class="t-bloco" aria-labelledby="t-sem-sinal"><h3 id="t-sem-sinal">Sem sinal</h3><p class="t-medio">Começaram, não avisaram o fim e não dão sinal${quietMin > 0 ? ` há ${quietMin} min ou mais` : ''}. Não contam como trabalhando.</p><ul class="t-lista">${silent.map((a) => silentRow(a, opts)).join('')}</ul></section>` : ''}
+    ${sessions.length ? `<section class="t-bloco" aria-labelledby="t-sessoes"><h3 id="t-sessoes">Sessões abertas</h3><ul class="t-lista">${sessions.map((s, i) => sessionRow(s, sessions.findIndex((x) => x.project?.id === s.project?.id) < i, opts)).join('')}</ul></section>` : ''}
+    ${quiet.length ? `<section class="t-bloco" aria-labelledby="t-sem-sinal"><h3 id="t-sem-sinal">Sem sinal</h3><p class="t-medio">Não avisaram o fim${quietMin > 0 ? ` e estão quietos há ${quietMin} min ou mais` : ''}.</p><ul class="t-lista">${quiet.map((e) => silentRow(e, opts)).join('')}</ul></section>` : ''}
     ${finishedSection(finished, opts)}
     ${trackingSection(live, opts.now)}`);
 }

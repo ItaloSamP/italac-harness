@@ -29,11 +29,19 @@ export const isToday = (d, now) => d.toDateString() === new Date(now).toDateStri
 export function ago(value, now) {
   const d = dateOf(value);
   if (!d) return 'em hora desconhecida';
-  const min = Math.floor((now - d.getTime()) / MIN);
-  if (min < 1) return 'há menos de 1 min';
-  if (min < 60) return `há ${min} min`;
-  if (min < 24 * 60) return `há ${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`;
-  return `há ${plural(Math.floor(min / (24 * 60)), 'dia', 'dias')}`;
+  return `há ${span(now - d.getTime())}`;
+}
+function span(ms) {
+  const min = Math.floor(ms / MIN);
+  if (min < 1) return 'menos de 1 min';
+  if (min < 60) return `${min} min`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`;
+  return plural(Math.floor(min / (24 * 60)), 'dia', 'dias');
+}
+/** From the start to the end of an ended agent; '' when the page did not see it start, or it paused in between. */
+export function duracao(f) {
+  const [from, to] = [dateOf(f.startedAt), dateOf(f.endedAt)];
+  return from && to && to >= from ? span(to - from) : '';
 }
 
 /** "às 14h10", or with the day when it was not today. */
@@ -47,6 +55,7 @@ export function at(value, now) {
 
 const EDIT = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const READ = new Set(['Read', 'NotebookRead']);
+export const mudouArquivo = (activity) => EDIT.has(activity?.tool);
 const PLAIN = {
   Bash: 'Rodou um comando',
   PowerShell: 'Rodou um comando',
@@ -77,11 +86,17 @@ export function passoDe(activity) {
   return Object.hasOwn(PLAIN, tool) ? PLAIN[tool] : 'Usou uma ferramenta';
 }
 
+/** Working, but with no new step for a while. */
+export const semPasso = (a, now) => isWorking(a) && now - (dateOf(a.activity?.at)?.getTime() ?? now) >= SLOW_MS;
+
+/** Who was sent to build and only reads for a while. For who reviews, reading is the work. */
+export const soLendo = (a, now) => isWorking(a) && a.role === 'builds' && now - (dateOf(a.readOnlySince)?.getTime() ?? now) >= SLOW_MS;
+
 /** How long ago the last step was; from 10 minutes on it says that nothing new came. '' when no step was seen. */
 export function quandoPasso(a, now) {
   const seen = dateOf(a.activity?.at);
   if (!seen) return '';
-  if (isWorking(a) && now - seen.getTime() >= SLOW_MS) return `sem passo novo ${ago(seen, now)}; pode ser um comando demorado`;
+  if (semPasso(a, now)) return `sem passo novo ${ago(seen, now)}; pode ser um comando demorado`;
   return ago(seen, now);
 }
 
@@ -117,8 +132,8 @@ export const refOf = (a) => (String(a.id).startsWith('agent:') ? String(a.id) : 
 
 /**
  * What the page keeps about each agent between two answers: its number among agents of the same name in the same project,
- * fixed until it leaves the list, and its cards, which the server no longer tells once the agent ends.
- * @param {Record<string, { n: number, twin: boolean, group: string, cards: { id: string, title: string }[] }>} previous
+ * fixed until it leaves the list, and its cards and start, which the server no longer tells once the agent ends.
+ * @param {Record<string, { n: number, twin: boolean, group: string, cards: { id: string, title: string }[], startedAt: string | null }>} previous
  */
 export function lembrar(previous, live) {
   const running = [...list(live?.running)].sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt)));
@@ -147,6 +162,7 @@ export function lembrar(previous, live) {
       next[ref] = { n, twin: false, group };
     }
     next[ref].cards = list(a.cards).map((c) => ({ id: c.id, title: c.title }));
+    next[ref].startedAt = a.resumedAt ? null : a.startedAt; // after a pause, start to end is not how long it took
   }
   const alive = new Map();
   for (const a of running) alive.set(next[refOf(a)].group, (alive.get(next[refOf(a)].group) ?? 0) + 1);
@@ -161,17 +177,20 @@ export const lembrado = (known, a) => (known && Object.hasOwn(known, refOf(a)) ?
 /** "@developer", or "@developer nº 2" when another one alike worked at the same time. */
 export function nomeDe(a, known) {
   const k = lembrado(known, a);
-  return `${escapeHtml(a.agent)}${k?.twin ? ` nº ${Number(k.n)}` : ''}`;
+  return `${escapeHtml(a.agent)}${k?.twin || a.number > 1 ? ` nº ${Number(a.number ?? k.n)}` : ''}`;
 }
 
-/** An ended agent with the cards it had while this page watched it. */
-export const comCartoes = (f, known) => ({ ...f, cards: list(lembrado(known, f)?.cards) });
+/** An ended agent with its cards and start, or the ones it had while this page watched it. A pause seen here leaves it without a start. */
+export function comCartoes(f, known) {
+  const k = lembrado(known, f);
+  return { ...f, cards: list(f.cards).length ? f.cards : list(k?.cards), startedAt: k && k.startedAt !== undefined ? k.startedAt : f.startedAt ?? null };
+}
 
 /* ---- Pieces used by both ---- */
 
-export function esperaDe(w, { reason = true } = {}) {
+export function esperaDe(w) {
   if (!w) return '';
-  const why = reason && w.reason ? `: ${escapeHtml(w.reason)}` : '';
+  const why = w.reason ? `: ${escapeHtml(w.reason)}` : '';
   if (w.who === 'user') return `<p class="t-voce">Espera você${why}</p>`;
   if (w.who === 'card') {
     const titles = list(w.cards).map((c) => `"${escapeHtml(c.title || c.id)}"`);
@@ -181,7 +200,7 @@ export function esperaDe(w, { reason = true } = {}) {
 }
 
 const MAX_BAR = 24; // more pieces than this and none can be seen
-/** One piece for each criterion. "Marcado", not "provado": the server does not tell them apart yet. */
+/** One piece for each criterion. "Marcado", not "provado": the window tells, one by one, which have no proof. */
 export function criteriosDe(card) {
   if (!card.acTotal) return '<p class="t-medio">O cartão não tem critérios</p>';
   const bar = card.acTotal > MAX_BAR ? '' : `<div class="t-pano" aria-hidden="true">${Array.from({ length: card.acTotal }, (_, i) => `<i${i < card.acDone ? ' class="t-feito"' : ''}></i>`).join('')}</div>`;
@@ -208,5 +227,5 @@ export function botoesDaExecucao(a, { activeProjectId, writeDisabled }) {
   const run = (action) => `data-action="${action}" data-run-id="${escapeHtml(a.runId)}" data-foco="${escapeHtml(`${refOf(a)}|${action}`)}"`;
   const who = escapeHtml(a.agent);
   return `<div class="t-acoes"><button type="button" class="t-b" ${run('focus-run')} aria-label="Ver registro de ${who}">Ver registro</button>
-    <button type="button" class="t-b" ${run('stop-run')} aria-label="Parar ${who}" data-write-control="true"${writeDisabled ? ' disabled' : ''}>Parar</button></div>`;
+    <button type="button" class="t-b" ${run('stop-run')} aria-label="Parar ${who}" data-write-control="true"${writeDisabled ? ' disabled' : ''}>Parar</button></div>${writeDisabled ? '<p class="t-medio">Parar está desligado: o Hub não consegue gravar agora.</p>' : ''}`;
 }

@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 import { buildEvent, parseHandoff } from '../../.claude/hooks/hub-events.mjs';
+import { createActivity } from '../lib/activity.mjs';
 import { detectCliBinary } from '../lib/adapters.mjs';
 import { loadAgentToken } from '../lib/agent-token.mjs';
 import { commitTask } from '../lib/committer.mjs';
 import * as reconcile from '../lib/reconcile.mjs';
 import { scopeMatch } from '../lib/scope.mjs';
-import { createStore } from '../lib/store.mjs';
+import { atomicWriteFile, createStore } from '../lib/store.mjs';
 import { createTracker } from '../lib/tracker.mjs';
 import { createServer, deriveOrigin } from '../server.mjs';
 import { cleanups, git, project, ready, repo, status, tempDir, withSystemConfig, write } from './tracker-helpers.mjs';
@@ -437,7 +439,8 @@ describe('agent dispatches', () => {
     let e = p.tracker.list({ taskId: t.id })[0];
     assert.equal(status(p, t), 'IN_PROGRESS');
     assert.equal(e.verified, false);
-    assert.equal(e.evidence.filesMissing.length, 2);
+    assert.deepEqual([e.evidence.filesMissing, e.evidence.filesOutside], [['src/a.js'], ['../../etc/passwd']]);
+    assert.match(e.note, /^1 arquivo\(s\) citados não existem/);
 
     write(p.v2, 'src/a.js');
     send({ event: 'start', agentId: 'a2', taskIds: [t.id] });
@@ -447,8 +450,42 @@ describe('agent dispatches', () => {
     assert.equal(status(p, t), 'IN_REVIEW');
     e = p.tracker.list({ taskId: t.id }).find((x) => x.evidence.agentId === 'a2' && x.type === 'agent_finish');
     assert.deepEqual(e.evidence.filesFound, ['src/a.js']);
-    assert.deepEqual([e.verified, e.change], [false, { from: 'IN_PROGRESS', to: 'IN_REVIEW' }]);
+    assert.deepEqual([e.verified, e.change, e.evidence.confirmed], [false, { from: 'IN_PROGRESS', to: 'IN_REVIEW' }, true]);
     assert.equal(p.store.getTask(t.id).acceptanceCriteria[0].done, false, 'a claim never ticks a criterion');
+  });
+
+  it('a file outside the project is said not to be checked, never missing, and does not hold the card by itself', async () => {
+    const p = project();
+    write(p.base, 'fora/existe.md');
+    const t = p.card('Alfa', ['src/a.js']);
+    await p.tracker.scan();
+    const run = async (agentId, files) => {
+      const send = (e) => p.tracker.ingestAgentEvent({ agent: 'developer', session: 's', agentId, taskIds: [t.id], ...e });
+      send({ event: 'start' });
+      write(p.dir, 'src/a.js');
+      send({ event: 'finish', status: 'DONE', files });
+      await p.tracker.scan();
+      return p.tracker.list({ taskId: t.id }).find((e) => e.type === 'agent_finish' && e.evidence.agentId === agentId);
+    };
+    const outside = [join(p.base, 'fora', 'existe.md'), join(p.base, 'fora', 'nao-existe.md')];
+    let e = await run('only', outside);
+    assert.equal(e.note, '2 arquivo(s) fora deste projeto: não conferido. Card não movido.');
+    assert.deepEqual([e.evidence.filesFound, e.evidence.filesMissing, e.evidence.filesOutside], [[], [], outside], 'one that exists and one that does not look the same');
+    assert.equal(status(p, t), 'IN_PROGRESS');
+    e = await run('missing', [...outside, 'src/sumiu.js']);
+    assert.match(e.note, /^1 arquivo\(s\) citados não existem/);
+    assert.equal(status(p, t), 'IN_PROGRESS');
+    e = await run('both', [...outside, 'src/a.js']);
+    assert.equal(e.note, '2 arquivo(s) fora deste projeto: não conferido.');
+    assert.equal(status(p, t), 'IN_REVIEW', 'the file of the card was seen changing in git');
+  });
+
+  it('a path that starts at a home folder, a variable or an address is outside, not a name inside the project', () => {
+    const p = project();
+    const outside = ['~/x.md', '~fulano/x.md', '$HOME/x.md', '${HOME}/x.md', '$env:TEMP/x.md', '%TEMP%\\x.md', 'file:///c/x.md', 'https://x.y/z.md'];
+    const own = ['src/$id.tsx', '$id.tsx', '~x.md'];
+    const [e] = p.tracker.ingestAgentEvent({ event: 'finish', agent: 'developer', session: 's', agentId: 'a', status: 'DONE', files: [...outside, ...own] });
+    assert.deepEqual([e.evidence.filesOutside, e.evidence.filesMissing], [outside, own]);
   });
 
   it('a forged finish moves nothing: unchanged file, file outside the card, change older than the start, agent never seen', async () => {
@@ -780,6 +817,217 @@ describe('unreadable board.json', () => {
     writeFileSync(join(p.dir, '.specs/hub/board.json'), damaged);
     assert.throws(() => commitTask(p.dir, p.store, t.id, { runGate: false }), { code: 'BOARD_UNREADABLE' });
     assert.equal(git(p.dir, 'rev-parse', 'HEAD'), head);
+  });
+});
+
+describe('the state file of the tracker', () => {
+  const LOGS = '.specs/logs/hub';
+  const file = (p, name = 'tracker-state.json') => join(p.dir, LOGS, name);
+  const asides = (p) => readdirSync(join(p.dir, LOGS)).filter((f) => f.includes('.corrupt-'));
+  const start = (tracker, agentId) => tracker.ingestAgentEvent({ event: 'start', agent: 'developer', session: 's', agentId });
+  const again = (p, options) => {
+    const tracker = createTracker({ store: p.store, ...options });
+    cleanups.push(() => tracker.stop());
+    return tracker;
+  };
+  const agentsOf = (p) => Object.keys(JSON.parse(readFileSync(file(p), 'utf8')).agents);
+
+  it('damaged: set aside as it was, and the last good copy goes on', async () => {
+    for (const content of ['', '\0'.repeat(500), '{"agents":', '[]', 'null']) {
+      const p = project();
+      start(p.tracker, 'a1');
+      write(p.dir, `${LOGS}/tracker-state.json`, content);
+      const tracker = again(p);
+      tracker.list();
+      assert.deepEqual([readFileSync(file(p), 'utf8'), asides(p)], [content, []], 'looking changes nothing');
+      start(tracker, 'a2');
+      assert.deepEqual(agentsOf(p), ['a1', 'a2'], JSON.stringify(content.slice(0, 9)));
+      assert.equal(asides(p).length, 1);
+      assert.match(asides(p)[0], /^tracker-state\.json\.corrupt-\d{4}-\d\d-\d\dT/);
+      assert.equal(readFileSync(file(p, asides(p)[0]), 'utf8'), content);
+      start(tracker, 'a3');
+      assert.equal(asides(p).length, 1, 'once');
+    }
+  });
+
+  it('missing: the last good copy goes on too, and there is nothing to set aside', () => {
+    const p = project();
+    start(p.tracker, 'a1');
+    rmSync(file(p));
+    start(again(p), 'a2');
+    assert.deepEqual([agentsOf(p), asides(p)], [['a1', 'a2'], []]);
+    for (const name of ['tracker-state.json', 'tracker-state.last-good.json']) rmSync(file(p, name));
+    start(again(p), 'a3');
+    assert.deepEqual([agentsOf(p), asides(p)], [['a3'], []], 'with neither, a new project');
+  });
+
+  it('with no good copy either it starts empty, still keeping the damaged file, for 30 days', async () => {
+    const p = project();
+    write(p.dir, `${LOGS}/tracker-state.json`, '{torn');
+    write(p.dir, `${LOGS}/tracker-state.last-good.json`, '{torn too');
+    await p.tracker.scan();
+    assert.deepEqual([agentsOf(p), asides(p).length], [[], 1]);
+    await p.tracker.stop();
+    await again(p, { now: () => Date.now() + 31 * 24 * 3600_000 }).scan();
+    assert.deepEqual(asides(p), []);
+  });
+
+  it('in use by another program: throws, writes nothing, and goes on once it can be read', async () => {
+    const p = project();
+    start(p.tracker, 'a1');
+    const good = readFileSync(file(p), 'utf8');
+    const real = fs.readFileSync;
+    for (const code of ['EBUSY', 'EPERM', 'EACCES']) {
+      const tracker = again(p);
+      const failing = mock.method(fs, 'readFileSync', (path, ...rest) => {
+        if (String(path).endsWith('tracker-state.json')) throw Object.assign(new Error(code), { code });
+        return real(path, ...rest);
+      });
+      syncBuiltinESMExports();
+      try {
+        assert.throws(() => start(tracker, 'a2'), { code });
+        await assert.rejects(tracker.scan(), { code });
+        assert.match(tracker.status().reason, /não pôde ser lido agora/);
+        assert.equal(tracker.list().length, 1, 'the board still opens');
+        assert.equal(tracker.summarize(p.store.listTasks()).size, 0);
+      } finally {
+        failing.mock.restore();
+        syncBuiltinESMExports();
+      }
+      assert.deepEqual([readFileSync(file(p), 'utf8'), asides(p), existsSync(file(p, 'tracker.lock'))], [good, [], false]);
+      await tracker.scan();
+      assert.deepEqual([agentsOf(p), tracker.status().reason], [['a1'], null]);
+      await tracker.stop();
+      writeFileSync(file(p), good);
+    }
+  });
+
+  it('a last good copy that cannot be written does not stop the save, and is tried again at the next one', () => {
+    const p = project();
+    const copy = file(p, 'tracker-state.last-good.json');
+    start(p.tracker, 'a1');
+    rmSync(copy);
+    mkdirSync(copy); // a folder in its place: the rename over it fails
+    start(p.tracker, 'a2');
+    assert.deepEqual(agentsOf(p), ['a1', 'a2']);
+    rmSync(copy, { recursive: true });
+    start(p.tracker, 'a3');
+    assert.equal(readFileSync(copy, 'utf8'), readFileSync(file(p), 'utf8'));
+  });
+
+  it('that cannot be read when the lock is taken back does not lose the event', async () => {
+    for (const failures of [1, Infinity]) {
+      const p = project();
+      await p.tracker.scan();
+      write(p.dir, `${LOGS}/tracker.lock`, JSON.stringify({ pid: process.ppid, at: new Date(Date.now() - 3600_000).toISOString() }));
+      const real = fs.readFileSync;
+      let failed = 0;
+      const failing = mock.method(fs, 'readFileSync', (path, ...rest) => {
+        if (String(path).endsWith('tracker-state.json') && (failed += 1) <= failures) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+        return real(path, ...rest);
+      });
+      syncBuiltinESMExports();
+      let outcome;
+      try {
+        outcome = start(p.tracker, 'a1');
+      } catch (err) {
+        outcome = err;
+      } finally {
+        failing.mock.restore();
+        syncBuiltinESMExports();
+      }
+      assert.ok(failed > 0);
+      assert.deepEqual(outcome, [], `${failures}: kept for later`);
+      await p.tracker.scan();
+      assert.deepEqual(agentsOf(p), ['a1']);
+    }
+  });
+
+  it('a field of the wrong kind is replaced alone', () => {
+    const p = project();
+    write(p.dir, `${LOGS}/tracker-state.json`, JSON.stringify({ agents: null, pending: 'x', done: [], since: 5, other: 1 }));
+    start(p.tracker, 'a1');
+    const saved = JSON.parse(readFileSync(file(p), 'utf8'));
+    assert.deepEqual([Object.keys(saved.agents), saved.pending, saved.done, saved.since, saved.other], [['a1'], [], {}, 5, 1]);
+    assert.deepEqual(asides(p), []);
+  });
+
+  it('is on the disk before it takes the place of the old one', () => {
+    const p = project();
+    const calls = [];
+    const spies = ['fsyncSync', 'renameSync'].map((name) => {
+      const real = fs[name];
+      return mock.method(fs, name, (...args) => { calls.push(name); return real(...args); });
+    });
+    syncBuiltinESMExports();
+    try {
+      atomicWriteFile(join(p.dir, 'x.json'), 'conteúdo');
+    } finally {
+      for (const s of spies) s.mock.restore();
+      syncBuiltinESMExports();
+    }
+    assert.deepEqual(calls, ['fsyncSync', 'renameSync']);
+    assert.equal(readFileSync(join(p.dir, 'x.json'), 'utf8'), 'conteúdo');
+  });
+});
+
+describe('the number of an agent', () => {
+  it('is by name, fixed until the end, kept by one that comes back, and free again a day after', async () => {
+    const p = project();
+    let clock = Date.now();
+    const tracker = createTracker({ store: p.store, now: () => clock });
+    cleanups.push(() => tracker.stop());
+    const stateFile = join(p.dir, '.specs/logs/hub/tracker-state.json');
+    const numbers = () => Object.fromEntries(Object.entries(JSON.parse(readFileSync(stateFile, 'utf8')).agents).map(([id, a]) => [id, a.number]));
+    const send = (event, agentId, agent = 'developer') => {
+      clock += 10_000;
+      return tracker.ingestAgentEvent({ event, agent, session: 's', agentId, ...(event === 'finish' && { status: 'DONE' }) });
+    };
+    for (const id of ['a', 'b']) send('start', id);
+    send('start', 'c', 'designer');
+    assert.deepEqual(numbers(), { a: 1, b: 2, c: 1 });
+    assert.equal(send('finish', 'a')[0].evidence.number, 1);
+    send('start', 'd');
+    assert.deepEqual(numbers(), { b: 2, c: 1, d: 3 }, 'the one that ended is still on the screen');
+    send('start', 'a');
+    assert.equal(numbers().a, 1);
+    send('finish', 'a');
+    clock += 24 * 3600_000;
+    send('start', 'e');
+    assert.deepEqual(numbers(), { b: 2, c: 1, d: 3, e: 1 });
+    send('start', 'a');
+    assert.equal(numbers().a, 2, 'its number was given to another meanwhile, and nobody heard of b for 6 h');
+    send('start', 'b'); // it was only cut off
+    assert.equal(numbers().b, 3);
+    assert.equal(new Set(['a', 'b', 'e'].map((id) => numbers()[id])).size, 3);
+  });
+
+  it('one still using tools after 6 h keeps its number; one that stopped using them does not', () => {
+    const p = project();
+    let clock = Date.now();
+    const activity = createActivity({ now: () => clock });
+    const tracker = createTracker({ store: p.store, now: () => clock, lastToolAt: activity.lastToolAt });
+    cleanups.push(() => tracker.stop());
+    const start = (agentId) => tracker.ingestAgentEvent({ event: 'start', agent: 'developer', session: 's', agentId });
+    const numberOf = (id) => JSON.parse(readFileSync(join(p.dir, '.specs/logs/hub/tracker-state.json'), 'utf8')).agents[id].number;
+    start('quiet');
+    start('busy');
+    clock += 5 * 3600_000;
+    activity.record({ tool: 'Read', agentId: 'busy', agent: 'developer' }, 'app');
+    clock += 2 * 3600_000;
+    start('c');
+    start('d');
+    assert.deepEqual(['quiet', 'busy', 'c', 'd'].map(numberOf), [1, 2, 1, 3]);
+    assert.equal(activity.lastToolAt('quiet'), null);
+  });
+
+  it('agents saved by an earlier version get one by the order they started', async () => {
+    const p = project();
+    const agent = (hours) => ({ agent: '@developer', session: 's', taskIds: [], startedAt: new Date(Date.now() - hours * 3600_000).toISOString() });
+    write(p.dir, '.specs/logs/hub/tracker-state.json', JSON.stringify({ agents: { late: agent(1), early: agent(2), torn: null } }));
+    p.tracker.ingestAgentEvent({ event: 'start', agent: 'explorer', session: 's', agentId: 'x' });
+    const { agents } = JSON.parse(readFileSync(join(p.dir, '.specs/logs/hub/tracker-state.json'), 'utf8'));
+    assert.deepEqual([agents.early.number, agents.late.number, agents.x.number], [1, 2, 1]);
   });
 });
 
